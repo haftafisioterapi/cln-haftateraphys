@@ -233,7 +233,7 @@ test.describe('superadmin system control center', () => {
     await expect(page.getByRole('heading', { name: /Halo,/ })).toBeVisible({ timeout: 45_000 });
     await waitForCharts(page);
 
-    await expect(page.locator('table.sr-only caption', { hasText: 'Data tren aktivitas sistem' })).toHaveCount(1);
+    await expect(page.locator('div.sr-only table caption', { hasText: 'Data tren aktivitas sistem' })).toHaveCount(1);
     const distributionSummary = page.locator('p.sr-only', { hasText: /Total .* akun/ });
     await expect(distributionSummary).toHaveCount(1);
   });
