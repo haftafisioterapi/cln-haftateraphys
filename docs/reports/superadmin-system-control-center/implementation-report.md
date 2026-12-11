@@ -54,8 +54,9 @@ Evidence: `evidence/before/superadmin-dashboard-1440-before.png`.
 6. **Skeletons** gained a `superadmin-dashboard` variant and a role-scoped CSS
    switch, so loading matches the new anatomy.
 7. **Tests** — 37 new unit tests (status taxonomy, alert policy, audit
-   classification, access guard) and 6 Playwright scenarios (responsive matrix,
-   accessible names/focus, chart text alternatives, cross-role regression).
+   classification, access guard) and 8 Playwright scenarios (responsive matrix,
+   accessible names/focus, chart text alternatives, quick actions, period switch,
+   cross-role regression).
 
 ### Major improvements
 
@@ -317,7 +318,7 @@ Caveat: this is a laboratory measurement on one machine, not field RUM data.
 |---|---|---|
 | Unit (new) | status taxonomy/aggregation/freshness, alert policy/ordering/dedupe, audit classification disjointness, access guard | 37/37 PASS |
 | Unit (regression) | full existing suite | 274/274 PASS (32 files) |
-| E2E (new) | 8 viewports, overflow = 0, accessible names, focus visibility, chart text alternatives, 3 cross-role dashboards | 6/6 PASS |
+| E2E (new) | 8 viewports, overflow = 0, accessible names, focus visibility, chart text alternatives, quick actions, period switch, 3 cross-role dashboards | 8/8 PASS |
 | Type checking | `tsc --noEmit` | exit 0 |
 | Linting | `eslint .` | exit 0 |
 | Production build | `next build` | exit 0 |
@@ -363,6 +364,8 @@ hidden or skipped to make this pass.
 | F-08 | P3 | Design inconsistency (out of scope) | ADMIN/THERAPIST "Tren Aktivitas Operasional" still renders a large empty chart area when there is no data | Affects non-superadmin dashboards; not changed to respect scope protection | OPEN |
 | F-09 | P4 | Test environment | Cross-browser (Safari/Firefox/Edge) not executed | Only Chrome was available in this environment | BLOCKED |
 | F-10 | P4 | Test environment | No field/RUM Core Web Vitals | Only laboratory measurement exists | BLOCKED |
+| F-11 | P3 | Test coverage gap | Empty/unavailable/degraded section visuals were verified by code review, not with synthetic fixtures | Visual regressions in rarely-hit states could go unnoticed | OPEN |
+| F-12 | P3 | Bug (pre-existing, out of scope) | `/dashboard/backup-recovery` logged a hydration mismatch for relative time (`BackupOverviewPanel`) during an earlier run | Text mismatch on that page only; not part of this change | OPEN |
 
 Environment note: during production-build measurement, 2FA was enrolled (real
 TOTP flow) on the synthetic account `superadmin@dummy.hafta.test` because

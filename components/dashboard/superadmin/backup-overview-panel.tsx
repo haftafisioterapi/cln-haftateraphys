@@ -226,7 +226,7 @@ export function BackupOverviewPanel({
             <Metric
               label="RTO"
               value={`Target ${backup.rto.targetHours} jam`}
-              hint={backup.rto.lastDrillAvailable ? 'Drill pemulihan tercatat' : 'Belum ada drill pemulihan'}
+              hint={backup.rto.lastDrillAvailable ? 'Test restore terisolasi tercatat' : 'Belum ada drill pemulihan'}
               tone={backup.rto.lastDrillAvailable ? 'positive' : 'unknown'}
             />
           </dl>

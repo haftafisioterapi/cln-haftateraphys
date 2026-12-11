@@ -38,7 +38,9 @@
     "backup:verify-config": "tsx --env-file-if-exists=.env scripts/backup/verify-config.ts",
     "backup:catalog": "tsx --env-file-if-exists=.env scripts/backup/catalog.ts",
     "backup:restore": "tsx --env-file-if-exists=.env scripts/backup/restore.ts",
-    "report:pdf": "tsx scripts/backup/render-report-pdf.ts"
+    "report:pdf": "tsx scripts/backup/render-report-pdf.ts",
+    "report:superadmin": "tsx scripts/reports/render-superadmin-report-pdf.ts",
+    "qa:secret-scan": "node scripts/qa/secret-scan.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
