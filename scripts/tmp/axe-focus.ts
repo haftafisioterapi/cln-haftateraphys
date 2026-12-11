@@ -13,34 +13,36 @@ function readEnv(): Record<string, string> {
 }
 async function main() {
   const env = readEnv();
-  const dir = 'docs/reports/superadmin-system-control-center/evidence/before';
-  fs.mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await context.addInitScript(() => {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await page.addInitScript(() => {
     const original = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key: string) {
       if (typeof key === 'string' && key.startsWith('hafta:product-tour:')) return JSON.stringify({ status: 'skipped', updatedAt: new Date().toISOString() });
       return original.call(this, key);
     };
   });
-  const page = await context.newPage();
-  await page.goto('http://localhost:3000/login');
-  await page.locator('input[name="email"]').fill(env.SUPER_ADMIN_EMAIL);
-  await page.locator('input[name="password"]').fill(env.SUPER_ADMIN_PASSWORD);
-  await page.getByRole('button', { name: /masuk/i }).click();
+  await page.goto('http://localhost:3000/login', { waitUntil: 'networkidle' });
+  await page.locator('input[name="email"]').first().fill(env.SUPER_ADMIN_EMAIL);
+  await page.locator('input[name="password"]').first().fill(env.SUPER_ADMIN_PASSWORD);
+  await page.getByRole('button', { name: /masuk/i }).first().click();
   await page.waitForURL(/\/dashboard/, { timeout: 60000, waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /lewati/i }).first().click({ timeout: 2000 }).catch(() => {});
   await page.getByRole('button', { name: /tetap masuk/i }).first().click({ timeout: 2000 }).catch(() => {});
   await page.goto('http://localhost:3000/dashboard', { waitUntil: 'networkidle' });
-  await page.waitForTimeout(2500);
-  await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()));
-  await page.screenshot({ path: `${dir}/superadmin-dashboard-1440-before.png`, fullPage: true });
-  await page.screenshot({ path: `${dir}/superadmin-dashboard-1440-viewport-before.png` });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: `${dir}/superadmin-dashboard-390-before.png`, fullPage: true });
-  console.log('captured before');
+  await page.waitForTimeout(1500);
+  const info = await page.evaluate(() => {
+    const wrapper = document.querySelector('.h-\\[132px\\]');
+    if (!wrapper) return null;
+    const all = Array.from(wrapper.querySelectorAll<HTMLElement>('*'));
+    const focusable = all.filter((el) => el.tabIndex >= 0 || ['A','BUTTON','INPUT','SELECT','TEXTAREA'].includes(el.tagName));
+    const svg = wrapper.querySelector('svg');
+    return {
+      focusable: focusable.map((el) => ({ tag: el.tagName, tabindex: el.getAttribute('tabindex'), role: el.getAttribute('role'), cls: el.className?.toString().slice(0, 60) })),
+      svg: svg ? { tabindex: svg.getAttribute('tabindex'), role: svg.getAttribute('role'), focusable: svg.getAttribute('focusable'), ariaHidden: svg.getAttribute('aria-hidden') } : null,
+    };
+  });
+  console.log(JSON.stringify(info, null, 2));
   await browser.close();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

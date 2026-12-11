@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { cn } from '@/lib/utils';
 import { formatNumber } from '@/lib/observability/format';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { SystemActivityTrend } from '@/server/queries/superadmin-dashboard';
 import { SectionEmptyState, SectionPanel } from './section-panel';
 
@@ -52,25 +52,26 @@ export function SystemActivityPanel({ trend }: { trend: SystemActivityTrend }) {
       title="Tren Aktivitas Sistem"
       description="Pantau aktivitas autentikasi dan administrasi dalam periode tertentu."
       action={
-        <Tabs value={period} onValueChange={(value) => setPeriod(value as Period)}>
-          <TabsList
-            className="h-8 gap-0.5 rounded-full bg-[var(--hafta-50)] p-0.5"
-            aria-label="Pilih periode tren aktivitas"
-          >
-            <TabsTrigger
-              value="7"
-              className="h-7 rounded-full px-2.5 text-[11px] font-bold data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-none"
+        <div
+          role="group"
+          aria-label="Pilih periode tren aktivitas"
+          className="inline-flex h-8 items-center gap-0.5 rounded-full bg-[var(--hafta-50)] p-0.5"
+        >
+          {(['7', '30'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={period === value}
+              onClick={() => setPeriod(value)}
+              className={cn(
+                'inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                period === value ? 'bg-white text-foreground shadow-sm' : 'text-stone-700 hover:text-foreground',
+              )}
             >
-              7 Hari
-            </TabsTrigger>
-            <TabsTrigger
-              value="30"
-              className="h-7 rounded-full px-2.5 text-[11px] font-bold data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-none"
-            >
-              30 Hari
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+              {value} Hari
+            </button>
+          ))}
+        </div>
       }
       footer={
         <p className="text-[10px] leading-relaxed text-muted-foreground/80">
@@ -114,7 +115,11 @@ export function SystemActivityPanel({ trend }: { trend: SystemActivityTrend }) {
 
             <div className="h-[190px] w-full" aria-hidden="true">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={visibleBuckets} margin={{ top: 8, right: 6, left: -26, bottom: 0 }}>
+                <AreaChart
+                  data={visibleBuckets}
+                  accessibilityLayer={false}
+                  margin={{ top: 8, right: 6, left: -26, bottom: 0 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" stroke="#f5f5f4" vertical={false} />
                   <XAxis
                     dataKey="label"

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { formatNumber, formatPercent } from '@/lib/observability/format';
 import { cn } from '@/lib/utils';
@@ -27,6 +28,33 @@ function roleColor(role: string): string {
  */
 export function UserDistributionPanel({ users }: { users: UserDistribution }) {
   const hasData = users.state === 'ok' && users.roles.length > 0 && users.total > 0;
+  const chartRef = useRef<HTMLDivElement>(null);
+
+  // Recharts merender `<g tabindex="0">` untuk layer aksesibilitasnya. Donut ini
+  // dekoratif (ringkasan teks disediakan terpisah), jadi subtree SVG dikeluarkan
+  // dari accessibility tree dan urutan fokus. Observer diperlukan karena Recharts
+  // membuat ulang node saat ukuran/data berubah.
+  useEffect(() => {
+    const container = chartRef.current;
+    if (!container) return;
+
+    const neutralise = () => {
+      const svg = container.querySelector('svg');
+      if (!svg) return;
+      if (svg.getAttribute('aria-hidden') !== 'true') {
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('focusable', 'false');
+      }
+      svg.querySelectorAll('[tabindex]').forEach((element) => {
+        if (element.getAttribute('tabindex') !== '-1') element.setAttribute('tabindex', '-1');
+      });
+    };
+
+    neutralise();
+    const observer = new MutationObserver(neutralise);
+    observer.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ['tabindex'] });
+    return () => observer.disconnect();
+  }, [users.roles.length]);
 
   const summary = hasData
     ? `Total ${formatNumber(users.total)} akun. ${users.roles
@@ -61,9 +89,11 @@ export function UserDistributionPanel({ users }: { users: UserDistribution }) {
       ) : (
         <div className="space-y-3">
           <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-center">
-            <div className="relative h-[132px] w-[132px] shrink-0" aria-hidden="true">
+            {/* Donut dekoratif: ringkasan aksesibel berada di paragraf sr-only
+                di bawah chart. */}
+            <div ref={chartRef} className="relative h-[132px] w-[132px] shrink-0" aria-hidden="true">
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
+                <PieChart accessibilityLayer={false}>
                   <Tooltip
                     cursor={false}
                     wrapperStyle={{ zIndex: 30, pointerEvents: 'none' }}

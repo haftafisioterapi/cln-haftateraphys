@@ -1,0 +1,25 @@
+{
+  "violations": [
+    {
+      "id": "aria-hidden-focus",
+      "impact": "serious",
+      "nodes": 1
+    },
+    {
+      "id": "aria-valid-attr-value",
+      "impact": "critical",
+      "nodes": 1
+    },
+    {
+      "id": "color-contrast",
+      "impact": "serious",
+      "nodes": 1
+    },
+    {
+      "id": "definition-list",
+      "impact": "serious",
+      "nodes": 1
+    }
+  ],
+  "passes": 32
+}

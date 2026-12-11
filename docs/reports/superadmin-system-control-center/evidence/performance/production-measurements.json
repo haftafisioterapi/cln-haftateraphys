@@ -1,0 +1,118 @@
+{
+  "environment": "production build (`next build` + `next start`, NODE_ENV=production) on localhost",
+  "browser": "Google Chrome (Playwright channel=chrome, headless)",
+  "os": "darwin",
+  "viewport": "1440x900",
+  "network": "loopback, no throttling",
+  "cacheState": "warm server module cache; cold per navigation browser cache",
+  "sampleSize": 10,
+  "note": "Production enforces MFA for SUPER_ADMIN; measurement used synthetic account superadmin@dummy.hafta.test with TOTP enrolled.",
+  "serverResponse": {
+    "p50": 441,
+    "p95": 846,
+    "max": 846
+  },
+  "lcp": {
+    "p75": 1248,
+    "max": 1852
+  },
+  "cls": {
+    "max": 0
+  },
+  "requests": {
+    "min": 59,
+    "max": 60
+  },
+  "runs": [
+    {
+      "run": 1,
+      "requests": 60,
+      "serverResponseMs": 846,
+      "lcpMs": 1852,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 2,
+      "requests": 60,
+      "serverResponseMs": 442,
+      "lcpMs": 1348,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 3,
+      "requests": 60,
+      "serverResponseMs": 451,
+      "lcpMs": 1224,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 4,
+      "requests": 60,
+      "serverResponseMs": 437,
+      "lcpMs": 1196,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 5,
+      "requests": 59,
+      "serverResponseMs": 441,
+      "lcpMs": 1156,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 58
+    },
+    {
+      "run": 6,
+      "requests": 60,
+      "serverResponseMs": 417,
+      "lcpMs": 1092,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 7,
+      "requests": 59,
+      "serverResponseMs": 452,
+      "lcpMs": 1172,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 58
+    },
+    {
+      "run": 8,
+      "requests": 60,
+      "serverResponseMs": 471,
+      "lcpMs": 1248,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 9,
+      "requests": 60,
+      "serverResponseMs": 419,
+      "lcpMs": 1188,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 59
+    },
+    {
+      "run": 10,
+      "requests": 59,
+      "serverResponseMs": 393,
+      "lcpMs": 1136,
+      "cls": 0,
+      "transferKb": 48,
+      "resources": 58
+    }
+  ]
+}

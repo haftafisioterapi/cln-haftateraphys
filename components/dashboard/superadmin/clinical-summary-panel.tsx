@@ -70,10 +70,12 @@ export function ClinicalOperationsPanel({ clinical }: { clinical: ClinicalOperat
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {metric.label}
                 </dt>
-                <dd className="mt-1 text-xl font-extrabold leading-none text-foreground">
-                  {value === null ? '—' : formatNumber(value)}
+                <dd className="mt-1">
+                  <span className="block text-xl font-extrabold leading-none text-foreground">
+                    {value === null ? '—' : formatNumber(value)}
+                  </span>
+                  <span className="mt-1 block text-[10px] leading-snug text-stone-600">{metric.hint}</span>
                 </dd>
-                <p className="mt-1 text-[10px] leading-snug text-muted-foreground/80">{metric.hint}</p>
               </div>
             );
           })}

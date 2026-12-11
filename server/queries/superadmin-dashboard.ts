@@ -71,12 +71,20 @@ async function safeSection<T>(loader: () => Promise<T>): Promise<SectionResult<T
   }
 }
 
-/** Guard tunggal untuk seluruh data System Control Center. Default deny. */
-export async function requireSuperadminControlCenterAccess() {
-  const { session, role } = await requireSession({ redirectToLogin: false });
+/**
+ * Aturan akses murni (tanpa I/O) agar dapat diuji terpisah dan dipakai ulang
+ * oleh route/API lain tanpa menduplikasi logika otorisasi.
+ */
+export function assertSuperadminControlCenterRole(role: string): void {
   if (role !== 'SUPER_ADMIN') {
     throw new ForbiddenError('Beranda System Control Center hanya untuk Super Admin.');
   }
+}
+
+/** Guard tunggal untuk seluruh data System Control Center. Default deny. */
+export async function requireSuperadminControlCenterAccess() {
+  const { session, role } = await requireSession({ redirectToLogin: false });
+  assertSuperadminControlCenterRole(role);
   // Data pengguna dan audit adalah inti dashboard ini. Tanpa keduanya, seluruh
   // agregasi harus gagal tertutup — bukan menampilkan dashboard kosong.
   for (const permission of [PERMISSIONS.USER_LIST, PERMISSIONS.AUDIT_READ]) {

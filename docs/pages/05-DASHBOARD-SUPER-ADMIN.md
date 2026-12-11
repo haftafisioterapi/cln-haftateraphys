@@ -305,3 +305,119 @@ Prinsip:
 
 Implementasi dan batasan aktual: lihat
 `docs/reports/backup-disaster-recovery/implementation-report.md`.
+
+## 15. Beranda — System Control Center (implemented)
+
+Beranda `SUPER_ADMIN` adalah **System Control Center**, bukan dashboard klinis.
+Komposisi ADMIN/THERAPIST/STAFF tidak berubah.
+
+### 15.1 Composition contract
+
+`app/dashboard/page.tsx` memilih komposisi per role:
+
+```text
+USER        -> PatientDashboard (existing)
+SUPER_ADMIN -> SuperadminDashboardHome -> SuperadminControlCenter
+ADMIN/THERAPIST/STAFF -> dashboard operasional existing (unchanged)
+```
+
+Shared shell, sidebar, top navigation, design tokens, dan product tour tetap
+dipakai bersama. Tidak ada shell/sidebar/top navigation kedua.
+
+### 15.2 Layout
+
+Desktop (≥1280px): 4 summary card sejajar; dua kolom 8:4 —
+
+| Kolom utama (8) | Kolom pendamping (4) |
+|---|---|
+| Infrastruktur & Integrasi | Perlu Ditindaklanjuti |
+| Tren Aktivitas Sistem | Distribusi Pengguna |
+| Aktivitas Sistem Terbaru | Backup & Recovery |
+
+Ringkasan Operasional Klinik berada paling bawah (lebar penuh, overview
+sekunder). Tablet memakai 2 kolom kartu; mobile 1 kolom dengan urutan prioritas:
+antrean temuan → infrastruktur → tren → distribusi → aktivitas → backup →
+ringkasan klinik.
+
+### 15.3 Section & data source
+
+| Section | Sumber kanonik | Permission |
+|---|---|---|
+| Status Sistem | health check DB/R2 + heartbeat backup | `user:list` + `audit:read` (guard halaman) |
+| Total Pengguna | agregasi `users` ⟕ `profiles` | `user:list` |
+| Keamanan Sistem | log audit 7 hari (role change, suspend, revoke) | `audit:read` |
+| Backup Terakhir | `getBackupOverview()` existing | `backup:view` |
+| Infrastruktur & Integrasi | pemeriksaan terbatas + konfigurasi | guard halaman |
+| Perlu Ditindaklanjuti | `lib/observability/alert-policy.ts` | guard halaman |
+| Distribusi Pengguna | agregasi role/status akun | `user:list` |
+| Tren Aktivitas Sistem | agregasi `audit_logs` per hari (Asia/Jakarta) | `audit:read` |
+| Aktivitas Sistem Terbaru | `audit_logs` (login digabung 6 jam) | `audit:read` |
+| Backup & Recovery | `getBackupOverview()` + `backup_schedules` | `backup:view` |
+| Ringkasan Operasional Klinik | `getDashboardStats()` + hitung sesi hari ini | `appointment:list` |
+
+Seluruh data diagregasi server-side di
+`server/queries/superadmin-dashboard.ts` (guard `assertSuperadminControlCenterRole`).
+
+### 15.4 Status taxonomy
+
+Satu taksonomi: `OPERATIONAL`, `DEGRADED`, `OUTAGE`, `MAINTENANCE`,
+`NOT_CONFIGURED`, `UNKNOWN` (`lib/observability/status.ts`).
+
+Status keseluruhan memakai bobot kritikalitas:
+
+- `critical`: database, bucket dokumen, bucket backup;
+- `important`: worker, scheduler, runtime aplikasi;
+- `optional`: email transaksional, monitoring error.
+
+Integrasi opsional yang gagal tidak boleh menjatuhkan status sistem menjadi
+gangguan kritis, tetapi tetap tampil pada baris integrasi dan antrean temuan.
+
+### 15.5 Health verification
+
+- Database: dua sampel `select 1` (bounded), latensi hangat dipakai; >1,5 dtk =
+  `DEGRADED`.
+- Bucket dokumen: list maksimal 1 objek, dua sampel, cache 60 dtk (gagal 15 dtk).
+  Tidak ada operasi tulis.
+- Bucket backup + worker + scheduler: memakai `getBackupOverview()` (single
+  source) dan heartbeat `app_settings`.
+- Email: `GET https://api.resend.com/domains` read-only; tidak mengirim email.
+  Telemetri pengiriman belum tersedia.
+- Monitoring error: hanya kesiapan konfigurasi → `UNKNOWN` bila DSN ada.
+- Runtime aplikasi: `OPERATIONAL` karena halaman ini dilayani proses tersebut.
+
+### 15.6 Alert policy
+
+Rule, ambang, dan severity terpusat di `lib/observability/alert-policy.ts`
+(P0–P3). Alert berasal dari bukti aktual; tidak ada alert sintetis. Belum ada
+penyimpanan acknowledgment/dismiss, sehingga status alert selalu `OPEN`
+(membuka halaman tidak menyelesaikan alert).
+
+### 15.7 Aktivitas
+
+- Login berhasil berulang oleh aktor sama dalam 6 jam digabung pada ringkasan.
+- Event sensitif (role change, suspend, revoke, backup/restore gagal, settings)
+  tidak pernah digabung.
+- Maksimal 5 aktivitas/kelompok; raw record tetap di `/dashboard/audit-logs`.
+- Login gagal belum dicatat aplikasi → tidak ditampilkan sebagai nilai nol.
+
+### 15.8 States
+
+Setiap section membedakan: loading (skeleton `superadmin-dashboard`), success,
+empty, unavailable/error (section-level), unknown, not configured, dan stale.
+`0` hanya ditampilkan bila query berhasil; sumber yang tidak tersedia tampil
+sebagai "Belum Dikonfigurasi"/"Belum Diketahui".
+
+### 15.9 Performance & refresh
+
+Tidak ada polling dari browser. Data dimuat server-side per navigasi, health
+check di-cache 60 dtk per proses (kegagalan 15 dtk). Data statistik memakai
+query agregasi tunggal; tidak ada N+1.
+
+### 15.10 Known limitations (v1)
+
+- belum ada penyimpanan alert acknowledgment/dismiss;
+- belum ada sumber insiden keamanan terverifikasi dan telemetri login gagal;
+- health cache bersifat per-instance (deployment multi-instance dapat melihat
+  status berbeda hingga TTL berakhir);
+- RTO hanya target, belum ada pengukuran drill aktual.
+
