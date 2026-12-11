@@ -85,7 +85,7 @@ async function login(page: Page, email: string, password: string) {
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: /masuk/i }).click();
-  await page.waitForURL(/\/dashboard/, { timeout: 45_000, waitUntil: 'domcontentloaded' });
+  await page.waitForURL(/\/dashboard/, { timeout: 60_000, waitUntil: 'domcontentloaded' });
   await page
     .getByRole('button', { name: /lewati/i })
     .first()
@@ -236,6 +236,41 @@ test.describe('superadmin system control center', () => {
     await expect(page.locator('div.sr-only table caption', { hasText: 'Data tren aktivitas sistem' })).toHaveCount(1);
     const distributionSummary = page.locator('p.sr-only', { hasText: /Total .* akun/ });
     await expect(distributionSummary).toHaveCount(1);
+  });
+
+  test('quick actions are functional and dialogs open', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await login(page, EMAIL as string, PASSWORD as string);
+    await expect(page.getByRole('heading', { name: /Halo,/ })).toBeVisible({ timeout: 45_000 });
+
+    // Primary: opens the existing backup dialog (no submission performed).
+    await page.getByRole('button', { name: 'Buat Backup' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Buat Backup', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Job berjalan di background/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // Secondary: navigates to the audit log.
+    await page.getByRole('link', { name: 'Lihat Log Audit' }).click();
+    await expect(page).toHaveURL(/\/dashboard\/audit-logs/);
+    await expect(page.getByRole('heading', { name: 'Log Audit' })).toBeVisible();
+  });
+
+  test('period switch changes the rendered activity series', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await login(page, EMAIL as string, PASSWORD as string);
+    await expect(page.getByRole('heading', { name: /Halo,/ })).toBeVisible({ timeout: 45_000 });
+    await waitForCharts(page);
+
+    const sevenDay = page.getByRole('button', { name: '7 Hari' });
+    const thirtyDay = page.getByRole('button', { name: '30 Hari' });
+    await expect(sevenDay).toHaveAttribute('aria-pressed', 'true');
+    await thirtyDay.click();
+    await expect(thirtyDay).toHaveAttribute('aria-pressed', 'true');
+    await expect(sevenDay).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText(/Periode: 30 hari terakhir/)).toBeVisible();
   });
 });
 

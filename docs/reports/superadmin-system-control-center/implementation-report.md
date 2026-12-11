@@ -293,11 +293,12 @@ MFA for SUPER_ADMIN, so a non-enrolled account cannot reach the page).
 
 | Metric | Sample (n=5) | Result |
 |---|---|---|
-| Server response (request → first byte) | 616, 472, 396, 498, 522 ms | p95 ≈ 616 ms (target ≤1500 ms) |
-| Largest Contentful Paint | 1736, 1308, 1072, 1300, 1336 ms | p75 ≈ 1336 ms (target ≤2500 ms) |
-| Cumulative Layout Shift | 0, 0, 0, 0, 0 | 0.00 (target ≤0.1) |
+| Server response (request → first byte) | 10 navigations | p50 422 ms · p95 796 ms (target ≤1500 ms) |
+| Largest Contentful Paint | 10 navigations | p75 1292 ms · max 1804 ms (target ≤2500 ms) |
+| Cumulative Layout Shift | 10 navigations | 0.00 (target ≤0.1) |
 | Interaction (period switch) | event entry durations 104 ms | < 200 ms |
-| Network requests | 58–60 | no duplicate dashboard requests |
+| Network requests | 10 navigations | 59–60, no duplicate dashboard requests |
+| Accessibility (axe-core, WCAG 2.2 AA tags) | full page | 0 violations · 30 passes |
 
 Raw data: `evidence/performance/production-measurements.json` and
 `interaction-measurements.json`.

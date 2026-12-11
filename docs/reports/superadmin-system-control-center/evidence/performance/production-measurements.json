@@ -4,17 +4,17 @@
   "os": "darwin",
   "viewport": "1440x900",
   "network": "loopback, no throttling",
-  "cacheState": "warm server module cache; cold per navigation browser cache",
+  "cacheState": "warm server module cache; per-navigation browser cache (no reload reuse)",
   "sampleSize": 10,
-  "note": "Production enforces MFA for SUPER_ADMIN; measurement used synthetic account superadmin@dummy.hafta.test with TOTP enrolled.",
+  "note": "Production enforces MFA for SUPER_ADMIN; measurement used synthetic account superadmin@dummy.hafta.test with TOTP enrolled. Laboratory measurement, not field RUM.",
   "serverResponse": {
-    "p50": 441,
-    "p95": 846,
-    "max": 846
+    "p50": 422,
+    "p95": 796,
+    "max": 796
   },
   "lcp": {
-    "p75": 1248,
-    "max": 1852
+    "p75": 1292,
+    "max": 1804
   },
   "cls": {
     "max": 0
@@ -26,92 +26,82 @@
   "runs": [
     {
       "run": 1,
-      "requests": 60,
-      "serverResponseMs": 846,
-      "lcpMs": 1852,
+      "requests": 59,
+      "serverResponseMs": 796,
+      "lcpMs": 1804,
       "cls": 0,
-      "transferKb": 48,
-      "resources": 59
+      "resources": 58
     },
     {
       "run": 2,
-      "requests": 60,
-      "serverResponseMs": 442,
-      "lcpMs": 1348,
+      "requests": 59,
+      "serverResponseMs": 439,
+      "lcpMs": 1224,
       "cls": 0,
-      "transferKb": 48,
-      "resources": 59
+      "resources": 58
     },
     {
       "run": 3,
       "requests": 60,
-      "serverResponseMs": 451,
-      "lcpMs": 1224,
+      "serverResponseMs": 455,
+      "lcpMs": 1192,
       "cls": 0,
-      "transferKb": 48,
       "resources": 59
     },
     {
       "run": 4,
-      "requests": 60,
-      "serverResponseMs": 437,
-      "lcpMs": 1196,
+      "requests": 59,
+      "serverResponseMs": 479,
+      "lcpMs": 1308,
       "cls": 0,
-      "transferKb": 48,
-      "resources": 59
+      "resources": 58
     },
     {
       "run": 5,
-      "requests": 59,
-      "serverResponseMs": 441,
-      "lcpMs": 1156,
+      "requests": 60,
+      "serverResponseMs": 422,
+      "lcpMs": 1084,
       "cls": 0,
-      "transferKb": 48,
-      "resources": 58
+      "resources": 59
     },
     {
       "run": 6,
       "requests": 60,
-      "serverResponseMs": 417,
-      "lcpMs": 1092,
+      "serverResponseMs": 416,
+      "lcpMs": 1056,
       "cls": 0,
-      "transferKb": 48,
       "resources": 59
     },
     {
       "run": 7,
       "requests": 59,
-      "serverResponseMs": 452,
-      "lcpMs": 1172,
+      "serverResponseMs": 413,
+      "lcpMs": 1292,
       "cls": 0,
-      "transferKb": 48,
       "resources": 58
     },
     {
       "run": 8,
       "requests": 60,
-      "serverResponseMs": 471,
-      "lcpMs": 1248,
+      "serverResponseMs": 448,
+      "lcpMs": 1224,
       "cls": 0,
-      "transferKb": 48,
       "resources": 59
     },
     {
       "run": 9,
-      "requests": 60,
-      "serverResponseMs": 419,
-      "lcpMs": 1188,
+      "requests": 59,
+      "serverResponseMs": 418,
+      "lcpMs": 1136,
       "cls": 0,
-      "transferKb": 48,
-      "resources": 59
+      "resources": 58
     },
     {
       "run": 10,
       "requests": 59,
-      "serverResponseMs": 393,
-      "lcpMs": 1136,
+      "serverResponseMs": 408,
+      "lcpMs": 1280,
       "cls": 0,
-      "transferKb": 48,
       "resources": 58
     }
   ]
