@@ -500,6 +500,22 @@ input:-webkit-autofill {
   display: block;
 }
 
+/* Dashboard home memisahkan skeleton Superadmin (System Control Center) dari
+ * skeleton staff lain. Hanya dipakai oleh app/dashboard/loading.tsx agar
+ * halaman lain yang memakai `.skeleton-staff-only` tidak terpengaruh. */
+.skeleton-dashboard-staff,
+.skeleton-dashboard-superadmin {
+  display: none;
+}
+
+[data-role]:not([data-role='USER']):not([data-role='SUPER_ADMIN']) .skeleton-dashboard-staff {
+  display: block;
+}
+
+[data-role='SUPER_ADMIN'] .skeleton-dashboard-superadmin {
+  display: block;
+}
+
 /* ─────────────────────────────────────────────────────────────
  * Hafta Product Tour (Driver.js) — semua style di-scope ke
  * `.hafta-tour-popover` agar tidak memengaruhi dropdown/modal.

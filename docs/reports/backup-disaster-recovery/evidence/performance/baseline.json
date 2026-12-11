@@ -1,0 +1,25 @@
+{
+  "measuredAt": "2026-12-11T19:34:42.471Z",
+  "environment": {
+    "node": "v24.20.0",
+    "platform": "darwin",
+    "next": "16.3.0",
+    "database": "Neon remote (dev)",
+    "dataset": "backup tables empty"
+  },
+  "databaseSizeBytes": 11329536,
+  "samples": 20,
+  "historyMs": {
+    "p50": 40.3,
+    "p95": 69.1,
+    "min": 36.4,
+    "max": 128.1
+  },
+  "overviewMs": {
+    "p50": 55.5,
+    "p95": 65.8,
+    "min": 47,
+    "max": 274.8
+  },
+  "notes": "Client-side timing of server query functions on empty backup tables; not a capacity or production-load measurement."
+}

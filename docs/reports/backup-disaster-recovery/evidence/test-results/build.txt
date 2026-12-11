@@ -1,0 +1,100 @@
+
+> hafta-fisioterapi@0.1.0 build /Users/mac/Documents/CODE/cln-haftateraphys
+> next build
+
+▲ Next.js 16.3.0 (Turbopack)
+- Environments: .env
+✓ Running next.config.ts took 1477ms
+- Experiments (use with caution):
+  · clientTraceMetadata
+  · serverActions
+  · staleTimes
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 27.0s
+  Running next.config.js provided runAfterProductionCompile ...
+✓ Completed runAfterProductionCompile in 760ms
+  Running TypeScript ...
+  Finished TypeScript in 32.1s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/23) ...
+  Generating static pages using 3 workers (5/23) 
+  Generating static pages using 3 workers (11/23) 
+  Generating static pages using 3 workers (17/23) 
+✓ Generating static pages using 3 workers (23/23) in 6.2s
+  Finalizing page optimization ...
+
+Route (app)                                        Revalidate  Expire
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api/auth/[...all]
+├ ƒ /api/backup/worker
+├ ƒ /api/cron/appointment-reminders
+├ ƒ /api/cron/backup-scheduler
+├ ƒ /api/dashboard/stats
+├ ƒ /api/documents/[documentId]
+├ ƒ /api/health
+├ ƒ /api/notifications
+├ ƒ /api/profile/avatar
+├ ƒ /api/regions
+├ ○ /api/reviews                                           1m      1y
+├ ƒ /dashboard
+├ ƒ /dashboard/[...unmatched]
+├ ƒ /dashboard/appointments
+├ ƒ /dashboard/appointments/[appointmentId]/pdf
+├ ƒ /dashboard/appointments/[appointmentId]/print
+├ ƒ /dashboard/appointments/new
+├ ƒ /dashboard/audit-logs
+├ ƒ /dashboard/backup-recovery
+├ ƒ /dashboard/calendar
+├ ƒ /dashboard/calendar-events/new
+├ ƒ /dashboard/consent
+├ ƒ /dashboard/documents
+├ ƒ /dashboard/exercises
+├ ƒ /dashboard/forbidden
+├ ƒ /dashboard/history
+├ ƒ /dashboard/intake
+├ ƒ /dashboard/maintenance
+├ ƒ /dashboard/notifications
+├ ƒ /dashboard/patients
+├ ƒ /dashboard/patients/[patientId]
+├ ƒ /dashboard/patients/[patientId]/intake
+├ ƒ /dashboard/patients/archived
+├ ƒ /dashboard/patients/new
+├ ƒ /dashboard/profile
+├ ƒ /dashboard/progress
+├ ƒ /dashboard/progress/[recordId]/pdf
+├ ƒ /dashboard/progress/[recordId]/print
+├ ƒ /dashboard/progress/new
+├ ƒ /dashboard/security
+├ ƒ /dashboard/sessions
+├ ƒ /dashboard/settings
+├ ƒ /dashboard/status
+├ ƒ /dashboard/therapist-schedule
+├ ƒ /dashboard/users
+├ ƒ /dashboard/users/add
+├ ƒ /faq
+├ ƒ /forbidden
+├ ƒ /forgot-password
+├ ƒ /kontak
+├ ƒ /layanan
+├ ƒ /layanan/[slug]
+├ ƒ /login
+├ ƒ /maintenance
+├ ƒ /privacy
+├ ƒ /register
+├ ƒ /reset-password
+├ ○ /robots.txt
+├ ○ /sitemap.xml
+├ ƒ /status
+├ ƒ /tentang
+├ ƒ /terms
+├ ƒ /therapy-analysis
+└ ƒ /unauthorized
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

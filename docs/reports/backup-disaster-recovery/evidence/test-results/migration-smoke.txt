@@ -1,0 +1,2 @@
+backup tables: backup_job_events, backup_jobs, backup_restores, backup_schedules, backup_verifications
+schedules: [{"name":"Database setiap 6 jam","type":"DATABASE","frequency":"EVERY_6_HOURS","enabled":false},{"name":"Dokumen harian","type":"DOCUMENTS","frequency":"DAILY","enabled":false},{"name":"Full system harian","type":"FULL_SYSTEM","frequency":"DAILY","enabled":false}]

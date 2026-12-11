@@ -33,7 +33,12 @@
     "test:e2e:errors": "playwright test tests/e2e/error-experience.spec.ts",
     "r2:verify": "tsx --env-file-if-exists=.env scripts/r2/verify.ts",
     "r2:migrate": "tsx --env-file-if-exists=.env scripts/r2/migrate.ts",
-    "r2:verify-references": "tsx --env-file-if-exists=.env scripts/r2/verify-references.ts"
+    "r2:verify-references": "tsx --env-file-if-exists=.env scripts/r2/verify-references.ts",
+    "backup:worker": "tsx --env-file-if-exists=.env scripts/backup/worker.ts",
+    "backup:verify-config": "tsx --env-file-if-exists=.env scripts/backup/verify-config.ts",
+    "backup:catalog": "tsx --env-file-if-exists=.env scripts/backup/catalog.ts",
+    "backup:restore": "tsx --env-file-if-exists=.env scripts/backup/restore.ts",
+    "report:pdf": "tsx scripts/backup/render-report-pdf.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

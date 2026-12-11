@@ -62,11 +62,23 @@ pekerjaan lanjutan.
 
 ### 3. Backup, restore, dan retensi rekam medis
 
-- [ ] Dokumentasikan backup Neon + R2.
-- [ ] Uji restore di environment terpisah.
-- [ ] Tetapkan retensi/arsip rekam medis bersama pemilik klinik.
-- [ ] Tetapkan incident owner dan target recovery.
+- [x] Backup & Recovery dashboard + job queue, enkripsi, manifest, audit, dan
+      runbook (`docs/reports/backup-disaster-recovery/`).
+- [x] Dokumentasi konfigurasi Neon + R2 (`configuration-guide.md`).
+- [x] Retensi artefak backup dengan proteksi backup terverifikasi terakhir,
+      legal hold, dan recovery aktif.
+- [ ] Test restore terisolasi nyata: **BLOCKED** — belum ada
+      `BACKUP_TEST_DATABASE_URL`, `BACKUP_TEST_RESTORE_ENABLED`, dan `pg_restore`
+      pada mesin ini.
+- [ ] Backup worker produksi: **BLOCKED** — `BACKUP_R2_*`,
+      `BACKUP_ENCRYPTION_KEY`, `BACKUP_WORKER_URL/SECRET`, dan `DIRECT_URL`
+      belum tersedia di environment ini.
+- [ ] Off-site copy di provider berbeda dan bucket lock/immutability: **P1**.
+- [ ] Retensi rekam medis asli bersama pemilik klinik (terpisah dari retensi
+      artefak backup).
 - Acceptance: prosedur restore terbukti, bukan hanya diasumsikan.
+- Evidence: `implementation-report.md`, `acceptance-criteria.md`,
+  `evidence/test-results/`, screenshot dashboard.
 
 ### 4. Test authorization regresi
 

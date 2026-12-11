@@ -1,0 +1,257 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { getBackupDetailAction } from '@/server/actions/backup';
+import { IntegrityBadge, JobStatusBadge, OPERATION_LABEL, TYPE_LABEL } from './backup-status-badge';
+import { formatBytes, formatDateTime, formatDuration, formatNumber, shortKey } from './backup-format';
+
+type DetailResult = Awaited<ReturnType<typeof getBackupDetailAction>>;
+type DetailData = Extract<DetailResult, { ok: true }>['data'];
+type State = { jobId: string; status: 'ready'; data: DetailData } | { jobId: string; status: 'error'; error: string };
+
+export function BackupDetailsDialog({
+  jobId,
+  open,
+  onOpenChange,
+}: {
+  jobId: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [state, setState] = useState<State | null>(null);
+
+  useEffect(() => {
+    if (!open || !jobId) return;
+    let cancelled = false;
+    getBackupDetailAction(jobId)
+      .then((result) => {
+        if (cancelled) return;
+        setState(
+          result.ok ? { jobId, status: 'ready', data: result.data } : { jobId, status: 'error', error: result.error },
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setState({ jobId, status: 'error', error: 'Detail tidak dapat dimuat.' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, open]);
+
+  const current = state && state.jobId === jobId ? state : null;
+  const loading = open && Boolean(jobId) && !current;
+  const detail = current?.status === 'ready' ? current.data : null;
+  const error = current?.status === 'error' ? current.error : null;
+  const job = detail?.job;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-3xl p-4 sm:p-5">
+        <DialogHeader>
+          <DialogTitle className="text-base font-bold text-[var(--hafta-ink)]">
+            Detail Backup {job?.reference ?? ''}
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Informasi teknis yang tersanitasi. Tidak menampilkan password, connection string, atau kunci enkripsi.
+          </DialogDescription>
+        </DialogHeader>
+
+        {loading ? (
+          <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-stone-600">
+            <Loader2 className="h-4 w-4 animate-spin" /> Memuat detail…
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">{error}</div>
+        ) : job && detail ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <JobStatusBadge status={job.status} />
+              <IntegrityBadge status={job.verificationStatus} />
+              <span className="rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700">
+                {TYPE_LABEL[job.type] ?? job.type}
+              </span>
+              <span className="rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700">
+                {OPERATION_LABEL[job.operation] ?? job.operation}
+              </span>
+            </div>
+
+            {job.errorMessage ? (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs leading-relaxed text-red-800">
+                <p className="font-bold">Ringkasan kegagalan</p>
+                <p className="mt-1">{job.errorMessage}</p>
+                {job.errorCode ? <p className="mt-1 font-mono text-[10px]">Kode: {job.errorCode}</p> : null}
+              </div>
+            ) : null}
+
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Informasi backup</h3>
+              <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                {[
+                  ['Dibuat', formatDateTime(job.requestedAt)],
+                  ['Recovery point', formatDateTime(job.recoveryPointAt)],
+                  ['Selesai', formatDateTime(job.completedAt)],
+                  ['Durasi', formatDuration(job.durationMs)],
+                  ['Ukuran terenkripsi', formatBytes(job.fileSizeBytes)],
+                  ['Dibuat oleh', job.requestedByName ?? 'Sistem'],
+                  ['Trigger', job.trigger],
+                  ['Environment', job.sourceEnvironment ?? 'Tidak tersedia'],
+                  ['Versi format', job.formatVersion ?? 'Tidak tersedia'],
+                  [
+                    'Enkripsi',
+                    `${job.encryptionAlgorithm ?? 'Tidak tersedia'} (${job.encryptionKeyId ?? 'key tidak tercatat'})`,
+                  ],
+                  ['Kompresi', job.compression ?? 'Tidak tersedia'],
+                  ['PostgreSQL', job.postgresVersion ?? 'Tidak tersedia'],
+                  ['Migrasi aplikasi', job.migrationVersion ?? 'Tidak tersedia'],
+                  ['Aplikasi', job.applicationVersion ?? 'Tidak tersedia'],
+                  ['Commit', job.gitCommitSha ?? 'Tidak tersedia'],
+                  ['Retry', `${job.retryCount}/${job.maxRetries}`],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-stone-100 bg-stone-50/70 p-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">{label}</dt>
+                    <dd className="mt-0.5 break-words font-medium text-stone-800">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section className="grid gap-2 sm:grid-cols-2">
+              <div className="rounded-2xl border border-stone-200 p-3">
+                <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Cakupan database</h3>
+                <p className="mt-1 text-[11px] text-stone-600">
+                  {job.databaseTableCount === null ? 'Tidak tersedia' : `${formatNumber(job.databaseTableCount)} tabel`}{' '}
+                  •{' '}
+                  {job.databaseObjectCount === null
+                    ? 'objek tidak tersedia'
+                    : `${formatNumber(job.databaseObjectCount)} objek arsip`}
+                </p>
+                <p className="mt-1 text-[11px] text-stone-500">
+                  {job.type === 'DATABASE' || job.type === 'FULL_SYSTEM'
+                    ? 'Schema, tabel, data, sequence, function, trigger, view, materialized view, constraint, index, policy, extension. Role/cluster settings tidak termasuk.'
+                    : 'Database tidak termasuk pada backup dokumen.'}
+                </p>
+                <p className="mt-1 text-[11px] text-stone-500">Consistency: {job.consistencyStatus}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200 p-3">
+                <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Cakupan dokumen</h3>
+                <p className="mt-1 text-[11px] text-stone-600">
+                  {job.documentObjectCount === null
+                    ? 'Tidak termasuk'
+                    : `${formatNumber(job.documentObjectCount)} objek • ${formatBytes(job.documentTotalBytes)}`}
+                </p>
+                <p className="mt-1 text-[11px] text-stone-500">
+                  {job.consistencyStatus === 'VERIFIED'
+                    ? 'Referensi dokumen cocok.'
+                    : 'Konsistensi referensial belum terverifikasi.'}
+                </p>
+              </div>
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Integritas & lokasi</h3>
+              <dl className="mt-2 space-y-1.5 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-stone-500">Checksum arsip (SHA-256)</dt>
+                  <dd className="break-all font-mono text-[10px] text-stone-700">
+                    {job.checksumSha256 ?? 'Tidak tersedia'}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-stone-500">Checksum manifest</dt>
+                  <dd className="break-all font-mono text-[10px] text-stone-700">
+                    {job.manifestChecksumSha256 ?? 'Tidak tersedia'}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-stone-500">Objek arsip</dt>
+                  <dd className="break-all font-mono text-[10px] text-stone-700">
+                    {shortKey(job.archiveObjectKey, 48)}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-stone-500">Objek manifest</dt>
+                  <dd className="break-all font-mono text-[10px] text-stone-700">
+                    {shortKey(job.manifestObjectKey, 48)}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-stone-500">Verifikasi terakhir</dt>
+                  <dd className="text-stone-700">{formatDateTime(job.verificationCheckedAt)}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Lifecycle job</h3>
+              {detail.events.length === 0 ? (
+                <p className="mt-2 text-xs text-stone-500">Belum ada event.</p>
+              ) : (
+                <ol className="mt-2 space-y-2 border-l border-stone-200 pl-3">
+                  {detail.events.map((event) => (
+                    <li key={event.id} className="relative">
+                      <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full bg-[var(--hafta-300)]" />
+                      <p className="text-xs font-semibold text-stone-800">
+                        {event.status} {event.stage ? `• ${event.stage}` : ''}
+                      </p>
+                      {event.message ? <p className="text-[11px] text-stone-600">{event.message}</p> : null}
+                      <p className="text-[10px] text-stone-400">{formatDateTime(event.createdAt)}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Riwayat verifikasi</h3>
+              {detail.verifications.length === 0 ? (
+                <p className="mt-2 text-xs text-stone-500">Belum ada verifikasi.</p>
+              ) : (
+                <ul className="mt-2 space-y-1.5">
+                  {detail.verifications.map((verification) => (
+                    <li
+                      key={verification.id}
+                      className="rounded-xl border border-stone-100 bg-stone-50/70 p-2.5 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <IntegrityBadge status={verification.status} />
+                        <span className="text-stone-500">{formatDateTime(verification.checkedAt)}</span>
+                      </div>
+                      <p className="mt-1 font-mono text-[10px] text-stone-600">{verification.method}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Recovery</h3>
+              {detail.restores.length === 0 ? (
+                <p className="mt-2 text-xs text-stone-500">Belum ada permintaan recovery untuk backup ini.</p>
+              ) : (
+                <ul className="mt-2 space-y-1.5 text-[11px]">
+                  {detail.restores.map((restore) => (
+                    <li key={restore.id} className="rounded-xl border border-stone-100 p-2.5">
+                      <p className="font-semibold text-stone-800">
+                        {restore.reference} • {restore.kind} • {restore.status}
+                      </p>
+                      <p className="text-stone-500">{formatDateTime(restore.requestedAt)}</p>
+                      {restore.errorMessage ? <p className="text-red-700">{restore.errorMessage}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-[11px] text-stone-500">
+                Eligibility:{' '}
+                {job.status === 'COMPLETED' && job.verificationStatus === 'VERIFIED'
+                  ? 'Dapat dipertimbangkan untuk test restore terisolasi.'
+                  : 'Belum memenuhi syarat recovery (harus COMPLETED dan VERIFIED).'}
+              </p>
+            </section>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

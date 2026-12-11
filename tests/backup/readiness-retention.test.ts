@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { computeRecoveryReadiness, computeScheduleHealth } from '@/lib/backup/readiness';
+import { selectDeletableBackups, DEFAULT_RETENTION_POLICY } from '@/lib/backup/retention';
+import type { BackupJob } from '@/lib/backup/jobs';
+
+const NOW = new Date('2026-12-12T12:00:00Z');
+
+function job(overrides: Partial<BackupJob>): BackupJob {
+  return {
+    id: overrides.id ?? crypto.randomUUID(),
+    reference: overrides.reference ?? 'BKP-TEST',
+    idempotencyKey: overrides.idempotencyKey ?? crypto.randomUUID(),
+    type: overrides.type ?? 'DATABASE',
+    operation: 'BACKUP',
+    trigger: 'SCHEDULED',
+    status: overrides.status ?? 'COMPLETED',
+    stage: null,
+    requestedBy: null,
+    requestedAt: NOW,
+    recoveryPointAt: NOW,
+    startedAt: NOW,
+    completedAt: NOW,
+    durationMs: 1000,
+    fileSizeBytes: 1024,
+    checksumSha256: null,
+    archiveObjectKey: null,
+    manifestObjectKey: null,
+    manifestChecksumSha256: null,
+    encryptionKeyId: null,
+    encryptionAlgorithm: null,
+    compression: null,
+    formatVersion: null,
+    verificationStatus: overrides.verificationStatus ?? 'VERIFIED',
+    verificationCheckedAt: NOW,
+    verifiedAt: NOW,
+    consistencyStatus: 'UNKNOWN',
+    consistencyCheckedAt: null,
+    databaseTableCount: null,
+    databaseObjectCount: null,
+    documentObjectCount: null,
+    documentTotalBytes: null,
+    sourceEnvironment: 'test',
+    applicationVersion: '0',
+    gitCommitSha: null,
+    migrationVersion: null,
+    postgresVersion: null,
+    errorCode: null,
+    errorMessage: null,
+    retryCount: 0,
+    maxRetries: 3,
+    attempt: 0,
+    nextAttemptAt: null,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    heartbeatAt: null,
+    cancelRequestedAt: null,
+    cancelledAt: null,
+    requestedByIp: null,
+    notes: null,
+    metadata: overrides.metadata ?? null,
+    deletedAt: overrides.deletedAt ?? null,
+    deletedBy: null,
+    createdAt: overrides.createdAt ?? NOW,
+    updatedAt: NOW,
+  };
+}
+
+describe('recovery readiness', () => {
+  const base = {
+    now: NOW,
+    latestCompletedAt: new Date('2026-12-12T09:00:00Z'),
+    latestVerifiedAt: new Date('2026-12-12T09:00:00Z'),
+    latestTestRestoreAt: new Date('2026-12-01T00:00:00Z'),
+    latestTestRestoreStatus: 'COMPLETED' as const,
+    rpoHours: 6,
+    testRestoreMaxAgeDays: 31,
+    storageAvailable: true,
+    encryptionAvailable: true,
+    workerHealthy: true,
+    schedulerHealthy: true,
+  };
+
+  it('returns UNKNOWN when there is no verified backup', () => {
+    expect(
+      computeRecoveryReadiness({
+        ...base,
+        latestVerifiedAt: null,
+        latestTestRestoreAt: null,
+        latestTestRestoreStatus: null,
+      }).status,
+    ).toBe('UNKNOWN');
+  });
+
+  it('returns CRITICAL when storage or keys are unavailable', () => {
+    expect(computeRecoveryReadiness({ ...base, storageAvailable: false }).status).toBe('CRITICAL');
+    expect(computeRecoveryReadiness({ ...base, encryptionAvailable: false }).status).toBe('CRITICAL');
+  });
+
+  it('returns CRITICAL when the verified recovery point exceeds 2x RPO', () => {
+    expect(
+      computeRecoveryReadiness({
+        ...base,
+        latestVerifiedAt: new Date('2026-12-11T20:00:00Z'),
+      }).status,
+    ).toBe('CRITICAL');
+  });
+
+  it('returns WARNING when RPO is exceeded', () => {
+    expect(
+      computeRecoveryReadiness({
+        ...base,
+        latestVerifiedAt: new Date('2026-12-12T04:00:00Z'),
+      }).status,
+    ).toBe('WARNING');
+  });
+
+  it('returns WARNING without a recent successful test restore', () => {
+    expect(computeRecoveryReadiness({ ...base, latestTestRestoreAt: null }).status).toBe('WARNING');
+    expect(
+      computeRecoveryReadiness({
+        ...base,
+        latestTestRestoreAt: new Date('2026-01-01T00:00:00Z'),
+      }).status,
+    ).toBe('WARNING');
+  });
+
+  it('only returns VERIFIED with fresh backup, test restore, worker and scheduler', () => {
+    expect(computeRecoveryReadiness(base).status).toBe('VERIFIED');
+    expect(computeRecoveryReadiness({ ...base, workerHealthy: false }).status).toBe('WARNING');
+    expect(computeRecoveryReadiness({ ...base, schedulerHealthy: false }).status).toBe('WARNING');
+  });
+
+  it('computes schedule health without pretending a missed schedule is healthy', () => {
+    expect(computeScheduleHealth(null, NOW, true)).toBe('UNKNOWN');
+    expect(computeScheduleHealth(NOW, NOW, false)).toBe('DISABLED');
+    expect(computeScheduleHealth(new Date(NOW.getTime() + 3600_000), NOW, true)).toBe('SCHEDULED');
+    expect(computeScheduleHealth(new Date(NOW.getTime() - 60_000), NOW, true)).toBe('DUE');
+    expect(computeScheduleHealth(new Date(NOW.getTime() - 2 * 3600_000), NOW, true)).toBe('MISSED');
+  });
+});
+
+describe('retention decisions', () => {
+  const policy = { ...DEFAULT_RETENTION_POLICY, dailyDays: 30, weeklyWeeks: 12, monthlyMonths: 12 };
+
+  it('always keeps the newest verified backup per type', () => {
+    const old = job({ id: 'old', createdAt: new Date('2025-01-01T00:00:00Z') });
+    const newer = job({ id: 'new', createdAt: new Date('2026-01-01T00:00:00Z') });
+    const decision = selectDeletableBackups([old, newer], {
+      policy: { ...policy, minimumVerifiedCopies: 1 },
+      now: new Date('2026-12-12T00:00:00Z'),
+    });
+    expect(decision.keep.map((item) => item.id)).toContain('new');
+    expect(decision.delete.map((item) => item.id)).toContain('old');
+  });
+
+  it('does not delete legal hold or active recovery backups', () => {
+    const legal = job({
+      id: 'legal',
+      createdAt: new Date('2025-01-01T00:00:00Z'),
+      metadata: { legalHold: true },
+    });
+    const inUse = job({ id: 'in-use', createdAt: new Date('2025-01-01T00:00:00Z') });
+    const decision = selectDeletableBackups([legal, inUse], {
+      policy,
+      now: new Date('2026-12-12T00:00:00Z'),
+      protectedJobIds: new Set(['in-use']),
+    });
+    expect(decision.delete).toHaveLength(0);
+  });
+
+  it('deletes only expired failed artifacts after the failed window', () => {
+    const failedOld = job({
+      id: 'failed-old',
+      status: 'FAILED',
+      verificationStatus: 'FAILED',
+      createdAt: new Date('2025-01-01T00:00:00Z'),
+    });
+    const failedNew = job({
+      id: 'failed-new',
+      status: 'FAILED',
+      verificationStatus: 'FAILED',
+      createdAt: new Date('2026-12-10T00:00:00Z'),
+    });
+    const decision = selectDeletableBackups([failedOld, failedNew], {
+      policy,
+      now: NOW,
+    });
+    expect(decision.delete.map((item) => item.id)).toEqual(['failed-old']);
+  });
+
+  it('does not retain every first-of-month forever', () => {
+    const rows = Array.from({ length: 24 }, (_, index) =>
+      job({
+        id: `job-${index}`,
+        createdAt: new Date(Date.UTC(2025, index, 1, 4, 0, 0)),
+      }),
+    );
+    const decision = selectDeletableBackups(rows, {
+      policy: { ...policy, minimumVerifiedCopies: 1 },
+      now: new Date('2026-12-12T00:00:00Z'),
+    });
+    expect(decision.delete.length).toBeGreaterThan(0);
+  });
+});

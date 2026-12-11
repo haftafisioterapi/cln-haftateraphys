@@ -346,3 +346,26 @@ Before production patient data, define:
 - incident ownership.
 
 Free-tier database limits are acceptable for development, not automatically sufficient for clinical production.
+
+### 10.1 Backup tables (migration `0039`)
+
+- `backup_jobs` — persistent job, idempotency key, lifecycle state, recovery
+  point, checksum, encryption metadata, lease/heartbeat, archive/manifest keys,
+  verification/consistency status, retry/attempt, soft archive (`deleted_at`).
+- `backup_job_events` — append-only lifecycle events per job.
+- `backup_verifications` — integrity verification history (never stores keys).
+- `backup_schedules` — persisted cron-like schedule with timezone
+  `Asia/Jakarta`, next/last execution, disabled by default.
+- `backup_restores` — test/production recovery request, approval, result.
+
+Aturan:
+
+- Retention hanya menandai artefak backup (`deleted_at`) dan menghapus objek R2;
+  tidak pernah menghapus `patients`, `patient_documents`, rekam medis, consent,
+  atau audit log.
+- `backup_jobs` tidak menyimpan isi database, password, connection string,
+  signed URL, atau kunci enkripsi.
+- Manifest terenkripsi di bucket backup adalah katalog independen; lihat
+  `scripts/backup/catalog.ts`.
+- Backup default schedules dibuat **nonaktif** dan harus ditinjau sebelum
+  diaktifkan.

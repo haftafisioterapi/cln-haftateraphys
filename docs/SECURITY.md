@@ -256,6 +256,40 @@ Before clinical production:
 - recovery objectives discussed;
 - production plan reviewed beyond free-tier assumptions.
 
+### 20.1 Implemented controls
+
+- Dedicated private bucket `haftafisio-backups`; document credentials must not
+  access it and backup credentials must not access document objects.
+- AES-256-GCM envelope encryption (Node crypto) with random 96-bit nonce,
+  authenticated header/AAD, key id, rotation keyring, separate manifest HMAC.
+- `pg_dump`/`pg_restore` invoked without a shell; credentials use a temporary
+  0600 `PGPASSFILE`, never argv or logs. Direct/unpooled URL required.
+- Persistent job queue with idempotency, lease, heartbeat, stale recovery,
+  bounded retry/backoff, cancellation checkpoints, failure cleanup.
+- Server-only authorization on every action (permission + session); download and
+  delete require session age ≤ 30 minutes; production recovery requires a second
+  SUPER_ADMIN approval and never executes automatically.
+- Backup download is a 60-second presigned GET, audit logged without URL.
+- Sanitized errors: passwords, connection URLs, signed URLs, tokens, and long
+  hashes are redacted before persistence/UI.
+- Audit events for requested/started/completed/failed/cancelled/retried/
+  verified/downloaded/deleted/schedule/retention/restore actions.
+
+### 20.2 Residual risks / dependencies
+
+- `pg_dump` logical backups do not include database roles, cluster settings,
+  replication slots, or managed Neon configuration.
+- Audit log immutability is enforced by policy and DB privileges, not yet by an
+  append-only trigger or external append-only store.
+- MFA step-up challenge is inherited from Better Auth MFA; no separate
+  re-authentication challenge beyond the 30-minute session-age gate.
+- No secondary off-site copy across a different provider yet.
+- Background worker, PostgreSQL client tools, and backup bucket are environment
+  dependencies; without them jobs remain QUEUED or fail with a sanitized config
+  error rather than reporting success.
+- Document backups are full copies (not incremental) and each object is
+  individually encrypted; a documents-only backup is not a single archive.
+
 ## 21. Security testing gates
 
 Required before production:

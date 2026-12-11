@@ -36,6 +36,7 @@ Clinical read/write still requires explicit clinical permission and resource pol
 /dashboard/roles
 /dashboard/audit-logs
 /dashboard/settings
+/dashboard/backup-recovery
 /dashboard/account/security
 ```
 
@@ -287,3 +288,20 @@ Catatan acceptance:
 
 - `SUPER_ADMIN without clinical permission cannot access clinical records` sudah ditegakkan pada permission check dan navigasi; route klinis direct-URL diarahkan kembali ke dashboard.
 - `permission changes reflected by server authorization` berlaku untuk perubahan kode role matrix; belum ada editor runtime.
+
+## 11. Backup & Recovery
+
+Route: `/dashboard/backup-recovery` (SUPER_ADMIN, permission `backup:view`).
+
+Tabs: Overview, Riwayat Backup, Jadwal Backup, Pemulihan, Log Aktivitas.
+
+Prinsip:
+
+- status health/verified hanya tampil bila ada evidence aktual;
+- backup berjalan sebagai job persistent, bukan bergantung browser;
+- production recovery tidak memiliki one-click destructive restore;
+- dokumen dan database dianggap highly sensitive;
+- tidak ada data pasien, kredensial, signed URL, atau kunci pada UI/log.
+
+Implementasi dan batasan aktual: lihat
+`docs/reports/backup-disaster-recovery/implementation-report.md`.
