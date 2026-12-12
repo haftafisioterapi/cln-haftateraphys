@@ -13,6 +13,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { DashboardPageHeader } from '@/components/dashboard/dashboard-page-header';
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BackupOverviewPanel } from './backup-overview';
 import { BackupHistoryPanel } from './backup-history-panel';

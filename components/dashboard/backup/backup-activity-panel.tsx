@@ -3,6 +3,7 @@
 import { useTransition } from 'react';
 import { Download, ScrollText } from 'lucide-react';
 import { useToast } from '@/components/ui/toast';
+import { Button } from '@/components/ui/button';
 import { exportBackupHistoryAction } from '@/server/actions/backup';
 import { formatDateTime } from './backup-format';
 import type { BackupAuditView, BackupPermissions } from './types';

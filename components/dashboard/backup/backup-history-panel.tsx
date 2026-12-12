@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
+import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,

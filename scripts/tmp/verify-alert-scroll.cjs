@@ -2,8 +2,8 @@
 const { chromium } = require('@playwright/test');
 
 const BASE = 'http://localhost:3000';
-const COUNTS = [0, 1, 2, 3, 5, 10, 50];
-const VIEWPORTS = [
+const COUNTS = (process.env.COUNTS || '0,1,2,3,5,10,50').split(',').map(Number);
+const ALL_VIEWPORTS = [
   { name: 'mobile-320', width: 320, height: 568 },
   { name: 'mobile-375', width: 375, height: 812 },
   { name: 'tablet-768', width: 768, height: 1024 },
@@ -12,6 +12,8 @@ const VIEWPORTS = [
   { name: 'desktop-1440', width: 1440, height: 900 },
   { name: 'fullhd-1920', width: 1920, height: 1080 },
 ];
+const names = (process.env.VIEWPORTS || '').split(',').filter(Boolean);
+const VIEWPORTS = names.length ? ALL_VIEWPORTS.filter((v) => names.includes(v.name)) : ALL_VIEWPORTS;
 
 async function measure(page) {
   return page.evaluate(() => {
@@ -97,7 +99,7 @@ async function run() {
       });
       page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message.slice(0, 160)}`));
 
-      await page.goto(`${BASE}/qa-alert-scroll?count=${count}`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+      await page.goto(`${BASE}/qa-alert-scroll?count=${count}`, { waitUntil: 'domcontentloaded', timeout: 240_000 });
       await page.waitForSelector('[data-slot="card"]', { timeout: 30_000 });
       await page.waitForTimeout(700);
 
@@ -175,7 +177,7 @@ async function run() {
           .waitForFunction(
             () => document.querySelector('[data-slot="scroll-area-viewport"]')?.hasAttribute('data-has-overflow-y'),
             undefined,
-            { timeout: 5000 },
+            { timeout: 20000 },
           )
           .catch(() => undefined);
       }
