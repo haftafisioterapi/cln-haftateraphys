@@ -26,7 +26,11 @@ function record(key, value) {
 
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({
+    storageState: 'scripts/tmp/auth.json',
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
   page.setDefaultNavigationTimeout(180_000);
   page.setDefaultTimeout(60_000);
   const consoleErrors = [];
