@@ -55,6 +55,7 @@ function record(key, value) {
   await page.locator('input[name="email"]').fill(env('SUPER_ADMIN_EMAIL'));
   await page.locator('input[name="password"]').fill(env('SUPER_ADMIN_PASSWORD'));
   await page.waitForTimeout(2500);
+  await page.waitForFunction(() => { const b=[...document.querySelectorAll('button[type=submit]')].at(-1); return b && !b.disabled; }, { timeout: 120000 });
   await page.getByRole('button', { name: /masuk/i }).click();
   await page.waitForURL(/\/dashboard/, { timeout: 90_000, waitUntil: 'domcontentloaded' });
   await page.getByRole('heading', { name: /Halo,/ }).waitFor({ timeout: 60_000 });

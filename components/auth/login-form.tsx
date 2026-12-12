@@ -1,13 +1,17 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { PasswordField } from '@/components/auth/password-field';
 import { AuthAlert, FieldError } from '@/components/auth/auth-alert';
+import { TurnstileWidget, useTurnstile } from '@/components/security/turnstile';
 import { authClient, signIn } from '@/lib/auth/client';
+import { TURNSTILE_TOKEN_HEADER } from '@/lib/security/turnstile/config';
+import { getTurnstileClientMessage } from '@/lib/security/turnstile/errors';
+import { TURNSTILE_ACTIONS } from '@/lib/security/turnstile/types';
 import { cn } from '@/lib/utils';
 
 type FieldErrors = {
@@ -26,6 +30,9 @@ type LoginFormProps = {
 export function LoginForm({ reason }: LoginFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
+  const turnstile = useTurnstile({ action: TURNSTILE_ACTIONS.login });
+  const turnstileReady = turnstile.status === 'verified' && Boolean(turnstile.token);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   // `null` berarti pengguna belum menyentuh field; selama itu email tersimpan
@@ -83,6 +90,7 @@ export function LoginForm({ reason }: LoginFormProps) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setGeneralError(null);
 
     const formData = new FormData(e.currentTarget);
@@ -110,16 +118,38 @@ export function LoginForm({ reason }: LoginFormProps) {
 
     setFieldErrors({});
 
+    if (!turnstile.token) {
+      setGeneralError(
+        turnstile.status === 'error'
+          ? 'Verifikasi keamanan belum dapat dilakukan. Silakan coba kembali.'
+          : 'Verifikasi keamanan sedang berlangsung. Tunggu sebentar, lalu coba lagi.',
+      );
+      if (turnstile.status === 'error') turnstile.retry();
+      return;
+    }
+
+    const turnstileToken = turnstile.token;
+    submittingRef.current = true;
+
     startTransition(async () => {
       try {
         const result = await signIn.email({
           email: submittedEmail,
           password,
           callbackURL: '/dashboard',
+          fetchOptions: {
+            headers: { [TURNSTILE_TOKEN_HEADER]: turnstileToken },
+          },
         });
 
         if (result?.error) {
           const errData = result.error as { message?: string; code?: string; status?: number };
+
+          const turnstileMessage = getTurnstileClientMessage(errData?.code);
+          if (turnstileMessage) {
+            setGeneralError(turnstileMessage);
+            return;
+          }
 
           if (errData?.status === 429 || errData?.code === 'RATE_LIMIT_EXCEEDED') {
             setGeneralError('Terlalu banyak percobaan masuk. Tunggu sebentar, lalu coba lagi.');
@@ -158,6 +188,12 @@ export function LoginForm({ reason }: LoginFormProps) {
         setGeneralError(
           'Kami tidak dapat menghubungkan ke server saat ini. Periksa koneksi Anda lalu coba lagi.',
         );
+      } finally {
+        submittingRef.current = false;
+        // Token Turnstile bersifat single-use. Selalu minta token baru agar
+        // percobaan berikutnya (termasuk setelah kredensial salah) tidak
+        // mengirim token yang sudah terpakai.
+        turnstile.reset();
       }
     });
   }
@@ -357,12 +393,16 @@ export function LoginForm({ reason }: LoginFormProps) {
           </label>
         </fieldset>
 
+        {/* Verifikasi keamanan Cloudflare — berjalan otomatis tanpa interaksi. */}
+        <TurnstileWidget controller={turnstile} statusId="login-turnstile-status" />
+
         {/* Tombol Masuk Utama */}
         <div className="pt-2">
           <button
             type="submit"
-            disabled={isPending}
+            disabled={isPending || !turnstileReady}
             aria-busy={isPending}
+            aria-describedby={!turnstileReady ? 'login-turnstile-status' : undefined}
             className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-950)] transition-colors duration-200 hover:bg-[var(--hafta-400)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-300)]/50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isPending ? (

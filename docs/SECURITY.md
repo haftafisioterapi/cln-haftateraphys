@@ -42,6 +42,31 @@ Requirements:
 
 OWASP currently prefers Argon2id for new custom password storage. If using Better Auth default secure password handling, do not bypass it just to manually add bcrypt.
 
+### 2.1 Bot protection — Cloudflare Turnstile
+
+Login dan registrasi pasien publik dilindungi Cloudflare Turnstile dengan mode
+widget **Non-interactive** (tanpa checkbox/puzzle).
+
+- Satu komponen global: `components/security/turnstile/*`; satu modul
+  verifikasi server: `lib/security/turnstile/verify-turnstile.ts`.
+- Route `app/api/auth/[...all]/route.ts` memverifikasi token **sebelum** handler
+  Better Auth untuk setiap `POST /api/auth/sign-in/*` (action `login`) dan
+  `POST /api/auth/sign-up/*` (action `register`). Action ditentukan dari path
+  server, bukan input client.
+- Pemeriksaan server mencakup: keberadaan/format token, respons Siteverify,
+  hostname allowlist (`TURNSTILE_ALLOWED_HOSTNAMES` atau host
+  `NEXT_PUBLIC_APP_URL`), action yang diharapkan, serta pemetaan
+  `timeout-or-duplicate`.
+- Secret key hanya server-side (`TURNSTILE_SECRET_KEY`); sitekey boleh publik
+  (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`). Kunci uji resmi Cloudflare ditolak di
+  production; konfigurasi production yang hilang mengakibatkan fail-closed.
+- Token tidak pernah disimpan di localStorage/sessionStorage/cookie dan tidak
+  pernah dilog. Token bersifat single-use; widget di-reset setelah setiap
+  percobaan submit.
+- Cakupan saat ini hanya login dan registrasi publik. Forgot/reset password,
+  OTP mandiri, dan form publik lain di luar scope belum dilindungi dan harus
+  memakai action baru jika diaktifkan kemudian.
+
 ## 3. Password policy
 
 - Allow password manager use.
@@ -180,6 +205,12 @@ Production should review and configure:
 - HSTS on controlled HTTPS domain.
 
 CSP must be tested with Next.js deployment and third-party integrations.
+
+Cloudflare Turnstile memerlukan origin resmi
+`https://challenges.cloudflare.com` pada `script-src` dan `frame-src`
+(`lib/security/csp.ts`). Script dimuat lewat loader tunggal dan meneruskan
+nonce aplikasi; tidak ada wildcard Cloudflare dan tidak ada `unsafe-inline`
+pada `script-src`.
 
 ## 15. Rate limiting
 

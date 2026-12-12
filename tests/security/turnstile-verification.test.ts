@@ -1,0 +1,279 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifyTurnstileToken } from '@/lib/security/turnstile/verify-turnstile';
+
+const REAL_SITE_KEY = '0x4AAAAAAAproductionKey';
+const REAL_SECRET = 'production-secret-value';
+const VALID_TOKEN = '0.abcDEF_123-456.ghiJKL';
+
+function configureProduction() {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', REAL_SITE_KEY);
+  vi.stubEnv('TURNSTILE_SECRET_KEY', REAL_SECRET);
+  vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', 'www.example.test, example.test');
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://www.example.test');
+}
+
+function configureDevelopmentTestKeys() {
+  vi.stubEnv('NODE_ENV', 'test');
+  vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '1x00000000000000000000AA');
+  vi.stubEnv('TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA');
+  vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', '');
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function mockFetch(implementation: (...args: Parameters<typeof fetch>) => Promise<Response>) {
+  const fn = vi.fn(implementation);
+  vi.stubGlobal('fetch', fn);
+  return fn;
+}
+
+describe('verifikasi server-side Turnstile', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('menolak token yang tidak ada tanpa memanggil Cloudflare', async () => {
+    configureProduction();
+    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+    const result = await verifyTurnstileToken({ token: null, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'missing_token', retryable: true },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('menolak token dengan karakter kontrol atau melebihi batas resmi', async () => {
+    configureProduction();
+    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+    const whitespace = await verifyTurnstileToken({ token: 'token dengan spasi', action: 'login' });
+    const tooLong = await verifyTurnstileToken({ token: 'a'.repeat(2049), action: 'login' });
+
+    expect(whitespace).toEqual({
+      ok: false,
+      failure: { reason: 'invalid_token', retryable: false },
+    });
+    expect(tooLong).toEqual({
+      ok: false,
+      failure: { reason: 'invalid_token', retryable: false },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('menerima token dengan action dan hostname yang sesuai', async () => {
+    configureProduction();
+    const fetchMock = mockFetch(async () =>
+      jsonResponse({
+        success: true,
+        hostname: 'www.example.test',
+        action: 'login',
+        'error-codes': [],
+      }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({ ok: true, action: 'login', testMode: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    expect(init?.method).toBe('POST');
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('secret')).toBe(REAL_SECRET);
+    expect(body.get('response')).toBe(VALID_TOKEN);
+    expect(body.get('idempotency_key')).toBeTruthy();
+  });
+
+  it('menolak token dengan action berbeda (mis. token login dipakai untuk register)', async () => {
+    configureProduction();
+    mockFetch(async () =>
+      jsonResponse({
+        success: true,
+        hostname: 'www.example.test',
+        action: 'login',
+        'error-codes': [],
+      }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'register' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'action_mismatch', retryable: false },
+    });
+  });
+
+  it('menolak hostname di luar allowlist', async () => {
+    configureProduction();
+    mockFetch(async () =>
+      jsonResponse({
+        success: true,
+        hostname: 'evil.example.test',
+        action: 'login',
+        'error-codes': [],
+      }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'hostname_mismatch', retryable: false },
+    });
+  });
+
+  it('memetakan timeout-or-duplicate ke token kedaluwarsa', async () => {
+    configureProduction();
+    mockFetch(async () =>
+      jsonResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({ ok: false, failure: { reason: 'expired', retryable: true } });
+  });
+
+  it('memetakan token tidak valid ke invalid_token', async () => {
+    configureProduction();
+    mockFetch(async () => jsonResponse({ success: false, 'error-codes': ['invalid-input-response'] }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'invalid_token', retryable: false },
+    });
+  });
+
+  it('menganggap secret salah sebagai misconfiguration, bukan sukses', async () => {
+    configureProduction();
+    mockFetch(async () => jsonResponse({ success: false, 'error-codes': ['invalid-input-secret'] }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'misconfigured', retryable: false },
+    });
+  });
+
+  it('gagal tertutup saat secret production tidak dikonfigurasi', async () => {
+    configureProduction();
+    vi.stubEnv('TURNSTILE_SECRET_KEY', '');
+    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'misconfigured', retryable: false },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('menolak kunci uji resmi di production', async () => {
+    configureProduction();
+    vi.stubEnv('TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA');
+    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'misconfigured', retryable: false },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('menolak production tanpa allowlist hostname', async () => {
+    configureProduction();
+    vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', '');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'misconfigured', retryable: false },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('mengizinkan kunci uji pada environment non-production (action/hostname tidak tersedia)', async () => {
+    configureDevelopmentTestKeys();
+    mockFetch(async () =>
+      jsonResponse({ success: true, hostname: 'example.com', 'error-codes': [] }),
+    );
+
+    const result = await verifyTurnstileToken({
+      token: 'XXXX.DUMMY.TOKEN.XXXX',
+      action: 'register',
+    });
+
+    expect(result).toEqual({ ok: true, action: 'register', testMode: true });
+  });
+
+  it('mengulang kegagalan jaringan dengan idempotency key yang sama', async () => {
+    configureProduction();
+    const bodies: string[] = [];
+    const fetchMock = mockFetch(async (_url, init) => {
+      bodies.push(String(init?.body));
+      if (bodies.length === 1) throw new TypeError('network down');
+      return jsonResponse({
+        success: true,
+        hostname: 'www.example.test',
+        action: 'login',
+        'error-codes': [],
+      });
+    });
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({ ok: true, action: 'login', testMode: false });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const keys = bodies.map((body) => new URLSearchParams(body).get('idempotency_key'));
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('mengembalikan unavailable setelah kegagalan berulang', async () => {
+    configureProduction();
+    const fetchMock = mockFetch(async () => {
+      throw new TypeError('network down');
+    });
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({ ok: false, failure: { reason: 'unavailable', retryable: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('mengulang internal-error sekali lalu gagal unavailable', async () => {
+    configureProduction();
+    const fetchMock = mockFetch(async () =>
+      jsonResponse({ success: false, 'error-codes': ['internal-error'] }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({ ok: false, failure: { reason: 'unavailable', retryable: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

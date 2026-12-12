@@ -1,13 +1,17 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Loader2, CheckCircle2 } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { PasswordField } from '@/components/auth/password-field';
 import { AuthAlert, AuthErrorSummary, FieldError } from '@/components/auth/auth-alert';
-import { getSession, signIn, signUp } from '@/lib/auth/client';
+import { TurnstileWidget, useTurnstile } from '@/components/security/turnstile';
+import { getSession, signUp } from '@/lib/auth/client';
 import { MIN_PASSWORD_LENGTH } from '@/lib/auth/password-strength';
+import { TURNSTILE_TOKEN_HEADER } from '@/lib/security/turnstile/config';
+import { getTurnstileClientMessage } from '@/lib/security/turnstile/errors';
+import { TURNSTILE_ACTIONS } from '@/lib/security/turnstile/types';
 import { ensureCurrentPatientProfile } from '@/server/actions/patient-profile';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +35,9 @@ const FIELD_LABELS: Record<keyof RegisterFieldErrors, string> = {
 
 export function RegisterForm({ reason }: { reason?: string | null }) {
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
+  const turnstile = useTurnstile({ action: TURNSTILE_ACTIONS.register });
+  const turnstileReady = turnstile.status === 'verified' && Boolean(turnstile.token);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [registered, setRegistered] = useState(false);
@@ -47,6 +54,7 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setGeneralError(null);
 
     const formData = new FormData(e.currentTarget);
@@ -102,6 +110,19 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
 
     setFieldErrors({});
 
+    if (!turnstile.token) {
+      setGeneralError(
+        turnstile.status === 'error'
+          ? 'Verifikasi keamanan belum dapat dilakukan. Silakan coba kembali.'
+          : 'Verifikasi keamanan sedang berlangsung. Tunggu sebentar, lalu coba lagi.',
+      );
+      if (turnstile.status === 'error') turnstile.retry();
+      return;
+    }
+
+    const turnstileToken = turnstile.token;
+    submittingRef.current = true;
+
     startTransition(async () => {
       try {
         const result = await signUp.email({
@@ -109,10 +130,19 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
           email,
           password,
           callbackURL: '/login',
+          fetchOptions: {
+            headers: { [TURNSTILE_TOKEN_HEADER]: turnstileToken },
+          },
         });
 
         if (result?.error) {
           const errData = result.error as { message?: string; code?: string };
+
+          const turnstileMessage = getTurnstileClientMessage(errData?.code);
+          if (turnstileMessage) {
+            setGeneralError(turnstileMessage);
+            return;
+          }
 
           if (errData?.code === 'USER_ALREADY_EXISTS') {
             setFieldErrors({
@@ -128,22 +158,16 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
           return;
         }
 
-        // Pastikan sesi login benar-benar aktif. signUp biasanya sudah
-        // membuat sesi, tetapi bila belum, login otomatis agar tombol
-        // "Lanjutkan ke Dashboard" tidak terlempar kembali ke halaman login.
+        // Sesi biasanya sudah dibuat oleh signUp. Bila belum aktif, jangan
+        // memanggil endpoint login memakai token action "register" — token
+        // Turnstile tidak boleh dipakai lintas operasi. Arahkan ke halaman
+        // login seperti perilaku sebelumnya.
         const session = await getSession();
         if (!session?.data) {
-          const signInResult = await signIn.email({
-            email,
-            password,
-            callbackURL: '/dashboard',
-          });
-          if (signInResult?.error) {
-            setGeneralError(
-              'Akun berhasil dibuat, tetapi sesi login belum aktif. Silakan masuk melalui halaman login.',
-            );
-            return;
-          }
+          setGeneralError(
+            'Akun berhasil dibuat, tetapi sesi login belum aktif. Silakan masuk melalui halaman login.',
+          );
+          return;
         }
 
         // Buat profil pasien sejak awal agar pasien baru dapat langsung
@@ -155,6 +179,11 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
         setGeneralError(
           'Kami tidak dapat menghubungkan ke server saat ini. Periksa koneksi Anda lalu coba lagi.',
         );
+      } finally {
+        submittingRef.current = false;
+        // Token Turnstile bersifat single-use; minta token baru untuk
+        // kemungkinan percobaan berikutnya.
+        turnstile.reset();
       }
     });
   }
@@ -362,12 +391,16 @@ export function RegisterForm({ reason }: { reason?: string | null }) {
           <FieldError id="terms-error">{fieldErrors.terms}</FieldError>
         </div>
 
+        {/* Verifikasi keamanan Cloudflare — berjalan otomatis tanpa interaksi. */}
+        <TurnstileWidget controller={turnstile} statusId="register-turnstile-status" />
+
         {/* Tombol Buat Akun */}
         <div className="pt-2">
           <button
             type="submit"
-            disabled={isPending}
+            disabled={isPending || !turnstileReady}
             aria-busy={isPending}
+            aria-describedby={!turnstileReady ? 'register-turnstile-status' : undefined}
             className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-950)] transition-colors duration-200 hover:bg-[var(--hafta-400)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-300)]/50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isPending ? (
