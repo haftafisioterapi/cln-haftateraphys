@@ -1,10 +1,12 @@
 import {
-  TURNSTILE_SITEVERIFY_URL,
   TURNSTILE_TOKEN_MAX_LENGTH,
   isOfficialTestSiteKey,
+} from './config';
+import {
+  TURNSTILE_SITEVERIFY_URL,
   resolveTurnstileAllowedHostnames,
   resolveTurnstileSecretKey,
-} from './config';
+} from './server-config';
 import type {
   TurnstileAction,
   TurnstileFailure,
@@ -45,6 +47,24 @@ function failure(
 function logFailure(action: TurnstileAction, reason: TurnstileFailure['reason']): void {
   // Hanya metadata aman: tanpa token, tanpa secret, tanpa data pengguna.
   console.warn(`[turnstile] verifikasi gagal action=${action} reason=${reason}`);
+}
+
+/**
+ * Diagnostik konfigurasi tanpa membocorkan kredensial: hanya status boolean
+ * dan jumlah hostname. Berguna saat deployment lupa mengisi env produksi.
+ */
+function logConfigDiagnostics(): void {
+  const { secretKey, testMode } = resolveTurnstileSecretKey();
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '';
+
+  console.warn('[turnstile] konfigurasi tidak valid', {
+    secretConfigured: Boolean(secretKey),
+    secretIsTestKey: testMode,
+    siteKeyConfigured: Boolean(siteKey),
+    siteKeyIsTestKey: isOfficialTestSiteKey(siteKey),
+    allowedHostnames: resolveTurnstileAllowedHostnames().length,
+    nodeEnv: process.env.NODE_ENV,
+  });
 }
 
 function delay(ms: number): Promise<void> {
@@ -135,6 +155,7 @@ export async function verifyTurnstileToken(input: {
 
   const config = resolveVerifierConfig();
   if (!config) {
+    logConfigDiagnostics();
     logFailure(action, 'misconfigured');
     return failure('misconfigured', false);
   }

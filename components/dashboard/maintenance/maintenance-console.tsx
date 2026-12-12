@@ -82,7 +82,11 @@ export function MaintenanceConsole({ initial }: { initial: MaintenanceFlags }) {
         breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Pemeliharaan' }]}
         icon={<Wrench className="h-6 w-6" />}
         action={
-          <Button variant="secondary" render={<a href="/maintenance" target="_blank" rel="noopener noreferrer" />}>
+          <Button
+            variant="secondary"
+            nativeButton={false}
+            render={<a href="/maintenance" target="_blank" rel="noopener noreferrer" />}
+          >
             <Eye className="h-4 w-4" aria-hidden="true" />
             Pratinjau halaman
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

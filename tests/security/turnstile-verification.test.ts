@@ -120,6 +120,25 @@ describe('verifikasi server-side Turnstile', () => {
     });
   });
 
+  it('menolak token register yang dipakai untuk login', async () => {
+    configureProduction();
+    mockFetch(async () =>
+      jsonResponse({
+        success: true,
+        hostname: 'www.example.test',
+        action: 'register',
+        'error-codes': [],
+      }),
+    );
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'action_mismatch', retryable: false },
+    });
+  });
+
   it('menolak hostname di luar allowlist', async () => {
     configureProduction();
     mockFetch(async () =>

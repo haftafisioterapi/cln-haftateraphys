@@ -14,7 +14,7 @@ const STATUS_TEXT: Record<TurnstileWidgetStatus, string> = {
 const FAILURE_TEXT = {
   config: 'Verifikasi keamanan belum dapat dilakukan. Silakan coba kembali nanti.',
   challenge: 'Verifikasi keamanan gagal. Sistem akan mencoba kembali secara otomatis.',
-  script: 'Verifikasi keamanan gagal dimuat. Sistem akan mencoba kembali secara otomatis.',
+  script: 'Verifikasi keamanan gagal dimuat. Periksa koneksi Anda lalu coba lagi.',
   unsupported: 'Peramban ini belum mendukung verifikasi keamanan. Perbarui peramban lalu coba lagi.',
 } as const;
 
@@ -44,7 +44,8 @@ export function TurnstileWidget({ controller, statusId, className }: TurnstileWi
           : STATUS_TEXT.error
         : null;
 
-  const canRetry = status === 'error' && failureKind !== 'config';
+  const canRetry =
+    (status === 'error' && failureKind !== 'config') || status === 'expired';
 
   return (
     <div className={cn('w-full', className)}>

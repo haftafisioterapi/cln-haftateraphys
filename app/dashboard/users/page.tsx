@@ -93,7 +93,7 @@ export default async function UsersPage({
         icon={<Users className="h-7 w-7 text-white" />}
         action={
           canCreateUser ? (
-            <Button className="w-full sm:w-auto" render={<Link href="/dashboard/users/add" />}>
+            <Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/dashboard/users/add" />}>
               <UserPlus className="h-4 w-4" aria-hidden="true" /> Tambah Pengguna
             </Button>
           ) : undefined

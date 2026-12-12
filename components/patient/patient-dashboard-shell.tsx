@@ -485,6 +485,7 @@ export function PatientDashboardShell({
                             render={
                               <Link
                                 href={item.href ?? '#'}
+                                aria-label={item.label}
                                 data-tour={navTourTarget(item.href)}
                                 className={cn(
                                   'group flex items-center justify-between text-xs font-semibold transition-all duration-150',

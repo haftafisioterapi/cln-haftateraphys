@@ -50,15 +50,9 @@ function record(key, value) {
     };
   });
 
-  await page.goto('http://localhost:3000/login', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /masuk/i }).waitFor({ timeout: 60_000 });
-  await page.locator('input[name="email"]').fill(env('SUPER_ADMIN_EMAIL'));
-  await page.locator('input[name="password"]').fill(env('SUPER_ADMIN_PASSWORD'));
-  await page.waitForTimeout(2500);
-  await page.waitForFunction(() => { const b=[...document.querySelectorAll('button[type=submit]')].at(-1); return b && !b.disabled; }, { timeout: 120000 });
-  await page.getByRole('button', { name: /masuk/i }).click();
-  await page.waitForURL(/\/dashboard/, { timeout: 90_000, waitUntil: 'domcontentloaded' });
-  await page.getByRole('heading', { name: /Halo,/ }).waitFor({ timeout: 60_000 });
+  await page.goto('http://localhost:3000/dashboard', { waitUntil: 'domcontentloaded' });
+  if (page.url().includes('/login')) throw new Error('AUTH_STATE_EXPIRED');
+  await page.getByRole('heading', { name: /Halo,/ }).waitFor({ timeout: 180_000 });
   await page.getByRole('button', { name: /lewati/i }).click({ timeout: 3000 }).catch(() => {});
   await page.getByRole('button', { name: /tetap masuk/i }).click({ timeout: 3000 }).catch(() => {});
 
@@ -94,8 +88,8 @@ function record(key, value) {
   // duplicate labels in collapsed sidebar: no legacy floating label divs
   record('legacy_sidebar_labels', await aside.locator('div.absolute.left-full, div.absolute.left-\\[calc\\(100\\%\\+8px\\)\\]').count());
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Perluas sidebar' }).click();
-  await page.waitForTimeout(400);
+  await page.mouse.move(720, 420);
+  await page.waitForTimeout(800);
 
   // ScrollArea thumb (attention queue)
   const scrollArea = page.locator('[data-slot="scroll-area"]').first();

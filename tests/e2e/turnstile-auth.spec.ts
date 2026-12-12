@@ -5,30 +5,49 @@ import { expect, test } from '@playwright/test';
  *
  * Server uji dijalankan dengan kunci uji resmi Cloudflare (lihat
  * playwright.config.ts) sehingga verifikasi berjalan otomatis tanpa interaksi.
+ * Widget resmi merender iframe di dalam shadow DOM tertutup, jadi status dan
+ * tombol adalah bukti perilaku yang stabil — bukan struktur internal iframe.
  */
 
 const TURNSTILE_TOKEN_HEADER = 'x-turnstile-token';
 const DUMMY_TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
 
 test.describe('Turnstile — alur auth publik', () => {
-  test('login: widget tampil dan tombol aktif otomatis tanpa interaksi', async ({ page }) => {
+  test('login: verifikasi otomatis tanpa interaksi dan tombol aktif', async ({ page }) => {
     await page.goto('/login');
 
-    const widget = page.locator('form iframe[src*="challenges.cloudflare.com"]').first();
-    await expect(widget).toBeVisible({ timeout: 30_000 });
+    const status = page.locator('#login-turnstile-status');
+    await expect(status).toHaveText(/Verifikasi keamanan selesai/, { timeout: 30_000 });
 
-    const submit = page.getByRole('button', { name: /^Masuk$/ });
-    await expect(submit).toBeEnabled({ timeout: 30_000 });
+    const widgetBox = status.locator('xpath=preceding-sibling::div[1]');
+    const box = await widgetBox.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(40);
+
+    await expect(page.getByRole('button', { name: /^Masuk$/ })).toBeEnabled();
   });
 
-  test('register: widget tampil dan tombol aktif otomatis tanpa interaksi', async ({ page }) => {
+  test('register: verifikasi otomatis tanpa interaksi dan tombol aktif', async ({ page }) => {
     await page.goto('/register');
 
-    const widget = page.locator('form iframe[src*="challenges.cloudflare.com"]').first();
-    await expect(widget).toBeVisible({ timeout: 30_000 });
+    const status = page.locator('#register-turnstile-status');
+    await expect(status).toHaveText(/Verifikasi keamanan selesai/, { timeout: 30_000 });
 
-    const submit = page.getByRole('button', { name: 'Buat Akun Pasien' });
-    await expect(submit).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Buat Akun Pasien' })).toBeEnabled();
+  });
+
+  test('login mobile 320px tidak mengalami overflow horizontal', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/login');
+
+    await expect(page.locator('#login-turnstile-status')).toHaveText(
+      /Verifikasi keamanan selesai/,
+      { timeout: 30_000 },
+    );
+
+    const fits = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    );
+    expect(fits).toBe(true);
   });
 
   test('login tanpa token Turnstile ditolak sebelum kredensial diproses', async ({ request }) => {

@@ -31,6 +31,12 @@ function ScrollArea({
   viewportProps?: ScrollAreaPrimitive.Viewport.Props;
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null);
+  /**
+   * Status overflow diukur sendiri agar `tabIndex` viewport tidak bergantung
+   * pada timing kalkulasi internal Base UI (yang hanya dipicu resize/scroll).
+   * Nilai ini hanya mengatur fokus keyboard; scrollbar visual tetap milik Base UI.
+   */
+  const [overflowing, setOverflowing] = React.useState(false);
 
   /**
    * Base UI hanya menghitung ulang status overflow saat viewport berubah ukuran
@@ -53,7 +59,11 @@ function ScrollArea({
     const remeasure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (viewport.isConnected) viewport.dispatchEvent(new Event('scroll'));
+        if (!viewport.isConnected) return;
+        const next =
+          viewport.scrollHeight > viewport.clientHeight + 1 || viewport.scrollWidth > viewport.clientWidth + 1;
+        setOverflowing((previous) => (previous === next ? previous : next));
+        viewport.dispatchEvent(new Event('scroll'));
       });
     };
 
@@ -101,6 +111,7 @@ function ScrollArea({
           'focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[var(--hafta-300)]/35',
           viewportClassName,
         )}
+        tabIndex={viewportProps?.tabIndex ?? (overflowing ? 0 : -1)}
         {...viewportProps}
       >
         {children}
@@ -118,7 +129,7 @@ function ScrollBar({ className, orientation = 'vertical', ...props }: ScrollArea
       data-orientation={orientation}
       orientation={orientation}
       className={cn(
-        'flex touch-none select-none transition-colors data-horizontal:h-2.5 data-horizontal:flex-col data-horizontal:border-t data-horizontal:border-t-transparent data-vertical:h-full data-vertical:w-2.5 data-vertical:border-l data-vertical:border-l-transparent',
+        'flex touch-none select-none transition-colors data-horizontal:h-2.5 data-horizontal:flex-col data-vertical:h-full data-vertical:w-2.5',
         className,
       )}
       {...props}

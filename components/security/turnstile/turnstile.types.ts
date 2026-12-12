@@ -1,5 +1,3 @@
-import type { RefObject } from 'react';
-
 export type TurnstileWidgetSize = 'normal' | 'flexible' | 'compact';
 export type TurnstileWidgetTheme = 'auto' | 'light' | 'dark';
 export type TurnstileWidgetAppearance = 'always' | 'execute' | 'interaction-only';
@@ -41,7 +39,8 @@ export type TurnstileWidgetStatus = 'loading' | 'verifying' | 'verified' | 'expi
 export type TurnstileFailureKind = 'challenge' | 'script' | 'unsupported' | 'config';
 
 export type TurnstileController = {
-  containerRef: RefObject<HTMLDivElement | null>;
+  /** Callback ref container widget; null saat container dilepas dari DOM. */
+  containerRef: (node: HTMLDivElement | null) => void;
   token: string | null;
   status: TurnstileWidgetStatus;
   failureKind: TurnstileFailureKind | null;

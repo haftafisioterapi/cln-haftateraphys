@@ -59,7 +59,10 @@ widget **Non-interactive** (tanpa checkbox/puzzle).
   `timeout-or-duplicate`.
 - Secret key hanya server-side (`TURNSTILE_SECRET_KEY`); sitekey boleh publik
   (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`). Kunci uji resmi Cloudflare ditolak di
-  production; konfigurasi production yang hilang mengakibatkan fail-closed.
+  production; konfigurasi production yang hilang mengakibatkan fail-closed
+  (widget tidak dirender dan endpoint auth merespons 503).
+- `.env.local` menimpa `.env` pada Next.js. Jangan memakai kunci uji pada build
+  production; gunakan kredensial widget production yang sebenarnya.
 - Token tidak pernah disimpan di localStorage/sessionStorage/cookie dan tidak
   pernah dilog. Token bersifat single-use; widget di-reset setelah setiap
   percobaan submit.

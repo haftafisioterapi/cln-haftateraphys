@@ -43,7 +43,7 @@ export default async function SettingsPage() {
             </p>
           </div>
         </div>
-        <Button variant="outline" render={<Link href="/dashboard/maintenance" />}>
+        <Button variant="outline" nativeButton={false} render={<Link href="/dashboard/maintenance" />}>
           Kelola pemeliharaan
         </Button>
       </section>

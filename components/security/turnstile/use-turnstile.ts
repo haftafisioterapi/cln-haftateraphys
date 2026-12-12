@@ -27,9 +27,13 @@ const SITE_KEY = resolveTurnstileSiteKey();
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export function useTurnstile({ action }: { action: TurnstileAction }): TurnstileController {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const tokenRef = useRef<string | null>(null);
+
+  const containerRef = useCallback((node: HTMLDivElement | null) => {
+    setContainer(node);
+  }, []);
 
   const [token, setToken] = useState<string | null>(null);
   const [status, setStatus] = useState<TurnstileWidgetStatus>(SITE_KEY ? 'loading' : 'error');
@@ -42,7 +46,6 @@ export function useTurnstile({ action }: { action: TurnstileAction }): Turnstile
   // Ukur lebar container sebelum paint agar widget dipilih pada ukuran yang
   // benar sejak render pertama.
   useIsomorphicLayoutEffect(() => {
-    const container = containerRef.current;
     if (!container) return;
 
     const measure = () => {
@@ -58,10 +61,9 @@ export function useTurnstile({ action }: { action: TurnstileAction }): Turnstile
     const observer = new ResizeObserver(measure);
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [container]);
 
   useEffect(() => {
-    const container = containerRef.current;
     if (!container || !SITE_KEY) return;
 
     let cancelled = false;
@@ -84,20 +86,16 @@ export function useTurnstile({ action }: { action: TurnstileAction }): Turnstile
       setStatus(nextStatus);
     };
 
-    tokenRef.current = null;
-    setToken(null);
-    setFailureKind(null);
-    setStatus('loading');
-
     void loadTurnstileScript()
       .then(() => {
         if (cancelled || !window.turnstile) return;
 
-        window.turnstile.ready(() => {
-          if (cancelled || !window.turnstile || !containerRef.current) return;
-
-          try {
-            widgetId = window.turnstile.render(container, {
+        // Script dimuat dinamis (async), sehingga `turnstile.ready()` memang
+        // tidak dipakai: Cloudflare menolaknya untuk script async/defer.
+        // Explicit render langsung setelah event `load` adalah alur resmi.
+        try {
+          widgetId =
+            window.turnstile.render(container, {
               sitekey: SITE_KEY,
               action,
               theme: 'auto',
@@ -115,16 +113,15 @@ export function useTurnstile({ action }: { action: TurnstileAction }): Turnstile
               'unsupported-callback': () => clearToken('error', 'unsupported'),
             }) ?? null;
 
-            widgetIdRef.current = widgetId;
-            if (!widgetId) {
-              clearToken('error', 'challenge');
-              return;
-            }
-            if (!cancelled) setStatus('verifying');
-          } catch {
+          widgetIdRef.current = widgetId;
+          if (!widgetId) {
             clearToken('error', 'challenge');
+            return;
           }
-        });
+          if (!cancelled) setStatus('verifying');
+        } catch {
+          clearToken('error', 'challenge');
+        }
       })
       .catch(() => {
         clearToken('error', 'script');
@@ -143,7 +140,7 @@ export function useTurnstile({ action }: { action: TurnstileAction }): Turnstile
         widgetIdRef.current = null;
       }
     };
-  }, [action, size, attempt]);
+  }, [action, container, size, attempt]);
 
   // Token berlaku 300 detik. Bersihkan lebih awal agar token kedaluwarsa tidak
   // pernah terkirim; widget akan menerbitkan token baru secara otomatis.
