@@ -10,6 +10,7 @@ import type {
   SystemHealthSummary,
   UserDistribution,
 } from '@/server/queries/superadmin-dashboard';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { MetadataBadge, StatusBadge } from './status-badge';
 
 /**
@@ -25,42 +26,43 @@ type Accent = 'primary' | 'warning' | 'critical' | 'neutral';
 
 const ACCENT_FRAME: Record<Accent, string> = {
   primary: 'border-[var(--hafta-400)] bg-[var(--hafta-300)] text-[var(--hafta-950)]',
-  warning: 'border-amber-300 bg-amber-50 text-foreground',
+  warning: 'border-[var(--hafta-200)] bg-[var(--hafta-50)] text-foreground',
   critical: 'border-[var(--hafta-red-300)] bg-[var(--hafta-red-50)] text-foreground',
   neutral: 'border-border bg-card text-foreground',
 };
 
 const ACCENT_BUBBLE: Record<Accent, string> = {
   primary: 'bg-card/70 text-foreground',
-  warning: 'bg-amber-100 text-amber-900',
+  warning: 'bg-[var(--hafta-100)] text-[var(--hafta-700)]',
   critical: 'bg-[var(--hafta-red-100)] text-[var(--hafta-red-700)]',
   neutral: 'bg-[var(--hafta-50)] text-foreground',
 };
 
 const ACCENT_LABEL: Record<Accent, string> = {
   primary: 'text-foreground/70',
-  warning: 'text-amber-900/80',
+  warning: 'text-[var(--hafta-700)]',
   critical: 'text-[var(--hafta-red-700)]',
   neutral: 'text-muted-foreground',
 };
 
 const ACCENT_BODY: Record<Accent, string> = {
   primary: 'text-foreground/80',
-  warning: 'text-amber-900/80',
-  critical: 'text-[var(--hafta-red-700)]/90',
+  warning: 'text-[var(--hafta-700)]',
+  critical: 'text-[var(--hafta-red-700)]',
   neutral: 'text-muted-foreground',
 };
 
 const ACCENT_CTA: Record<Accent, string> = {
   primary: 'border-[var(--hafta-900)]/15 bg-card/80 hover:bg-card',
-  warning: 'border-amber-300 bg-white/80 hover:bg-white',
-  critical: 'border-[var(--hafta-red-300)] bg-white/80 hover:bg-white',
+  warning: 'border-[var(--hafta-200)] bg-card/80 hover:bg-card',
+  critical: 'border-[var(--hafta-red-300)] bg-card/80 hover:bg-card',
   neutral: 'bg-[var(--hafta-50)] hover:bg-[var(--hafta-org-100)]',
 };
 
 function SummaryCardFrame({
   accent,
   label,
+  labelTooltip,
   icon: Icon,
   children,
   cta,
@@ -70,6 +72,8 @@ function SummaryCardFrame({
 }: {
   accent: Accent;
   label: string;
+  /** Penjelasan singkat definisi metrik (Tooltip global). */
+  labelTooltip?: string;
   icon: React.ComponentType<{ className?: string }>;
   children: React.ReactNode;
   cta: string;
@@ -83,7 +87,17 @@ function SummaryCardFrame({
     >
       <div className="min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <p className={cn('text-[9px] font-bold uppercase tracking-[0.08em]', ACCENT_LABEL[accent])}>{label}</p>
+          <span className="flex min-w-0 items-center gap-1">
+            <p className={cn('text-[9px] font-bold uppercase tracking-[0.08em]', ACCENT_LABEL[accent])}>{label}</p>
+            {labelTooltip ? (
+              <InfoTooltip
+                label={`Penjelasan ${label.toLowerCase()}`}
+                content={labelTooltip}
+                className={cn('size-4', ACCENT_LABEL[accent])}
+                iconClassName="size-3"
+              />
+            ) : null}
+          </span>
           <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', ACCENT_BUBBLE[accent])}>
             <Icon className="h-4 w-4" />
           </span>
@@ -121,6 +135,7 @@ export function SystemStatusCard({ system }: { system: SystemHealthSummary }) {
     <SummaryCardFrame
       accent={accent}
       label="Status sistem"
+      labelTooltip="Status keseluruhan integrasi berdasarkan pemeriksaan terakhir. Satu layanan bermasalah dapat menurunkan status."
       icon={ServerCog}
       cta="Lihat Kesehatan Sistem"
       ctaLabel="Lihat kesehatan sistem pada halaman pemeliharaan"
@@ -151,6 +166,7 @@ export function UsersCard({ users }: { users: UserDistribution }) {
     <SummaryCardFrame
       accent="neutral"
       label="Total pengguna"
+      labelTooltip="Jumlah akun staf dan pasien, termasuk akun yang belum terverifikasi email."
       icon={Users}
       cta="Kelola Pengguna"
       ctaHref="/dashboard/users"
@@ -195,6 +211,7 @@ export function SecurityCard({ security }: { security: SecuritySignalSummary }) 
     <SummaryCardFrame
       accent={accent}
       label="Keamanan sistem"
+      labelTooltip="Sinyal keamanan yang terbuka pada jendela pemantauan, dihitung dari log audit."
       icon={security.openSignals > 0 ? ShieldAlert : ShieldCheck}
       cta="Tinjau Keamanan"
       ctaLabel="Tinjau sinyal keamanan pada log audit"
@@ -245,6 +262,7 @@ export function BackupStatusCard({ backup }: { backup: BackupRecoverySummary }) 
     <SummaryCardFrame
       accent={accent}
       label="Backup terakhir"
+      labelTooltip="Waktu backup berhasil terakhir. Integritas arsip belum tentu berarti siap dipulihkan."
       icon={DatabaseBackup}
       cta="Kelola Backup"
       ctaHref="/dashboard/backup-recovery"

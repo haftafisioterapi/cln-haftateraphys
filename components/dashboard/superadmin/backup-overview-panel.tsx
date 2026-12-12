@@ -4,6 +4,7 @@ import { formatDateTime, formatRelative } from '@/lib/observability/format';
 import type { BackupRecoverySummary } from '@/server/queries/superadmin-dashboard';
 import type { StatusTone } from '@/lib/observability/status';
 import { SectionEmptyState, SectionPanel } from './section-panel';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { MetadataBadge } from './status-badge';
 import { BackupActionButton } from './backup-action-button';
 
@@ -48,15 +49,28 @@ function Metric({
   value,
   hint,
   tone = 'neutral',
+  tooltip,
 }: {
   label: string;
   value: string;
   hint?: string;
   tone?: StatusTone;
+  /** Penjelasan istilah teknis (Tooltip global). */
+  tooltip?: string;
 }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-stone-50/70 px-2.5 py-2">
-      <dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+    <div className="rounded-xl border border-border/60 bg-[var(--hafta-surface-soft)] px-2.5 py-2">
+      <dt className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+        {tooltip ? (
+          <InfoTooltip
+            label={`Penjelasan ${label.toLowerCase()}`}
+            content={tooltip}
+            className="size-4"
+            iconClassName="size-3"
+          />
+        ) : null}
+      </dt>
       <dd className="mt-0.5">
         <span className="block text-[11px] font-bold leading-snug text-foreground">{value}</span>
         {hint ? (
@@ -153,22 +167,26 @@ export function BackupOverviewPanel({
           <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             <Metric
               label="Backup berhasil terakhir"
+              tooltip="Waktu selesai job backup terakhir yang berstatus sukses."
               value={backup.lastSuccessful ? formatRelative(backup.lastSuccessful.completedAt) : 'Belum ada'}
               hint={backup.lastSuccessful ? backup.lastSuccessful.reference : undefined}
               tone={backup.lastSuccessful ? 'positive' : 'critical'}
             />
             <Metric
               label="Recovery point"
+              tooltip="Titik waktu data terakhir yang dapat dipulihkan dari backup."
               value={backup.lastSuccessful ? formatDateTime(backup.lastSuccessful.recoveryPointAt) : 'Belum tersedia'}
             />
             <Metric
               label="Backup otomatis"
+              tooltip="Jumlah jadwal backup otomatis yang aktif dan akan dijalankan scheduler."
               value={backup.automaticBackup.enabled ? 'Aktif' : 'Tidak aktif'}
               hint={`${backup.automaticBackup.enabledSchedules}/${backup.automaticBackup.totalSchedules} jadwal aktif`}
               tone={backup.automaticBackup.enabled ? 'positive' : 'warning'}
             />
             <Metric
               label="Jadwal berikutnya"
+              tooltip="Waktu jadwal backup otomatis berikutnya beserta kesehatan jadwalnya."
               value={backup.nextScheduled ? formatDateTime(backup.nextScheduled.nextRunAt) : 'Belum dijadwalkan'}
               hint={backup.nextScheduled ? SCHEDULE_HEALTH[backup.nextScheduled.health]?.label : undefined}
               tone={
@@ -177,6 +195,7 @@ export function BackupOverviewPanel({
             />
             <Metric
               label="Integritas arsip"
+              tooltip="Nilai checksum untuk memastikan isi file backup tidak berubah atau rusak. Bukan bukti pemulihan."
               value={
                 backup.integrity.status === 'VERIFIED'
                   ? 'Terverifikasi'
@@ -197,6 +216,7 @@ export function BackupOverviewPanel({
             />
             <Metric
               label="Test restore terakhir"
+              tooltip="Pengujian pemulihan backup pada lingkungan terisolasi tanpa mengubah database production."
               value={
                 backup.testRestore.lastStatus === 'COMPLETED'
                   ? formatRelative(backup.testRestore.lastCompletedAt)
@@ -215,6 +235,7 @@ export function BackupOverviewPanel({
             />
             <Metric
               label="RPO"
+              tooltip="Batas maksimum kehilangan data yang dapat ditoleransi ketika sistem mengalami kegagalan."
               value={`Target ${backup.rpo.targetHours} jam`}
               hint={
                 backup.rpo.recoveryPointAgeHours === null
@@ -225,6 +246,7 @@ export function BackupOverviewPanel({
             />
             <Metric
               label="RTO"
+              tooltip="Target maksimum waktu untuk memulihkan layanan setelah terjadi kegagalan."
               value={`Target ${backup.rto.targetHours} jam`}
               hint={backup.rto.lastDrillAvailable ? 'Test restore terisolasi tercatat' : 'Belum ada drill pemulihan'}
               tone={backup.rto.lastDrillAvailable ? 'positive' : 'unknown'}
@@ -252,7 +274,7 @@ export function BackupOverviewPanel({
           </ul>
 
           {backup.counts.active > 0 ? (
-            <p className="flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+            <p className="flex items-center gap-1 rounded-lg bg-[var(--hafta-50)] px-2 py-1 text-[10px] text-[var(--hafta-700)]">
               <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               {backup.counts.active} job backup sedang berjalan.
             </p>

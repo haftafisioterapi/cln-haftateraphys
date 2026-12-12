@@ -94,7 +94,9 @@ export function SectionEmptyState({
       role="status"
       className={cn(
         'rounded-2xl border px-3 py-4 text-center',
-        tone === 'warning' ? 'border-amber-200 bg-amber-50/60' : 'border-dashed border-stone-200 bg-stone-50/60',
+        tone === 'warning'
+          ? 'border-[var(--hafta-200)] bg-[var(--hafta-50)]/70'
+          : 'border-dashed border-border bg-[var(--hafta-surface-soft)]',
       )}
     >
       <p className="text-xs font-semibold text-foreground">{title}</p>

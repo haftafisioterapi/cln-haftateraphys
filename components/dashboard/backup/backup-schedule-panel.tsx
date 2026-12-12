@@ -26,6 +26,8 @@ import type { BackupRetentionPolicy } from '@/lib/backup/retention';
 import { formatDateTime, formatRelative } from './backup-format';
 import { HealthBadge, TYPE_LABEL } from './backup-status-badge';
 import type { BackupPermissions, BackupScheduleView } from './types';
+import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
 
 const FREQUENCY_LABEL: Record<string, string> = {
   EVERY_6_HOURS: 'Setiap 6 jam',
@@ -240,48 +242,39 @@ export function BackupSchedulePanel({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+      <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
               <CalendarClock className="h-4 w-4" aria-hidden="true" /> Jadwal backup
             </h2>
-            <p className="mt-0.5 max-w-xl text-[11px] leading-relaxed text-stone-500">
+            <p className="mt-0.5 max-w-xl text-[11px] leading-relaxed text-muted-foreground">
               Jadwal disimpan di database dan dieksekusi oleh scheduler/worker, bukan oleh browser. Aktifkan hanya
               setelah konfigurasi produksi ditinjau.
             </p>
           </div>
           {permissions.scheduleManage ? (
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={runScheduler}
-                disabled={pending}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-[11px] font-bold text-stone-700 hover:bg-stone-50 disabled:opacity-60"
-              >
+              <Button type="button" onClick={runScheduler} disabled={pending} variant="outline" size="xs">
                 <Play className="h-3.5 w-3.5" /> Jalankan scheduler
-              </button>
-              <button
-                type="button"
-                onClick={openCreate}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--hafta-ink)] px-3 text-[11px] font-bold text-white hover:bg-[#2c2a10]"
-              >
+              </Button>
+              <Button type="button" onClick={openCreate} size="xs">
                 <Plus className="h-3.5 w-3.5" /> Tambah jadwal
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
 
         {schedules.length === 0 ? (
-          <div className="mt-4 flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-stone-50/60 p-5 text-center">
+          <div className="mt-4 flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-[var(--hafta-surface-soft)] p-5 text-center">
             <p className="text-sm font-bold text-[var(--hafta-ink)]">Belum ada jadwal</p>
-            <p className="mt-1 max-w-sm text-xs text-stone-500">
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
               Tambahkan jadwal database, dokumen, atau full system. Default disarankan: database setiap 6 jam dan full
               system harian pukul 02.00 WIB.
             </p>
           </div>
         ) : (
-          <ul className="mt-3 divide-y divide-stone-100">
+          <ul className="mt-3 divide-y divide-border">
             {schedules.map((schedule) => (
               <li key={schedule.id} className="py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -289,16 +282,16 @@ export function BackupSchedulePanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-sm font-bold text-[var(--hafta-ink)]">{schedule.name}</p>
                       <HealthBadge status={schedule.enabled ? 'SCHEDULED' : 'DISABLED'} />
-                      <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                      <span className="rounded-full border border-border bg-[var(--hafta-surface-soft)] px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                         {TYPE_LABEL[schedule.type] ?? schedule.type}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-stone-500">
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {FREQUENCY_LABEL[schedule.frequency] ?? schedule.frequency} • pukul{' '}
                       {String(schedule.hour).padStart(2, '0')}:00 WIB
                       {schedule.frequency === 'WEEKLY' ? ` • ${WEEKDAYS[schedule.weekday]?.label ?? ''}` : ''}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-stone-500">
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
                       Berikutnya:{' '}
                       {schedule.nextRunAt
                         ? `${formatDateTime(schedule.nextRunAt)} (${formatRelative(schedule.nextRunAt)})`
@@ -308,35 +301,14 @@ export function BackupSchedulePanel({
                   </div>
                   {permissions.scheduleManage ? (
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={schedule.enabled}
+                      <Switch
+                        checked={schedule.enabled}
+                        onCheckedChange={() => setToggleTarget(schedule)}
                         aria-label={`${schedule.enabled ? 'Nonaktifkan' : 'Aktifkan'} ${schedule.name}`}
-                        onClick={() => {
-                          if (schedule.enabled) {
-                            setToggleTarget(schedule);
-                          } else {
-                            setToggleTarget(schedule);
-                          }
-                        }}
-                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 ${
-                          schedule.enabled ? 'bg-emerald-600' : 'bg-stone-300'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                            schedule.enabled ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(schedule)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
-                      >
+                      />
+                      <Button type="button" onClick={() => openEdit(schedule)} variant="outline" size="xs">
                         <Settings2 className="h-3.5 w-3.5" /> Ubah
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                 </div>
@@ -346,12 +318,12 @@ export function BackupSchedulePanel({
         )}
       </section>
 
-      <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+      <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex items-start gap-2">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
           <div>
             <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Retensi artefak backup</h2>
-            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-stone-500">
+            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
               Retensi hanya menghapus artefak backup. Rekam medis dan dokumen asli tidak pernah dihapus. Backup
               terverifikasi terakhir, legal hold, recovery aktif, dan rantai minimum selalu dilindungi.
             </p>
@@ -367,7 +339,7 @@ export function BackupSchedulePanel({
             ['failedArtifactDays', 'Artefak gagal (hari)'],
           ].map(([name, label]) => (
             <div key={name} className="space-y-1">
-              <label htmlFor={`retention-${name}`} className="text-[11px] font-semibold text-stone-700">
+              <label htmlFor={`retention-${name}`} className="text-[11px] font-semibold text-muted-foreground">
                 {label}
               </label>
               <Input
@@ -382,7 +354,7 @@ export function BackupSchedulePanel({
             </div>
           ))}
           <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-            <label htmlFor="retention-confirmation" className="text-[11px] font-semibold text-stone-700">
+            <label htmlFor="retention-confirmation" className="text-[11px] font-semibold text-muted-foreground">
               Konfirmasi perubahan: ketik RETENSI
             </label>
             <Input
@@ -395,29 +367,20 @@ export function BackupSchedulePanel({
             />
           </div>
           <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-            <button
-              type="submit"
-              disabled={!permissions.retentionManage || pending}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--hafta-ink)] px-4 text-xs font-bold text-white hover:bg-[#2c2a10] disabled:opacity-60"
-            >
+            <Button type="submit" disabled={!permissions.retentionManage || pending}>
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Simpan kebijakan
-            </button>
-            <button
-              type="button"
-              onClick={dryRun}
-              disabled={!permissions.retentionManage || pending}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700 hover:bg-stone-50 disabled:opacity-60"
-            >
+            </Button>
+            <Button type="button" onClick={dryRun} disabled={!permissions.retentionManage || pending} variant="outline">
               Pratinjau (dry-run)
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="destructive"
               onClick={() => setRetentionDeleteOpen(true)}
               disabled={!permissions.retentionManage || pending}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-60"
             >
               <Trash2 className="h-4 w-4" /> Jalankan retensi
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -450,7 +413,7 @@ export function BackupSchedulePanel({
           </DialogHeader>
           <form onSubmit={submitSchedule} className="space-y-3">
             <div className="space-y-1">
-              <label htmlFor="schedule-name" className="text-[11px] font-semibold text-stone-700">
+              <label htmlFor="schedule-name" className="text-[11px] font-semibold text-muted-foreground">
                 Nama jadwal
               </label>
               <Input
@@ -464,7 +427,7 @@ export function BackupSchedulePanel({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-stone-700">Tipe</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Tipe</span>
                 <AppSelect
                   value={form.type}
                   onChange={(value) => setForm((current) => ({ ...current, type: value }))}
@@ -473,7 +436,7 @@ export function BackupSchedulePanel({
                 />
               </div>
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-stone-700">Frekuensi</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Frekuensi</span>
                 <AppSelect
                   value={form.frequency}
                   onChange={(value) => setForm((current) => ({ ...current, frequency: value }))}
@@ -482,7 +445,7 @@ export function BackupSchedulePanel({
                 />
               </div>
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-stone-700">Pukul (WIB)</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Pukul (WIB)</span>
                 <AppSelect
                   value={form.hour}
                   onChange={(value) => setForm((current) => ({ ...current, hour: value }))}
@@ -492,7 +455,7 @@ export function BackupSchedulePanel({
               </div>
               {form.frequency === 'WEEKLY' ? (
                 <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-stone-700">Hari</span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">Hari</span>
                   <AppSelect
                     value={form.weekday}
                     onChange={(value) => setForm((current) => ({ ...current, weekday: value }))}
@@ -503,8 +466,8 @@ export function BackupSchedulePanel({
               ) : null}
             </div>
 
-            <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-3">
-              <label className="flex items-start gap-2 text-xs text-stone-700">
+            <div className="rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3">
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
                 <input
                   type="checkbox"
                   checked={form.enabled}
@@ -514,7 +477,7 @@ export function BackupSchedulePanel({
                 <span>Aktifkan jadwal ini.</span>
               </label>
               {form.enabled ? (
-                <label className="mt-2 flex items-start gap-2 text-[11px] leading-relaxed text-amber-900">
+                <label className="mt-2 flex items-start gap-2 text-[11px] leading-relaxed text-[var(--hafta-700)]">
                   <input
                     type="checkbox"
                     checked={form.acknowledgeActivation}
@@ -531,21 +494,13 @@ export function BackupSchedulePanel({
               ) : null}
             </div>
 
-            <DialogFooter className="gap-2 border-t border-stone-100 pt-3">
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700"
-              >
+            <DialogFooter className="gap-2 border-t border-border pt-3">
+              <Button type="button" onClick={() => setFormOpen(false)} variant="outline">
                 Batal
-              </button>
-              <button
-                type="submit"
-                disabled={pending}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--hafta-ink)] px-5 text-xs font-bold text-white disabled:opacity-60"
-              >
+              </Button>
+              <Button type="submit" disabled={pending}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Simpan
-              </button>
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -561,7 +516,7 @@ export function BackupSchedulePanel({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1">
-            <label htmlFor="retention-delete-confirmation" className="text-[11px] font-semibold text-stone-700">
+            <label htmlFor="retention-delete-confirmation" className="text-[11px] font-semibold text-muted-foreground">
               Ketik HAPUS untuk konfirmasi
             </label>
             <Input
@@ -573,21 +528,17 @@ export function BackupSchedulePanel({
             />
           </div>
           <DialogFooter className="gap-2">
-            <button
-              type="button"
-              onClick={() => setRetentionDeleteOpen(false)}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700"
-            >
+            <Button type="button" onClick={() => setRetentionDeleteOpen(false)} variant="outline">
               Batal
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="destructive"
               onClick={deleteExpired}
               disabled={pending || retentionDeleteConfirmation.trim().toUpperCase() !== 'HAPUS'}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-red-700 px-5 text-xs font-bold text-white disabled:opacity-50"
             >
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Jalankan
-            </button>
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

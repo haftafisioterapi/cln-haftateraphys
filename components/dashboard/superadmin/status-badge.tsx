@@ -12,10 +12,10 @@ import { severityChipTone, severityPolicy, type AlertSeverity } from '@/lib/obse
 
 export const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
   positive: 'border-[var(--hafta-grn-300)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)]',
-  warning: 'border-amber-300 bg-amber-50 text-amber-900',
+  warning: 'border-[var(--hafta-200)] bg-[var(--hafta-50)] text-[var(--hafta-700)]',
   critical: 'border-[var(--hafta-red-300)] bg-[var(--hafta-red-50)] text-[var(--hafta-red-700)]',
-  neutral: 'border-stone-300 bg-stone-50 text-stone-700',
-  unknown: 'border-dashed border-stone-300 bg-white text-stone-600',
+  neutral: 'border-border bg-[var(--hafta-surface-soft)] text-muted-foreground',
+  unknown: 'border-dashed border-border bg-card text-muted-foreground',
 };
 
 const STATUS_ICONS: Record<IntegrationStatus, React.ComponentType<{ className?: string }>> = {

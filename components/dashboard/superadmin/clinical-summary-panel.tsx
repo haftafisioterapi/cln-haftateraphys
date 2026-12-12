@@ -65,7 +65,10 @@ export function ClinicalOperationsPanel({ clinical }: { clinical: ClinicalOperat
             const Icon = metric.icon;
             const value = clinical[metric.key];
             return (
-              <div key={metric.key} className="rounded-2xl border border-border/60 bg-stone-50/70 px-3 py-2.5">
+              <div
+                key={metric.key}
+                className="rounded-2xl border border-border/60 bg-[var(--hafta-surface-soft)] px-3 py-2.5"
+              >
                 <dt className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {metric.label}
@@ -74,7 +77,7 @@ export function ClinicalOperationsPanel({ clinical }: { clinical: ClinicalOperat
                   <span className="block text-xl font-extrabold leading-none text-foreground">
                     {value === null ? '—' : formatNumber(value)}
                   </span>
-                  <span className="mt-1 block text-[10px] leading-snug text-stone-600">{metric.hint}</span>
+                  <span className="mt-1 block text-[10px] leading-snug text-muted-foreground">{metric.hint}</span>
                 </dd>
               </div>
             );

@@ -65,28 +65,20 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
         action={
           <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
             {props.permissions.create ? (
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--hafta-300)] px-4 text-xs font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)] sm:w-auto sm:px-5 sm:text-[13px]"
-              >
+              <Button type="button" className="w-full sm:w-auto" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" /> Buat Backup
-              </button>
+              </Button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => openTab('schedule')}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-[var(--hafta-ink)] hover:bg-stone-50 sm:w-auto sm:px-5 sm:text-[13px]"
-            >
+            <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => openTab('schedule')}>
               <Settings2 className="h-4 w-4" aria-hidden="true" /> Pengaturan Backup
-            </button>
+            </Button>
           </div>
         }
       />
 
       <Tabs value={activeTab} onValueChange={openTab} className="w-full">
         <div className="-mx-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
-          <TabsList className="inline-flex h-auto min-w-full items-center justify-start gap-1 rounded-2xl border border-stone-200/80 bg-stone-100/80 p-1 sm:min-w-0">
+          <TabsList className="inline-flex h-auto min-w-full items-center justify-start gap-1 rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-1 sm:min-w-0">
             {[
               { value: 'overview', label: 'Overview', icon: LayoutDashboard },
               { value: 'history', label: 'Riwayat Backup', icon: DatabaseBackup },
@@ -99,7 +91,7 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
                 <TabsTrigger
                   key={item.value}
                   value={item.value}
-                  className="h-9 shrink-0 gap-1.5 whitespace-nowrap rounded-xl px-3 text-[11px] font-bold text-stone-600 data-[state=active]:bg-white data-[state=active]:text-[var(--hafta-ink)] data-[state=active]:shadow-sm sm:text-xs"
+                  className="h-9 shrink-0 gap-1.5 whitespace-nowrap rounded-xl px-3 text-[11px] font-bold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-[var(--hafta-ink)] data-[state=active]:shadow-sm sm:text-xs"
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   {item.label}

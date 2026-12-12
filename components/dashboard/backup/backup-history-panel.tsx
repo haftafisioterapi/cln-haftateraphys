@@ -263,7 +263,7 @@ export function BackupHistoryPanel({
       <form onSubmit={submitSearch} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-12">
         <div className="relative sm:col-span-2 lg:col-span-4">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -345,35 +345,31 @@ export function BackupHistoryPanel({
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-stone-500">
+        <p className="text-xs text-muted-foreground">
           Menampilkan <span className="font-bold text-[var(--hafta-ink)]">{history.items.length}</span> dari{' '}
           <span className="font-bold text-[var(--hafta-ink)]">{history.total}</span> backup.
         </p>
-        <button
-          type="button"
-          onClick={refresh}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
-        >
+        <Button type="button" variant="outline" size="xs" onClick={refresh}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Muat ulang
-        </button>
+        </Button>
       </div>
 
       {history.items.length === 0 ? (
-        <div className="flex min-h-56 flex-col items-center justify-center rounded-3xl border border-dashed border-stone-200 bg-white p-5 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-stone-100 text-stone-500">
+        <div className="flex min-h-56 flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-card p-5 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--hafta-surface-soft)] text-muted-foreground">
             <ShieldCheck className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="mt-3 text-sm font-bold text-[var(--hafta-ink)]">Belum ada backup sesuai filter</p>
-          <p className="mt-1 max-w-sm text-xs text-stone-500">
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
             Buat backup baru atau ubah filter. Backup yang dihapus sesuai retensi tidak ditampilkan.
           </p>
         </div>
       ) : (
         <>
-          <div className="hidden overflow-hidden rounded-3xl border border-stone-200 bg-white md:block">
+          <div className="hidden overflow-hidden rounded-3xl border border-border bg-card md:block">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-stone-200 bg-stone-50/80 text-[11px] uppercase tracking-wide text-stone-500">
+                <thead className="border-b border-border bg-[var(--hafta-surface-soft)]/80 text-[11px] uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2.5 font-semibold">Backup ID</th>
                     <th className="px-3 py-2.5 font-semibold">Tipe</th>
@@ -388,9 +384,9 @@ export function BackupHistoryPanel({
                     <th className="px-3 py-2.5 text-right font-semibold">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-100">
+                <tbody className="divide-y divide-border">
                   {history.items.map((job) => (
-                    <tr key={job.id} className="align-top hover:bg-stone-50/70">
+                    <tr key={job.id} className="align-top hover:bg-[var(--hafta-surface-soft)]">
                       <td className="px-3 py-3">
                         <button
                           type="button"
@@ -399,22 +395,22 @@ export function BackupHistoryPanel({
                         >
                           {job.reference}
                         </button>
-                        <p className="mt-0.5 text-[10px] text-stone-400">{job.operation}</p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">{job.operation}</p>
                       </td>
                       <td className="px-3 py-3">{TYPE_LABEL[job.type] ?? job.type}</td>
-                      <td className="px-3 py-3 text-stone-600">{formatDateTime(job.createdAt)}</td>
-                      <td className="px-3 py-3 text-stone-600">{formatDateTime(job.recoveryPointAt)}</td>
-                      <td className="px-3 py-3 text-stone-600">{TRIGGER_LABEL[job.trigger] ?? job.trigger}</td>
-                      <td className="px-3 py-3 text-stone-600">{job.requestedByName ?? 'Sistem'}</td>
-                      <td className="px-3 py-3 text-stone-600">{formatBytes(job.fileSizeBytes)}</td>
-                      <td className="px-3 py-3 text-stone-600">{formatDuration(job.durationMs)}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{formatDateTime(job.createdAt)}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{formatDateTime(job.recoveryPointAt)}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{TRIGGER_LABEL[job.trigger] ?? job.trigger}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{job.requestedByName ?? 'Sistem'}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{formatBytes(job.fileSizeBytes)}</td>
+                      <td className="px-3 py-3 text-muted-foreground">{formatDuration(job.durationMs)}</td>
                       <td className="px-3 py-3">
                         <IntegrityBadge status={job.verificationStatus} />
                       </td>
                       <td className="px-3 py-3">
                         <JobStatusBadge status={job.status} />
                         {job.stage && ACTIVE_STATUSES.has(job.status) ? (
-                          <p className="mt-1 max-w-32 text-[10px] leading-snug text-stone-500">{job.stage}</p>
+                          <p className="mt-1 max-w-32 text-[10px] leading-snug text-muted-foreground">{job.stage}</p>
                         ) : null}
                       </td>
                       <td className="px-3 py-3 text-right">
@@ -442,7 +438,7 @@ export function BackupHistoryPanel({
 
           <ul className="space-y-2 md:hidden">
             {history.items.map((job) => (
-              <li key={job.id} className="rounded-3xl border border-stone-200 bg-white p-3.5">
+              <li key={job.id} className="rounded-3xl border border-border bg-card p-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
@@ -469,37 +465,37 @@ export function BackupHistoryPanel({
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <IntegrityBadge status={job.verificationStatus} />
                   <JobStatusBadge status={job.status} />
-                  <span className="rounded-full border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                     {TYPE_LABEL[job.type] ?? job.type}
                   </span>
                 </div>
                 {job.stage && ACTIVE_STATUSES.has(job.status) ? (
-                  <p className="mt-1 text-[10px] text-stone-500">{job.stage}</p>
+                  <p className="mt-1 text-[10px] text-muted-foreground">{job.stage}</p>
                 ) : null}
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                   <div>
-                    <dt className="text-stone-500">Dibuat</dt>
-                    <dd className="font-medium text-stone-700">{formatDateTime(job.createdAt)}</dd>
+                    <dt className="text-muted-foreground">Dibuat</dt>
+                    <dd className="font-medium text-muted-foreground">{formatDateTime(job.createdAt)}</dd>
                   </div>
                   <div>
-                    <dt className="text-stone-500">Recovery point</dt>
-                    <dd className="font-medium text-stone-700">{formatDateTime(job.recoveryPointAt)}</dd>
+                    <dt className="text-muted-foreground">Recovery point</dt>
+                    <dd className="font-medium text-muted-foreground">{formatDateTime(job.recoveryPointAt)}</dd>
                   </div>
                   <div>
-                    <dt className="text-stone-500">Ukuran</dt>
-                    <dd className="font-medium text-stone-700">{formatBytes(job.fileSizeBytes)}</dd>
+                    <dt className="text-muted-foreground">Ukuran</dt>
+                    <dd className="font-medium text-muted-foreground">{formatBytes(job.fileSizeBytes)}</dd>
                   </div>
                   <div>
-                    <dt className="text-stone-500">Durasi</dt>
-                    <dd className="font-medium text-stone-700">{formatDuration(job.durationMs)}</dd>
+                    <dt className="text-muted-foreground">Durasi</dt>
+                    <dd className="font-medium text-muted-foreground">{formatDuration(job.durationMs)}</dd>
                   </div>
                   <div>
-                    <dt className="text-stone-500">Trigger</dt>
-                    <dd className="font-medium text-stone-700">{TRIGGER_LABEL[job.trigger] ?? job.trigger}</dd>
+                    <dt className="text-muted-foreground">Trigger</dt>
+                    <dd className="font-medium text-muted-foreground">{TRIGGER_LABEL[job.trigger] ?? job.trigger}</dd>
                   </div>
                   <div>
-                    <dt className="text-stone-500">Oleh</dt>
-                    <dd className="truncate font-medium text-stone-700">{job.requestedByName ?? 'Sistem'}</dd>
+                    <dt className="text-muted-foreground">Oleh</dt>
+                    <dd className="truncate font-medium text-muted-foreground">{job.requestedByName ?? 'Sistem'}</dd>
                   </div>
                 </dl>
               </li>
@@ -543,7 +539,7 @@ export function BackupHistoryPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <label htmlFor="delete-confirmation" className="text-xs font-semibold text-stone-700">
+            <label htmlFor="delete-confirmation" className="text-xs font-semibold text-muted-foreground">
               Ketik <span className="font-mono font-bold">{deleteTarget?.reference}</span>
             </label>
             <Input
@@ -555,21 +551,17 @@ export function BackupHistoryPanel({
             />
           </div>
           <DialogFooter className="gap-2">
-            <button
-              type="button"
-              onClick={() => setDeleteTarget(null)}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700"
-            >
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
               Batal
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="destructive"
               onClick={handleDelete}
               disabled={pending || deleteConfirmation !== deleteTarget?.reference}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-red-700 px-5 text-xs font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Hapus permanen
-            </button>
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -610,7 +602,7 @@ function JobActions({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Aksi untuk ${job.reference}`}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-stone-600 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-[var(--hafta-surface-soft)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
       </DropdownMenuTrigger>
@@ -641,7 +633,7 @@ function JobActions({
         {canDelete ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onDelete} className="gap-2 text-xs text-red-700">
+            <DropdownMenuItem onClick={onDelete} className="gap-2 text-xs text-[var(--hafta-red-700)]">
               <Trash2 className="h-4 w-4" /> Hapus backup
             </DropdownMenuItem>
           </>

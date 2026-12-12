@@ -164,9 +164,9 @@ export function UserDistributionPanel({ users }: { users: UserDistribution }) {
             {[
               { label: 'Aktif', value: users.active, tone: 'text-foreground' },
               { label: 'Nonaktif', value: users.suspended, tone: 'text-[var(--hafta-red-700)]' },
-              { label: 'Belum verifikasi', value: users.unverified, tone: 'text-amber-900' },
+              { label: 'Belum verifikasi', value: users.unverified, tone: 'text-[var(--hafta-700)]' },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-xl bg-stone-50 px-2 py-1.5">
+              <div key={stat.label} className="rounded-xl bg-[var(--hafta-surface-soft)] px-2 py-1.5">
                 <dt className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{stat.label}</dt>
                 <dd className={cn('mt-0.5 text-sm font-extrabold tabular-nums', stat.tone)}>
                   {formatNumber(stat.value)}

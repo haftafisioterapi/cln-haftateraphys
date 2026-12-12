@@ -121,12 +121,12 @@ export function SuperadminControlCenter({ data, userName }: { data: SuperadminDa
           Status agregat diperiksa {formatDateTime(data.generatedAt)}
         </span>
         {data.freshness.systemHealth === 'stale' ? (
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">
+          <span className="rounded-full border border-[var(--hafta-200)] bg-[var(--hafta-50)] px-2 py-0.5 font-semibold text-[var(--hafta-700)]">
             Data telah melewati ambang freshness
           </span>
         ) : null}
         {data.errors.length > 0 ? (
-          <span className="rounded-full border border-dashed border-stone-300 bg-white px-2 py-0.5 font-semibold text-stone-600">
+          <span className="rounded-full border border-dashed border-border bg-card px-2 py-0.5 font-semibold text-muted-foreground">
             {data.errors.length} sumber data tidak lengkap
           </span>
         ) : null}

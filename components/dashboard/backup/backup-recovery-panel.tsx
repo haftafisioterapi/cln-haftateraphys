@@ -19,6 +19,7 @@ import type { BackupJobView, BackupOverview, BackupRestoreView } from '@/server/
 import { formatDateTime, formatRelative } from './backup-format';
 import { IntegrityBadge, ReadinessBadge, StatusBadge, TYPE_LABEL, type StatusTone } from './backup-status-badge';
 import type { BackupPermissions } from './types';
+import { Button } from '@/components/ui/button';
 
 const RESTORE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
   REQUESTED: { label: 'Diajukan', tone: 'warning' },
@@ -145,26 +146,26 @@ export function BackupRecoveryPanel({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+      <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Recovery readiness
             </h2>
-            <p className="mt-0.5 text-[11px] text-stone-500">
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               Dihitung dari backup terverifikasi, test restore, heartbeat worker, dan status penyimpanan.
             </p>
           </div>
           <ReadinessBadge status={overview.readiness.status} />
         </div>
-        <ul className="mt-3 grid gap-1.5 text-[11px] leading-relaxed text-stone-600 sm:grid-cols-2">
+        <ul className="mt-3 grid gap-1.5 text-[11px] leading-relaxed text-muted-foreground sm:grid-cols-2">
           {overview.readiness.reasons.map((reason) => (
-            <li key={reason} className="rounded-xl bg-stone-50 px-2.5 py-2">
+            <li key={reason} className="rounded-xl bg-[var(--hafta-surface-soft)] px-2.5 py-2">
               • {reason}
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-[11px] text-stone-500">
+        <p className="mt-2 text-[11px] text-muted-foreground">
           Test restore terakhir:{' '}
           {overview.testRestore.lastCompletedAt
             ? `${formatDateTime(overview.testRestore.lastCompletedAt)} (${formatRelative(overview.testRestore.lastCompletedAt)})`
@@ -174,17 +175,17 @@ export function BackupRecoveryPanel({
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+        <section className="rounded-3xl border border-border bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
             <DatabaseZap className="h-4 w-4" aria-hidden="true" /> Test restore terisolasi
           </h2>
-          <p className="mt-1 text-[11px] leading-relaxed text-stone-600">
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             Restore ke database Neon terpisah. Tidak mengirim email/WhatsApp, tidak menjalankan webhook, dan tidak
             menyentuh production. Aplikasi memverifikasi tabel kritis, constraint, sequence, dan jumlah user.
           </p>
 
           {!testRestoreEnabled ? (
-            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+            <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-3 text-[11px] leading-relaxed text-[var(--hafta-700)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
                 Test restore belum diaktifkan (`BACKUP_TEST_RESTORE_ENABLED`). Tombol tidak akan mengklaim berhasil.
@@ -195,7 +196,7 @@ export function BackupRecoveryPanel({
           {permissions.restoreTest ? (
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-stone-700">Backup terverifikasi</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Backup terverifikasi</span>
                 <AppSelect
                   value={testBackupId}
                   onChange={setTestBackupId}
@@ -207,7 +208,7 @@ export function BackupRecoveryPanel({
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="test-restore-reason" className="text-[11px] font-semibold text-stone-700">
+                <label htmlFor="test-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
                   Alasan / tujuan drill
                 </label>
                 <Textarea
@@ -220,26 +221,25 @@ export function BackupRecoveryPanel({
                   placeholder="Contoh: drill recovery bulanan, verifikasi migrasi terakhir"
                 />
               </div>
-              <button
+              <Button
                 type="button"
                 onClick={submitTestRestore}
                 disabled={!testRestoreEnabled || pending || !testBackupId || testReason.trim().length < 10}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--hafta-ink)] px-4 text-xs font-bold text-white hover:bg-[#2c2a10] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
                 Mulai test restore
-              </button>
+              </Button>
             </div>
           ) : (
-            <p className="mt-3 text-[11px] text-stone-500">Anda tidak memiliki izin test restore.</p>
+            <p className="mt-3 text-[11px] text-muted-foreground">Anda tidak memiliki izin test restore.</p>
           )}
         </section>
 
-        <section className="rounded-3xl border border-amber-200/80 bg-white p-4">
+        <section className="rounded-3xl border border-[var(--hafta-200)]/80 bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
             <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" /> Production recovery
           </h2>
-          <p className="mt-1 text-[11px] leading-relaxed text-stone-600">
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             High-risk. Dashboard hanya menerima pengajuan dan approval; eksekusi cutover tidak tersedia sebagai
             one-click dan harus mengikuti runbook dengan maintenance window, safety backup, dan verifikasi target.
           </p>
@@ -247,7 +247,7 @@ export function BackupRecoveryPanel({
           {permissions.restoreRequest ? (
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-stone-700">Recovery point</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Recovery point</span>
                 <AppSelect
                   value={productionBackupId}
                   onChange={setProductionBackupId}
@@ -258,7 +258,7 @@ export function BackupRecoveryPanel({
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="production-restore-reason" className="text-[11px] font-semibold text-stone-700">
+                <label htmlFor="production-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
                   Dampak & alasan
                 </label>
                 <Textarea
@@ -275,39 +275,41 @@ export function BackupRecoveryPanel({
                 type="button"
                 onClick={submitProductionRequest}
                 disabled={pending || !productionBackupId || productionReason.trim().length < 10}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-4 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-amber-300 bg-[var(--hafta-50)] px-4 text-xs font-bold text-[var(--hafta-700)] hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                 Ajukan recovery
               </button>
-              <p className="text-[10px] text-stone-500">
+              <p className="text-[10px] text-muted-foreground">
                 Approval wajib dari Superadmin lain. Bila hanya ada satu Superadmin, minta compensating control dan
                 emergency procedure tertulis; sistem tidak menghapus syarat approval secara diam-diam.
               </p>
             </div>
           ) : (
-            <p className="mt-3 text-[11px] text-stone-500">Anda tidak memiliki izin mengajukan production recovery.</p>
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              Anda tidak memiliki izin mengajukan production recovery.
+            </p>
           )}
         </section>
       </div>
 
-      <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+      <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Riwayat recovery</h2>
-          <p className="text-[11px] text-stone-500">
+          <p className="text-[11px] text-muted-foreground">
             {pendingApprovals.length} menunggu approval • {testRestores.length} test restore
           </p>
         </div>
 
         {restores.length === 0 ? (
-          <div className="mt-3 flex min-h-36 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-stone-50/60 p-5 text-center">
+          <div className="mt-3 flex min-h-36 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-[var(--hafta-surface-soft)] p-5 text-center">
             <p className="text-sm font-bold text-[var(--hafta-ink)]">Belum ada recovery</p>
-            <p className="mt-1 max-w-sm text-xs text-stone-500">
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
               Mulai dengan test restore terisolasi setelah ada backup terverifikasi.
             </p>
           </div>
         ) : (
-          <ul className="mt-3 divide-y divide-stone-100">
+          <ul className="mt-3 divide-y divide-border">
             {restores.map((restore) => {
               const canApprove =
                 permissions.restoreApprove &&
@@ -321,50 +323,53 @@ export function BackupRecoveryPanel({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="font-mono text-[11px] font-bold text-[var(--hafta-ink)]">{restore.reference}</p>
                         <RestoreStatusBadge status={restore.status} />
-                        <span className="rounded-full border border-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                        <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                           {restore.kind === 'TEST' ? 'Test restore' : 'Production'}
                         </span>
                         <IntegrityBadge status={restore.backupVerification} />
                       </div>
-                      <p className="mt-1 text-[11px] text-stone-600">
+                      <p className="mt-1 text-[11px] text-muted-foreground">
                         Backup {restore.backupReference} • diajukan {formatDateTime(restore.requestedAt)} oleh{' '}
                         {restore.requestedByName ?? 'Sistem'}
                       </p>
                       {restore.requestReason ? (
-                        <p className="mt-1 text-[11px] text-stone-500">{restore.requestReason}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">{restore.requestReason}</p>
                       ) : null}
                       {restore.errorMessage ? (
-                        <p className="mt-1 text-[11px] text-red-700">{restore.errorMessage}</p>
+                        <p className="mt-1 text-[11px] text-[var(--hafta-red-700)]">{restore.errorMessage}</p>
                       ) : null}
                       {restore.resultSummary ? (
-                        <p className="mt-1 text-[11px] text-emerald-700">
+                        <p className="mt-1 text-[11px] text-[var(--hafta-grn-700)]">
                           Verifikasi target selesai. Hasil teknis tersimpan pada detail job.
                         </p>
                       ) : null}
-                      <p className="mt-1 text-[10px] text-stone-400">
+                      <p className="mt-1 text-[10px] text-muted-foreground">
                         Target: {restore.targetIdentifier ?? 'Sesuai runbook'} • Diperbarui{' '}
                         {formatDateTime(restore.completedAt ?? restore.approvedAt ?? restore.requestedAt)}
                       </p>
                     </div>
                     {canApprove ? (
                       <div className="flex shrink-0 gap-1.5">
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="xs"
+                          className="border-[var(--hafta-grn-300)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)] hover:bg-[var(--hafta-grn-100)]"
                           onClick={() => setDecision({ restore, kind: 'APPROVE' })}
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Setujui
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => {
                             setDecision({ restore, kind: 'REJECT' });
                             setDecisionReason('');
                           }}
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-stone-200 bg-white px-3 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
+                          variant="outline"
+                          size="xs"
                         >
                           <XCircle className="h-3.5 w-3.5" /> Tolak
-                        </button>
+                        </Button>
                       </div>
                     ) : null}
                   </div>
@@ -387,7 +392,7 @@ export function BackupRecoveryPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1">
-            <label htmlFor="decision-reason" className="text-[11px] font-semibold text-stone-700">
+            <label htmlFor="decision-reason" className="text-[11px] font-semibold text-muted-foreground">
               Catatan (wajib untuk penolakan)
             </label>
             <Textarea
@@ -399,24 +404,18 @@ export function BackupRecoveryPanel({
             />
           </div>
           <DialogFooter className="gap-2">
-            <button
-              type="button"
-              onClick={() => setDecision(null)}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700"
-            >
+            <Button type="button" onClick={() => setDecision(null)} variant="outline">
               Batal
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant={decision?.kind === 'APPROVE' ? 'default' : 'destructive'}
               onClick={submitDecision}
               disabled={pending || (decision?.kind === 'REJECT' && decisionReason.trim().length < 5)}
-              className={`inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-xs font-bold text-white disabled:opacity-50 ${
-                decision?.kind === 'APPROVE' ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-red-700 hover:bg-red-800'
-              }`}
             >
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {decision?.kind === 'APPROVE' ? 'Setujui' : 'Tolak'}
-            </button>
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

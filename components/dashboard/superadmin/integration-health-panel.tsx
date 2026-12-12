@@ -115,7 +115,7 @@ export function IntegrationHealthPanel({ system }: { system: SystemHealthSummary
         </ul>
       )}
 
-      <p className="mt-3 rounded-xl bg-stone-50 px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
+      <p className="mt-3 rounded-xl bg-[var(--hafta-surface-soft)] px-2.5 py-2 text-[10px] leading-relaxed text-muted-foreground">
         Status diturunkan dari pemeriksaan terbatas (tanpa operasi tulis, pengiriman email, atau pembuatan backup).
         Konfigurasi yang lengkap tidak otomatis berarti integrasi beroperasi.
       </p>

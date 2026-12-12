@@ -9,15 +9,15 @@ import type { BackupAuditView, BackupPermissions } from './types';
 
 function actionTone(action: string) {
   if (action.includes('failed') || action.includes('rejected') || action.includes('deleted')) {
-    return 'border-red-200 bg-red-50 text-red-800';
+    return 'border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] text-[var(--hafta-red-800)]';
   }
   if (action.includes('completed') || action.includes('verified') || action.includes('approved')) {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+    return 'border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)]';
   }
   if (action.includes('requested') || action.includes('created') || action.includes('retried')) {
-    return 'border-sky-200 bg-sky-50 text-sky-800';
+    return 'border-[var(--hafta-ble-200)] bg-[var(--hafta-ble-50)] text-[var(--hafta-ble-800)]';
   }
-  return 'border-stone-200 bg-stone-50 text-stone-700';
+  return 'border-border bg-[var(--hafta-surface-soft)] text-muted-foreground';
 }
 
 function safeMeta(meta: Record<string, unknown> | null): string {
@@ -64,39 +64,34 @@ export function BackupActivityPanel({
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
             <ScrollText className="h-4 w-4" aria-hidden="true" /> Log aktivitas backup
           </h2>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
             Hanya event backup/recovery. Tidak menyimpan password, kunci enkripsi, signed URL, atau data klinis.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          disabled={pending}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 text-[11px] font-bold text-stone-700 hover:bg-stone-50 disabled:opacity-60"
-        >
+        <Button type="button" variant="outline" size="xs" onClick={exportCsv} disabled={pending}>
           <Download className="h-3.5 w-3.5" /> Ekspor CSV (200)
-        </button>
+        </Button>
       </div>
 
       {!permissions.auditView ? (
-        <div className="rounded-2xl border border-stone-200 bg-white p-4 text-xs text-stone-500">
+        <div className="rounded-2xl border border-border bg-card p-4 text-xs text-muted-foreground">
           Anda tidak memiliki izin melihat audit log backup.
         </div>
       ) : auditLogs.length === 0 ? (
-        <div className="flex min-h-48 flex-col items-center justify-center rounded-3xl border border-dashed border-stone-200 bg-white p-5 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-stone-100 text-stone-500">
+        <div className="flex min-h-48 flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-card p-5 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--hafta-surface-soft)] text-muted-foreground">
             <ScrollText className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="mt-3 text-sm font-bold text-[var(--hafta-ink)]">Belum ada aktivitas backup</p>
-          <p className="mt-1 max-w-sm text-xs text-stone-500">
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
             Setiap permintaan, kegagalan, verifikasi, unduhan, dan penghapusan akan tercatat di sini.
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-3xl border border-stone-200 bg-white">
+        <div className="overflow-hidden rounded-3xl border border-border bg-card">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-stone-200 bg-stone-50/80 text-[11px] uppercase tracking-wide text-stone-500">
+              <thead className="border-b border-border bg-[var(--hafta-surface-soft)]/80 text-[11px] uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2.5 font-semibold">Waktu</th>
                   <th className="px-3 py-2.5 font-semibold">Aksi</th>
@@ -105,10 +100,12 @@ export function BackupActivityPanel({
                   <th className="px-3 py-2.5 font-semibold">Metadata</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-border">
                 {auditLogs.map((log) => (
-                  <tr key={log.id} className="align-top hover:bg-stone-50/70">
-                    <td className="px-3 py-2.5 whitespace-nowrap text-stone-600">{formatDateTime(log.createdAt)}</td>
+                  <tr key={log.id} className="align-top hover:bg-[var(--hafta-surface-soft)]">
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                      {formatDateTime(log.createdAt)}
+                    </td>
                     <td className="px-3 py-2.5">
                       <span
                         className={`inline-flex rounded-md border px-2 py-1 text-[10px] font-semibold ${actionTone(log.action)}`}
@@ -116,16 +113,16 @@ export function BackupActivityPanel({
                         {log.action}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-stone-600">
+                    <td className="px-3 py-2.5 text-muted-foreground">
                       <p className="font-medium">{log.actorName ?? 'Sistem'}</p>
-                      <p className="text-[10px] text-stone-400">{log.actorEmail ?? 'background worker'}</p>
+                      <p className="text-[10px] text-muted-foreground">{log.actorEmail ?? 'background worker'}</p>
                     </td>
-                    <td className="px-3 py-2.5 text-[11px] text-stone-600">
+                    <td className="px-3 py-2.5 text-[11px] text-muted-foreground">
                       {log.targetType ?? '—'}
-                      {log.targetId ? <span className="text-stone-400">#{log.targetId.slice(0, 8)}</span> : null}
+                      {log.targetId ? <span className="text-muted-foreground">#{log.targetId.slice(0, 8)}</span> : null}
                     </td>
                     <td className="px-3 py-2.5 max-w-md">
-                      <p className="truncate font-mono text-[10px] text-stone-500" title={safeMeta(log.meta)}>
+                      <p className="truncate font-mono text-[10px] text-muted-foreground" title={safeMeta(log.meta)}>
                         {safeMeta(log.meta)}
                       </p>
                     </td>

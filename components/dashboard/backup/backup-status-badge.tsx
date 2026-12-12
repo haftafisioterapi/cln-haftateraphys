@@ -4,11 +4,11 @@ import { cn } from '@/lib/utils';
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 const TONE_CLASS: Record<StatusTone, string> = {
-  success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  warning: 'border-amber-200 bg-amber-50 text-amber-900',
-  danger: 'border-red-200 bg-red-50 text-red-800',
-  info: 'border-sky-200 bg-sky-50 text-sky-800',
-  neutral: 'border-stone-200 bg-stone-50 text-stone-700',
+  success: 'border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)]',
+  warning: 'border-[var(--hafta-200)] bg-[var(--hafta-50)] text-[var(--hafta-700)]',
+  danger: 'border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] text-[var(--hafta-red-800)]',
+  info: 'border-[var(--hafta-ble-200)] bg-[var(--hafta-ble-50)] text-[var(--hafta-ble-800)]',
+  neutral: 'border-border bg-[var(--hafta-surface-soft)] text-muted-foreground',
 };
 
 export function StatusBadge({

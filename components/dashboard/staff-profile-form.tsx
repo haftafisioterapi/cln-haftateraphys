@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, Loader2, Lock, Save, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -83,7 +84,7 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
       <section className="hafta-card p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="relative mx-auto shrink-0 sm:mx-0">
-            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-card ring-1 ring-border">
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-card bg-card ring-1 ring-border">
               {avatar ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={avatar} alt="Foto profil" className="h-full w-full object-cover" />
@@ -93,14 +94,23 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="absolute bottom-0 right-0 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted"
-              aria-label="Ubah foto profil"
-            >
-              <Camera className="h-4 w-4" />
-            </button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-xs"
+                    onClick={() => fileRef.current?.click()}
+                    className="absolute bottom-0 right-0 rounded-full"
+                    aria-label="Ubah foto profil"
+                  >
+                    <Camera className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent>Ubah foto profil (JPG/PNG/WebP, maks. 2 MB)</TooltipContent>
+            </Tooltip>
           </div>
 
           <div className="flex-1 text-center sm:text-left">
@@ -111,8 +121,8 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              JPG, PNG, atau WebP maksimal 2MB. Klik ikon kamera pada foto untuk mengganti.
-              Foto ini tampil pada header dan daftar terapis.
+              JPG, PNG, atau WebP maksimal 2MB. Klik ikon kamera pada foto untuk mengganti. Foto ini tampil pada header
+              dan daftar terapis.
             </p>
             <input
               ref={fileRef}
@@ -131,7 +141,6 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
                     setAvatar(null);
                     if (fileRef.current) fileRef.current.value = '';
                   }}
-                  className="h-9 rounded-full px-3 text-xs"
                 >
                   Hapus Foto
                 </Button>
@@ -148,7 +157,7 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
         </div>
 
         {error ? (
-          <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          <p className="mb-3 rounded-xl border border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] px-3 py-2 text-xs font-medium text-[var(--hafta-red-700)]">
             {error}
           </p>
         ) : null}
@@ -201,18 +210,13 @@ export function StaffProfileForm({ initial }: { initial: StaffProfileView }) {
               value={initial.email}
               readOnly
               disabled
-              className="h-10 rounded-xl border-border bg-[var(--hafta-50)] text-sm text-muted-foreground"
+              className="border-border bg-[var(--hafta-50)] text-muted-foreground"
             />
           </div>
         </div>
 
         <div className="mt-4 flex justify-end border-t border-border pt-4">
-          <Button
-            type="button"
-            onClick={save}
-            disabled={pending}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[var(--hafta-300)] px-5 text-xs font-bold text-foreground transition-colors hover:bg-[var(--hafta-400)] sm:h-11 sm:w-auto"
-          >
+          <Button type="button" onClick={save} disabled={pending} className="w-full sm:w-auto">
             {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Simpan Perubahan
           </Button>

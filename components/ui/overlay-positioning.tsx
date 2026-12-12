@@ -33,6 +33,12 @@ export const OVERLAY_Z_INDEX = {
   topbarDropdown: 60,
   popover: 70,
   /**
+   * Tooltip adalah lapisan informasi non-interaktif. Ia harus tetap terlihat
+   * di atas popover/dropdown/dialog yang memuat trigger-nya, tetapi tidak
+   * boleh dipakai untuk menempatkan konten interaktif.
+   */
+  tooltip: 95,
+  /**
    * Layer konten dropdown/popover yang dibuka DARI DALAM overlay
    * (drawer z-60+, dialog z-80). Tanpa ini panel mengambang akan tertimbun
    * di belakang panel overlay.
@@ -184,17 +190,12 @@ const OverlayAnchorControlsContext = React.createContext<OverlayAnchorControls |
 export function OverlayAnchorProvider({ children }: { children: React.ReactNode }) {
   const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
   const [insideOverlay, setInsideOverlay] = React.useState(false);
-  const controls = React.useMemo<OverlayAnchorControls>(
-    () => ({ setAnchor, setInsideOverlay }),
-    [],
-  );
+  const controls = React.useMemo<OverlayAnchorControls>(() => ({ setAnchor, setInsideOverlay }), []);
   const state = React.useMemo(() => ({ anchor, insideOverlay }), [anchor, insideOverlay]);
 
   return (
     <OverlayAnchorControlsContext.Provider value={controls}>
-      <OverlayAnchorStateContext.Provider value={state}>
-        {children}
-      </OverlayAnchorStateContext.Provider>
+      <OverlayAnchorStateContext.Provider value={state}>{children}</OverlayAnchorStateContext.Provider>
     </OverlayAnchorControlsContext.Provider>
   );
 }
@@ -317,10 +318,7 @@ export function useOverlayClamped(content: HTMLElement | null, tolerance = 2): b
   return clamped;
 }
 
-export function getResponsiveCollisionPadding(
-  isMobile: boolean,
-  top: number = TOPBAR_SAFE_AREA_PX,
-): CollisionPadding {
+export function getResponsiveCollisionPadding(isMobile: boolean, top: number = TOPBAR_SAFE_AREA_PX): CollisionPadding {
   return {
     top,
     right: VIEWPORT_EDGE_PADDING_PX,
@@ -350,11 +348,7 @@ function getServerSnapshot() {
  * secara sinkron saat mount (tanpa state flip pasca-render).
  */
 export function useResponsiveCollisionPadding(top: number = TOPBAR_SAFE_AREA_PX): CollisionPadding {
-  const isMobile = React.useSyncExternalStore(
-    subscribeMediaQuery,
-    getMobileSnapshot,
-    getServerSnapshot,
-  );
+  const isMobile = React.useSyncExternalStore(subscribeMediaQuery, getMobileSnapshot, getServerSnapshot);
 
   return React.useMemo(() => getResponsiveCollisionPadding(isMobile, top), [isMobile, top]);
 }

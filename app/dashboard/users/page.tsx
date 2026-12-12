@@ -16,6 +16,7 @@ import { getTherapistScheduleOverview } from '@/server/queries/therapist-schedul
 import { DeleteUserButton } from '@/components/dashboard/delete-user-button';
 import { TherapistSchedulePanel } from '@/components/dashboard/therapist-schedule-panel';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 type RoleFilter = '' | 'SUPER_ADMIN' | 'ADMIN' | 'THERAPIST' | 'STAFF' | 'USER';
 type StatusFilter = '' | 'active' | 'suspended';
@@ -37,12 +38,15 @@ function UserStatusBadge({ suspended }: { suspended: boolean }) {
       className={cn(
         'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
         suspended
-          ? 'border-red-200 bg-red-50 text-red-700'
+          ? 'border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] text-[var(--hafta-red-700)]'
           : 'border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-700)]',
       )}
     >
       <span
-        className={cn('h-1.5 w-1.5 rounded-full', suspended ? 'bg-red-500' : 'bg-[var(--hafta-grn-600)]')}
+        className={cn(
+          'h-1.5 w-1.5 rounded-full',
+          suspended ? 'bg-[var(--hafta-red-50)]0' : 'bg-[var(--hafta-grn-600)]',
+        )}
       />
       {suspended ? 'Ditangguhkan' : 'Aktif'}
     </span>
@@ -61,17 +65,10 @@ export default async function UsersPage({
   const roleFilter = ROLE_FILTERS.includes((params.role ?? '') as RoleFilter)
     ? ((params.role ?? '') as RoleFilter)
     : '';
-  const statusFilter: StatusFilter =
-    params.status === 'active' || params.status === 'suspended' ? params.status : '';
+  const statusFilter: StatusFilter = params.status === 'active' || params.status === 'suspended' ? params.status : '';
   const perPageParam = Number(params.perPage);
   const perPage = [10, 25, 50].includes(perPageParam) ? perPageParam : 10;
-  const result = await getUsersList(
-    Number(params.page) || 1,
-    perPage,
-    search,
-    roleFilter,
-    statusFilter,
-  );
+  const result = await getUsersList(Number(params.page) || 1, perPage, search, roleFilter, statusFilter);
   const users = result.items;
   const canManageRole = role === 'SUPER_ADMIN' && hasPermission(role, PERMISSIONS.ROLE_ASSIGN);
   const canManageAccountStatus =
@@ -81,12 +78,9 @@ export default async function UsersPage({
   const canCreateUser = hasPermission(role, PERMISSIONS.USER_CREATE);
   const canManageSchedules =
     role !== 'USER' &&
-    (hasPermission(role, PERMISSIONS.APPOINTMENT_UPDATE) ||
-      hasPermission(role, PERMISSIONS.SETTINGS_MANAGE));
+    (hasPermission(role, PERMISSIONS.APPOINTMENT_UPDATE) || hasPermission(role, PERMISSIONS.SETTINGS_MANAGE));
   const scheduleOverview = canManageSchedules ? await getTherapistScheduleOverview() : [];
-  const schedulesByTherapist = new Map(
-    scheduleOverview.map((therapist) => [therapist.therapistId, therapist])
-  );
+  const schedulesByTherapist = new Map(scheduleOverview.map((therapist) => [therapist.therapistId, therapist]));
   const hasActions = canViewUserDetail || canManageAccountStatus || canDeleteUser;
   const hasActiveFilter = Boolean(search || roleFilter || statusFilter);
 
@@ -99,12 +93,9 @@ export default async function UsersPage({
         icon={<Users className="h-7 w-7 text-white" />}
         action={
           canCreateUser ? (
-            <Link
-              href="/dashboard/users/add"
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--hafta-300)] px-4 text-xs font-bold text-[var(--hafta-ink)]  transition-colors hover:bg-[var(--hafta-400)] sm:w-auto sm:px-5 sm:text-[13px]"
-            >
+            <Button className="w-full sm:w-auto" render={<Link href="/dashboard/users/add" />}>
               <UserPlus className="h-4 w-4" aria-hidden="true" /> Tambah Pengguna
-            </Link>
+            </Button>
           ) : undefined
         }
       />
@@ -118,7 +109,7 @@ export default async function UsersPage({
             initialStatus={statusFilter}
             perPage={perPage}
           />
-          <p className="text-xs text-stone-500">
+          <p className="text-xs text-muted-foreground">
             Menampilkan <span className="font-bold text-[var(--hafta-ink)]">{users.length}</span> dari{' '}
             <span className="font-bold text-[var(--hafta-ink)]">{result.total}</span> pengguna
           </p>
@@ -132,7 +123,7 @@ export default async function UsersPage({
               <p className="mt-3 text-sm font-bold text-[var(--hafta-ink)]">
                 {hasActiveFilter ? 'Pengguna tidak ditemukan' : 'Belum ada pengguna terdaftar'}
               </p>
-              <p className="mt-1 max-w-sm text-xs text-stone-500">
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                 {hasActiveFilter
                   ? 'Ubah kata kunci atau filter untuk menemukan akun lain.'
                   : 'Pengguna akan muncul di sini setelah registrasi.'}
@@ -141,7 +132,7 @@ export default async function UsersPage({
           ) : (
             <>
               {/* Mobile: compact list without horizontal table scroll */}
-              <ul className="divide-y divide-stone-100 md:hidden">
+              <ul className="divide-y divide-border md:hidden">
                 {users.map((user, index) => {
                   const accountRole = (user.accountType ?? 'USER') as Role;
                   const rowNumber = (result.currentPage - 1) * perPage + index + 1;
@@ -152,17 +143,17 @@ export default async function UsersPage({
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-[var(--hafta-ink)]">
-                            <span className="mr-1.5 font-mono text-[11px] font-semibold text-stone-400">
+                            <span className="mr-1.5 font-mono text-[11px] font-semibold text-muted-foreground">
                               {rowNumber}.
                             </span>
                             {user.displayName ?? user.name ?? 'Tidak diketahui'}
                           </p>
-                          <p className="truncate text-xs text-stone-500">{user.email}</p>
+                          <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                         </div>
                         <UserStatusBadge suspended={suspended} />
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500">
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                         <span
                           className={cn(
                             'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
@@ -241,19 +232,19 @@ export default async function UsersPage({
                   <TableHeader>
                     <TableRow>
                       <TableHead
-                        className="sticky left-0 z-30 bg-[#FBFBFA]"
+                        className="sticky left-0 z-30 bg-[var(--hafta-surface-soft)]"
                         style={{ width: 56, minWidth: 56 }}
                       >
                         No.
                       </TableHead>
                       <TableHead
-                        className="sticky left-[56px] z-30 bg-[#FBFBFA]"
+                        className="sticky left-[56px] z-30 bg-[var(--hafta-surface-soft)]"
                         style={{ width: 180, minWidth: 180 }}
                       >
                         Nama
                       </TableHead>
                       <TableHead
-                        className="sticky left-[236px] z-30 border-r border-stone-200/80 bg-[#FBFBFA] -[6px_0_8px_-8px_rgba(24,23,0,0.25)]"
+                        className="sticky left-[236px] z-30 border-r border-border bg-[var(--hafta-surface-soft)] shadow-[6px_0_8px_-8px_rgba(24,23,0,0.25)]"
                         style={{ width: 240, minWidth: 240 }}
                       >
                         Email
@@ -274,13 +265,13 @@ export default async function UsersPage({
                       return (
                         <TableRow key={user.id}>
                           <TableCell
-                            className="sticky left-0 z-20 bg-white font-mono text-xs text-stone-500"
+                            className="sticky left-0 z-20 bg-card font-mono text-xs text-muted-foreground"
                             style={{ width: 56, minWidth: 56 }}
                           >
                             {rowNumber}
                           </TableCell>
                           <TableCell
-                            className="sticky left-[56px] z-20 bg-white font-medium"
+                            className="sticky left-[56px] z-20 bg-card font-medium"
                             style={{ width: 180, minWidth: 180 }}
                           >
                             <div className="flex items-center gap-2">
@@ -291,7 +282,7 @@ export default async function UsersPage({
                             </div>
                           </TableCell>
                           <TableCell
-                            className="sticky left-[236px] z-20 border-r border-stone-200/80 bg-white text-muted-foreground -[6px_0_8px_-8px_rgba(24,23,0,0.25)]"
+                            className="sticky left-[236px] z-20 border-r border-border bg-card text-muted-foreground shadow-[6px_0_8px_-8px_rgba(24,23,0,0.25)]"
                             style={{ width: 240, minWidth: 240 }}
                           >
                             {user.email}

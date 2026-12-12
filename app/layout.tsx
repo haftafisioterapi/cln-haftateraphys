@@ -5,6 +5,7 @@ import { FloatingWhatsApp } from '@/components/ui/floating-whatsapp';
 import { BaseUiScrollLock } from '@/components/ui/base-ui-scroll-lock';
 import { ToastProvider } from '@/components/ui/toast';
 import { Sonner } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import './globals.css';
 
 const inter = Inter({
@@ -85,9 +86,7 @@ export const metadata: Metadata = {
     title: 'Hafta Fisioterapi',
     description:
       'Klinik fisioterapi profesional di Kabupaten Sidoarjo. Rehabilitasi, terapi nyeri, dan pemulihan cedera.',
-    images: [
-      'https://haftafisioterapi.my.id/images/og/og-metadata-hafta-fisioterapy.webp',
-    ],
+    images: ['https://haftafisioterapi.my.id/images/og/og-metadata-hafta-fisioterapy.webp'],
   },
 };
 
@@ -101,11 +100,16 @@ export default async function RootLayout({
   await connection();
 
   return (
-    <html lang="id" className={`${inter.variable} ${satisfy.variable} ${poppins.variable} bg-background`} data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html
+      lang="id"
+      className={`${inter.variable} ${satisfy.variable} ${poppins.variable} bg-background`}
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <body className="min-h-screen bg-background font-sans antialiased">
-        <ToastProvider>
-          {children}
-        </ToastProvider>
+        <TooltipProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </TooltipProvider>
         <Sonner />
         <FloatingWhatsApp />
         <BaseUiScrollLock />

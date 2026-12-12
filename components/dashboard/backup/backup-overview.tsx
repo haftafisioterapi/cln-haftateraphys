@@ -11,32 +11,47 @@ import {
   ShieldCheck,
   Timer,
 } from 'lucide-react';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { BackupOverview } from '@/server/queries/backup';
 import type { BackupPermissions } from './types';
 import { HealthBadge, IntegrityBadge, JobStatusBadge, ReadinessBadge, TYPE_LABEL } from './backup-status-badge';
 import { formatBytes, formatDateTime, formatDuration, formatNumber, formatRelative } from './backup-format';
+import { Button } from '@/components/ui/button';
 
 function SummaryCard({
   label,
+  tooltip,
   icon,
   children,
   note,
 }: {
   label: string;
+  /** Penjelasan singkat metrik (Tooltip global). */
+  tooltip?: string;
   icon: React.ReactNode;
   children: React.ReactNode;
   note?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-3xl border border-stone-200/80 bg-white p-4">
+    <div className="rounded-3xl border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-stone-500">{label}</p>
+        <span className="flex items-center gap-1">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
+          {tooltip ? (
+            <InfoTooltip
+              label={`Penjelasan ${label.toLowerCase()}`}
+              content={tooltip}
+              className="size-4"
+              iconClassName="size-3"
+            />
+          ) : null}
+        </span>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hafta-org-50)] text-[var(--hafta-ink)]">
           {icon}
         </span>
       </div>
       <div className="mt-2 min-w-0">{children}</div>
-      {note ? <div className="mt-2 text-[11px] leading-relaxed text-stone-500">{note}</div> : null}
+      {note ? <div className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{note}</div> : null}
     </div>
   );
 }
@@ -74,7 +89,7 @@ export function BackupOverviewPanel({
     <div className="space-y-4 sm:space-y-5">
       {configWarnings.length > 0 ? (
         <section
-          className="rounded-3xl border border-amber-200 bg-amber-50 p-4 text-amber-900"
+          className="rounded-3xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-4 text-[var(--hafta-700)]"
           aria-label="Peringatan konfigurasi"
         >
           <div className="flex items-start gap-3">
@@ -97,32 +112,35 @@ export function BackupOverviewPanel({
       <section aria-label="Ringkasan backup" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
           label="Status Database"
+          tooltip="Hasil pemeriksaan koneksi database pada permintaan ini, bukan status historis."
           icon={<Database className="h-4 w-4" aria-hidden="true" />}
           note={overview.database.detail}
         >
           <div className="flex flex-wrap items-center gap-2">
             <HealthBadge status={overview.database.status} />
             {overview.database.latencyMs !== null ? (
-              <span className="text-xs text-stone-500">{overview.database.latencyMs} ms</span>
+              <span className="text-xs text-muted-foreground">{overview.database.latencyMs} ms</span>
             ) : null}
           </div>
         </SummaryCard>
 
         <SummaryCard
           label="Penyimpanan Backup"
+          tooltip="Status bucket penyimpanan privat untuk arsip backup dan latensi pemeriksaannya."
           icon={<Cloud className="h-4 w-4" aria-hidden="true" />}
           note={overview.storage.detail}
         >
           <div className="flex flex-wrap items-center gap-2">
             <HealthBadge status={overview.storage.status} />
             {overview.storage.latencyMs !== null ? (
-              <span className="text-xs text-stone-500">{overview.storage.latencyMs} ms</span>
+              <span className="text-xs text-muted-foreground">{overview.storage.latencyMs} ms</span>
             ) : null}
           </div>
         </SummaryCard>
 
         <SummaryCard
           label="Backup Terakhir Berhasil"
+          tooltip="Job backup terakhir berstatus COMPLETED. Integritas arsip ditampilkan terpisah dari kesiapan pemulihan."
           icon={<DatabaseBackup className="h-4 w-4" aria-hidden="true" />}
           note={
             overview.lastSuccessful
@@ -142,20 +160,21 @@ export function BackupOverviewPanel({
                 {overview.lastSuccessful.reference}
               </button>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-stone-600">
+                <span className="text-xs text-muted-foreground">
                   {TYPE_LABEL[overview.lastSuccessful.type] ?? overview.lastSuccessful.type}
                 </span>
                 <IntegrityBadge status={overview.lastSuccessful.verificationStatus} />
               </div>
-              <p className="text-[11px] text-stone-500">{formatDateTime(overview.lastSuccessful.completedAt)}</p>
+              <p className="text-[11px] text-muted-foreground">{formatDateTime(overview.lastSuccessful.completedAt)}</p>
             </div>
           ) : (
-            <p className="text-sm font-semibold text-stone-600">Belum tersedia</p>
+            <p className="text-sm font-semibold text-muted-foreground">Belum tersedia</p>
           )}
         </SummaryCard>
 
         <SummaryCard
           label="Jadwal Backup Berikutnya"
+          tooltip="Jadwal otomatis berikutnya menurut scheduler, bukan perkiraan dari browser."
           icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
           note={
             overview.nextScheduled
@@ -170,14 +189,14 @@ export function BackupOverviewPanel({
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
                 <HealthBadge status={overview.nextScheduled.health} />
-                <span className="text-xs text-stone-600">
+                <span className="text-xs text-muted-foreground">
                   {TYPE_LABEL[overview.nextScheduled.type] ?? overview.nextScheduled.type}
                 </span>
               </div>
             </div>
           ) : (
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-stone-600">Tidak ada jadwal aktif</p>
+              <p className="text-sm font-semibold text-muted-foreground">Tidak ada jadwal aktif</p>
               {permissions.scheduleManage ? (
                 <button
                   type="button"
@@ -193,6 +212,7 @@ export function BackupOverviewPanel({
 
         <SummaryCard
           label="Penyimpanan Terpakai"
+          tooltip="Total ukuran objek backup pada bucket, dibatasi 5.000 objek per pemeriksaan."
           icon={<HardDrive className="h-4 w-4" aria-hidden="true" />}
           note={
             overview.storage.truncated
@@ -204,13 +224,14 @@ export function BackupOverviewPanel({
             {formatBytes(overview.storage.totalBytes)}
             {overview.storage.truncated ? <span className="text-xs font-semibold"> (≥)</span> : null}
           </p>
-          <p className="text-[11px] text-stone-500">
+          <p className="text-[11px] text-muted-foreground">
             {overview.storage.checkedAt ? `Diperiksa ${formatRelative(overview.storage.checkedAt)}` : 'Belum diperiksa'}
           </p>
         </SummaryCard>
 
         <SummaryCard
           label="Recovery Readiness"
+          tooltip="Tingkat kesiapan pemulihan berdasarkan backup, verifikasi checksum, dan test restore terisolasi."
           icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
           note={
             overview.readiness.ageHours !== null
@@ -219,7 +240,7 @@ export function BackupOverviewPanel({
           }
         >
           <ReadinessBadge status={overview.readiness.status} />
-          <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-stone-600">
+          <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
             {overview.readiness.reasons.slice(0, 3).map((reason) => (
               <li key={reason}>• {reason}</li>
             ))}
@@ -228,11 +249,11 @@ export function BackupOverviewPanel({
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="rounded-3xl border border-stone-200/80 bg-white p-4">
+        <section className="rounded-3xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Backup terbaru</h2>
-              <p className="mt-0.5 text-[11px] text-stone-500">Status aktual dari job queue, bukan estimasi.</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">Status aktual dari job queue, bukan estimasi.</p>
             </div>
             <button
               type="button"
@@ -244,7 +265,7 @@ export function BackupOverviewPanel({
           </div>
 
           {overview.lastSuccessful ? (
-            <ul className="mt-3 divide-y divide-stone-100">
+            <ul className="mt-3 divide-y divide-border">
               {[overview.lastSuccessful].map((job) => (
                 <li
                   key={job.id}
@@ -258,7 +279,7 @@ export function BackupOverviewPanel({
                     >
                       {job.reference}
                     </button>
-                    <p className="mt-0.5 text-[11px] text-stone-500">
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {TYPE_LABEL[job.type] ?? job.type} • {formatDateTime(job.completedAt)} •{' '}
                       {formatBytes(job.fileSizeBytes)}
                     </p>
@@ -271,47 +292,47 @@ export function BackupOverviewPanel({
               ))}
             </ul>
           ) : (
-            <div className="mt-4 flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 bg-stone-50/60 p-5 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-stone-500 ring-1 ring-stone-200">
+            <div className="mt-4 flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-[var(--hafta-surface-soft)] p-5 text-center">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-card text-muted-foreground ring-1 ring-border">
                 <DatabaseBackup className="h-5 w-5" aria-hidden="true" />
               </span>
               <p className="mt-2 text-sm font-bold text-[var(--hafta-ink)]">Belum ada backup</p>
-              <p className="mt-1 max-w-xs text-xs text-stone-500">
+              <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                 Buat backup manual pertama, atau aktifkan jadwal setelah infrastruktur worker siap.
               </p>
               {permissions.create ? (
-                <button
-                  type="button"
-                  onClick={onCreate}
-                  className="mt-3 inline-flex h-10 items-center justify-center rounded-full bg-[var(--hafta-ink)] px-4 text-xs font-bold text-white hover:bg-[#2c2a10]"
-                >
+                <Button type="button" onClick={onCreate} className="mt-3">
                   Buat Backup
-                </button>
+                </Button>
               ) : null}
             </div>
           )}
         </section>
 
         <aside className="space-y-3">
-          <div className="rounded-3xl border border-stone-200/80 bg-white p-4">
-            <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-stone-500">
+          <div className="rounded-3xl border border-border bg-card p-4">
+            <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               <Timer className="h-3.5 w-3.5" aria-hidden="true" /> Kesehatan operasional
+              <InfoTooltip
+                label="Penjelasan kesehatan operasional"
+                content="Heartbeat menunjukkan worker dan scheduler masih aktif. Tanpa heartbeat, job akan tetap antre."
+              />
             </h3>
             <dl className="mt-3 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-stone-600">Worker heartbeat</dt>
+                <dt className="text-muted-foreground">Worker heartbeat</dt>
                 <dd>
                   <HealthBadge status={overview.worker.healthy ? 'CONNECTED' : 'UNKNOWN'} />
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-stone-600">Scheduler heartbeat</dt>
+                <dt className="text-muted-foreground">Scheduler heartbeat</dt>
                 <dd>
                   <HealthBadge status={overview.scheduler.healthy ? 'CONNECTED' : 'UNKNOWN'} />
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-stone-600">Success rate 30 hari</dt>
+                <dt className="text-muted-foreground">Success rate 30 hari</dt>
                 <dd className="font-bold text-[var(--hafta-ink)]">
                   {overview.metrics.successRate === null
                     ? 'Tidak tersedia'
@@ -319,17 +340,17 @@ export function BackupOverviewPanel({
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-stone-600">Durasi rata-rata</dt>
+                <dt className="text-muted-foreground">Durasi rata-rata</dt>
                 <dd className="font-bold text-[var(--hafta-ink)]">
                   {formatDuration(overview.metrics.averageDurationMs)}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-stone-600">Gagal 7 hari</dt>
+                <dt className="text-muted-foreground">Gagal 7 hari</dt>
                 <dd className="font-bold text-[var(--hafta-ink)]">{formatNumber(overview.metrics.failedLast7Days)}</dd>
               </div>
             </dl>
-            <p className="mt-3 text-[11px] text-stone-500">
+            <p className="mt-3 text-[11px] text-muted-foreground">
               Heartbeat: worker{' '}
               {overview.worker.lastHeartbeatAt ? formatRelative(overview.worker.lastHeartbeatAt) : 'belum ada'};
               scheduler{' '}
@@ -337,9 +358,13 @@ export function BackupOverviewPanel({
             </p>
           </div>
 
-          <div className="rounded-3xl border border-stone-200/80 bg-white p-4 text-[11px] leading-relaxed text-stone-600">
+          <div className="rounded-3xl border border-border bg-card p-4 text-[11px] leading-relaxed text-muted-foreground">
             <p className="flex items-center gap-2 text-xs font-bold text-[var(--hafta-ink)]">
               <Info className="h-3.5 w-3.5" aria-hidden="true" /> Target pemulihan
+              <InfoTooltip
+                label="Penjelasan target pemulihan"
+                content="RPO adalah batas kehilangan data yang ditoleransi; RTO adalah target waktu pemulihan layanan. Keduanya target, bukan hasil pengukuran."
+              />
             </p>
             <p className="mt-2">
               RPO database {overview.rpoHours} jam dan RTO {overview.rtoHours} jam adalah target, bukan hasil

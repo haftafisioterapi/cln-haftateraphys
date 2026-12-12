@@ -25,6 +25,7 @@ import { getBackupEstimateAction, requestBackupAction } from '@/server/actions/b
 import type { BackupConfigStatus } from '@/lib/backup/config';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './backup-format';
+import { Button } from '@/components/ui/button';
 
 export type CreateBackupConfig = Pick<
   BackupConfigStatus,
@@ -153,7 +154,7 @@ export function CreateBackupDialog({
 
         <div className="space-y-4">
           <fieldset>
-            <legend className="text-xs font-bold text-stone-700">Jenis backup</legend>
+            <legend className="text-xs font-bold text-muted-foreground">Jenis backup</legend>
             <div className="mt-2 grid gap-2">
               {OPTIONS.map((option) => {
                 const selected = type === option.type;
@@ -167,13 +168,15 @@ export function CreateBackupDialog({
                       'flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
                       selected
                         ? 'border-[var(--hafta-300)] bg-[var(--hafta-org-50)]'
-                        : 'border-stone-200 bg-white hover:bg-stone-50',
+                        : 'border-border bg-card hover:bg-[var(--hafta-surface-soft)]',
                     )}
                   >
                     <span
                       className={cn(
                         'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-                        selected ? 'bg-white text-[var(--hafta-400)]' : 'bg-stone-100 text-stone-600',
+                        selected
+                          ? 'bg-card text-[var(--hafta-400)]'
+                          : 'bg-[var(--hafta-surface-soft)] text-muted-foreground',
                       )}
                     >
                       {option.icon}
@@ -187,7 +190,7 @@ export function CreateBackupDialog({
                           </span>
                         ) : null}
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-relaxed text-stone-600">
+                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
                         {option.description}
                       </span>
                     </span>
@@ -197,17 +200,17 @@ export function CreateBackupDialog({
             </div>
           </fieldset>
 
-          <div className="grid gap-3 rounded-2xl border border-stone-200 bg-stone-50/70 p-3 sm:grid-cols-2">
+          <div className="grid gap-3 rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3 sm:grid-cols-2">
             <div>
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-stone-500">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                 <HardDrive className="h-3.5 w-3.5" aria-hidden="true" /> Estimasi ukuran
               </p>
               {estimating ? (
-                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-stone-600">
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Menghitung data aktual…
                 </p>
               ) : estimate?.available ? (
-                <div className="mt-1 space-y-0.5 text-xs text-stone-700">
+                <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                   {estimate.databaseBytes !== null ? <p>Database: {formatBytes(estimate.databaseBytes)}</p> : null}
                   {estimate.documentBytes !== null ? (
                     <p>
@@ -217,22 +220,22 @@ export function CreateBackupDialog({
                   {estimate.truncated ? <p className="text-amber-700">Estimasi dokumen dibatasi 5.000 objek.</p> : null}
                 </div>
               ) : (
-                <p className="mt-1 text-xs text-stone-600">Estimasi belum tersedia.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Estimasi belum tersedia.</p>
               )}
             </div>
             <div>
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-stone-500">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Enkripsi & tujuan
               </p>
-              <p className="mt-1 text-xs text-stone-700">AES-256-GCM • bucket backup privat</p>
-              <p className="text-[11px] text-stone-500">
+              <p className="mt-1 text-xs text-muted-foreground">AES-256-GCM • bucket backup privat</p>
+              <p className="text-[11px] text-muted-foreground">
                 Key id: {config.currentEncryptionKeyId ?? 'belum dikonfigurasi'}
               </p>
             </div>
           </div>
 
           {configBlocked ? (
-            <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">
+            <div className="flex items-start gap-2 rounded-2xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-3 text-[11px] leading-relaxed text-[var(--hafta-700)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
                 Backup dapat diantrekan, tetapi worker akan menolak eksekusi sampai bucket backup dan kunci enkripsi
@@ -242,7 +245,7 @@ export function CreateBackupDialog({
           ) : null}
 
           <div className="space-y-2">
-            <label htmlFor="backup-notes" className="text-xs font-bold text-stone-700">
+            <label htmlFor="backup-notes" className="text-xs font-bold text-muted-foreground">
               Catatan (opsional)
             </label>
             <Textarea
@@ -255,28 +258,18 @@ export function CreateBackupDialog({
               disabled={pending}
               className="w-full rounded-xl text-sm"
             />
-            <p className="text-[11px] text-stone-500">Jangan menuliskan data pasien pada catatan.</p>
+            <p className="text-[11px] text-muted-foreground">Jangan menuliskan data pasien pada catatan.</p>
           </div>
         </div>
 
-        <DialogFooter className="gap-2 border-t border-stone-100 pt-3">
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            disabled={pending}
-            className="inline-flex h-10 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700 hover:bg-stone-50 disabled:opacity-60"
-          >
+        <DialogFooter className="gap-2 border-t border-border pt-3">
+          <Button type="button" onClick={() => onOpenChange(false)} disabled={pending} variant="outline">
             Batal
-          </button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={pending}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--hafta-ink)] px-5 text-xs font-bold text-white hover:bg-[#2c2a10] disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          </Button>
+          <Button type="button" onClick={submit} disabled={pending}>
             {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             {pending ? 'Mengantrekan…' : 'Konfirmasi backup'}
-          </button>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
