@@ -224,7 +224,9 @@ export function BackupOverviewPanel({
             {formatBytes(overview.storage.totalBytes)}
             {overview.storage.truncated ? <span className="text-xs font-semibold"> (≥)</span> : null}
           </p>
-          <p className="text-[11px] text-muted-foreground">
+          {/* Waktu relatif berubah tiap detik; server dan klien dapat menghitung
+              nilai yang berbeda saat hidrasi. Nilai final tetap dihitung klien. */}
+          <p className="text-[11px] text-muted-foreground" suppressHydrationWarning>
             {overview.storage.checkedAt ? `Diperiksa ${formatRelative(overview.storage.checkedAt)}` : 'Belum diperiksa'}
           </p>
         </SummaryCard>
