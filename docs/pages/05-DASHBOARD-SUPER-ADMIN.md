@@ -293,12 +293,22 @@ Catatan acceptance:
 
 Route: `/dashboard/backup-recovery` (SUPER_ADMIN, permission `backup:view`).
 
-Tabs: Overview, Riwayat Backup, Jadwal Backup, Pemulihan, Log Aktivitas.
+Tab: Ringkasan, Riwayat Backup, Jadwal Backup, Pemulihan, Log Aktivitas.
 
 Prinsip:
 
 - status health/verified hanya tampil bila ada evidence aktual;
 - backup berjalan sebagai job persistent, bukan bergantung browser;
+- filter tanggal riwayat mengikuti hari kalender Asia/Jakarta (WIB);
+- switch menampilkan pilihan saat konfirmasi dan penyimpanan. Status dan waktu
+  berikutnya mengikuti hasil penyimpanan server. Pembatalan dialog atau kegagalan
+  menyimpan mengembalikan pilihan sebelumnya;
+- pengaturan retensi ada di tab Jadwal Backup. Simpan kebijakan dengan
+  konfirmasi `RETENSI`. Pratinjau menilai kebijakan tersimpan tanpa menghapus
+  objek. Eksekusi memerlukan konfirmasi `HAPUS` dan evaluasi ulang oleh worker;
+- status eksekusi dan integritas ditampilkan terpisah. Antrean menunjukkan
+  permintaan tersimpan. Pembatalan aktif baru final setelah checkpoint worker;
+- pengunduhan dan pemulihan menggunakan artefak backup selesai dan terverifikasi;
 - production recovery tidak memiliki one-click destructive restore;
 - dokumen dan database dianggap highly sensitive;
 - tidak ada data pasien, kredensial, signed URL, atau kunci pada UI/log.

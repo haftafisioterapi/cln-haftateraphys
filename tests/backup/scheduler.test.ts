@@ -29,6 +29,14 @@ describe('backup schedule calculation (Asia/Jakarta)', () => {
     ); // 12:00 WIB
   });
 
+  it.each([
+    ['EVERY_6_HOURS', '2026-12-11T19:00:00.000Z'],
+    ['EVERY_12_HOURS', '2026-12-12T01:00:00.000Z'],
+  ] as const)('keeps %s intervals after WIB midnight for an evening anchor', (frequency, next) => {
+    const from = new Date('2026-12-11T18:00:00Z');
+    expect(computeNextRun(schedule({ frequency, hour: 20 }), from).toISOString()).toBe(next);
+  });
+
   it('computes the next weekly occurrence', () => {
     const from = new Date('2026-12-10T00:00:00Z'); // Thursday 07:00 WIB
     const next = computeNextRun(schedule({ frequency: 'WEEKLY', weekday: 0, hour: 2 }), from);

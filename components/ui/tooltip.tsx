@@ -37,6 +37,7 @@ function TooltipContent({
   className,
   side = 'top',
   align = 'center',
+  alignOffset,
   sideOffset = 7,
   collisionPadding = 8,
   children,
@@ -48,8 +49,10 @@ function TooltipContent({
       <TooltipPrimitive.Positioner
         side={side}
         align={align}
+        alignOffset={alignOffset}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
+        arrowPadding={8}
         className="isolate outline-none"
         style={{ zIndex: OVERLAY_Z_INDEX.tooltip }}
       >
@@ -65,8 +68,13 @@ function TooltipContent({
         >
           <TooltipPrimitive.Arrow
             data-slot="tooltip-arrow"
-            className="relative block h-1.5 w-3 overflow-clip data-[side=bottom]:top-[-6px] data-[side=left]:right-[-9px] data-[side=left]:rotate-90 data-[side=right]:left-[-9px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-6px] data-[side=top]:rotate-180 before:absolute before:bottom-0 before:left-1/2 before:h-[calc(6px*sqrt(2))] before:w-[calc(6px*sqrt(2))] before:translate-x-[-50%] before:translate-y-[50%] before:rotate-45 before:border before:border-[var(--hafta-800)] before:bg-[var(--hafta-900)] before:content-['']"
-          />
+            className="flex data-[side=bottom]:-top-[6px] data-[side=left]:-right-[9px] data-[side=left]:rotate-90 data-[side=right]:-left-[9px] data-[side=right]:-rotate-90 data-[side=top]:-bottom-[6px] data-[side=top]:rotate-180"
+          >
+            <svg width="14" height="8" viewBox="0 0 14 8" aria-hidden="true">
+              <path d="M0 8 7 1 14 8Z" className="fill-[var(--hafta-900)]" />
+              <path d="m1 7 6-6 6 6" className="fill-none stroke-[var(--hafta-800)]" />
+            </svg>
+          </TooltipPrimitive.Arrow>
           {children}
         </TooltipPrimitive.Popup>
       </TooltipPrimitive.Positioner>

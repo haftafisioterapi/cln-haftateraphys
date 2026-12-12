@@ -29,14 +29,5 @@ export default defineConfig({
         url: 'http://localhost:3000',
         reuseExistingServer: true,
         timeout: 180_000,
-        // Kunci uji resmi Cloudflare agar widget dapat diverifikasi otomatis
-        // oleh browser otomatis. Hanya untuk server uji lokal; produksi
-        // menolak kunci uji (lihat lib/security/turnstile/verify-turnstile.ts).
-        env: {
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY:
-            process.env.E2E_TURNSTILE_SITE_KEY ?? '1x00000000000000000000AA',
-          TURNSTILE_SECRET_KEY:
-            process.env.E2E_TURNSTILE_SECRET_KEY ?? '1x0000000000000000000000000000000AA',
-        },
       },
 });

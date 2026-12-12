@@ -443,19 +443,19 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     criticality: 'important',
     status: !backup
       ? 'UNKNOWN'
-      : !backup.config.workerConfigured
-        ? 'NOT_CONFIGURED'
-        : backup.worker.healthy
-          ? 'OPERATIONAL'
-          : 'OUTAGE',
-    configurationReady: Boolean(backup?.config.workerConfigured),
+      : backup.worker.healthy
+        ? 'OPERATIONAL'
+        : backup.worker.lastHeartbeatAt
+          ? 'OUTAGE'
+          : 'UNKNOWN',
+    configurationReady: Boolean(backup?.worker.healthy || backup?.config.workerConfigured),
     detail: !backup
       ? 'Status worker tidak dapat diverifikasi pada permintaan ini.'
-      : !backup.config.workerConfigured
-        ? 'Worker belum dikonfigurasi; job tetap di antrean.'
-        : backup.worker.healthy
-          ? 'Heartbeat worker diterima dalam batas waktu.'
-          : 'Tidak ada heartbeat worker dalam batas waktu.',
+      : backup.worker.healthy
+        ? 'Heartbeat worker diterima dalam batas waktu.'
+        : backup.worker.lastHeartbeatAt
+          ? 'Heartbeat worker sudah kedaluwarsa.'
+          : 'Heartbeat worker belum tercatat.',
     latencyMs: null,
     checkedAt: backup?.worker.lastHeartbeatAt ?? null,
     stale: backup?.worker.lastHeartbeatAt
@@ -474,13 +474,11 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     criticality: 'important',
     status: !backup
       ? 'UNKNOWN'
-      : !backup.nextScheduled && !backup.scheduler.healthy
-        ? backup.config.workerConfigured
-          ? 'UNKNOWN'
-          : 'NOT_CONFIGURED'
-        : backup.scheduler.healthy
-          ? 'OPERATIONAL'
-          : 'OUTAGE',
+      : backup.scheduler.healthy
+        ? 'OPERATIONAL'
+        : backup.scheduler.lastHeartbeatAt
+          ? 'OUTAGE'
+          : 'UNKNOWN',
     configurationReady: Boolean(backup?.nextScheduled) || Boolean(backup?.scheduler.lastHeartbeatAt),
     detail: !backup
       ? 'Status scheduler tidak dapat diverifikasi pada permintaan ini.'

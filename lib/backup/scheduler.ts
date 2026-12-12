@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { appSettings, backupJobs, backupSchedules } from '@/db/schema';
 import { BACKUP_RPO_HOURS, BACKUP_TIMEZONE } from './config';
@@ -65,7 +65,7 @@ export function computeNextRun(
 
   if (schedule.frequency === 'EVERY_6_HOURS' || schedule.frequency === 'EVERY_12_HOURS') {
     const step = schedule.frequency === 'EVERY_6_HOURS' ? 6 : 12;
-    let candidate = localToUtc({ ...local, hour, minute }, timeZone);
+    let candidate = localToUtc({ ...local, hour: hour % step, minute }, timeZone);
     while (candidate.getTime() <= from.getTime()) {
       candidate = new Date(candidate.getTime() + step * HOUR_MS);
     }
@@ -126,12 +126,6 @@ export async function ensureDefaultSchedules() {
   ];
 
   for (const item of defaults) {
-    const [existing] = await db
-      .select({ id: backupSchedules.id })
-      .from(backupSchedules)
-      .where(eq(backupSchedules.name, item.name))
-      .limit(1);
-    if (existing) continue;
     await db.insert(backupSchedules).values({
       name: item.name,
       type: item.type,
@@ -141,7 +135,7 @@ export async function ensureDefaultSchedules() {
       enabled: false,
       retentionDays: item.retentionDays,
       nextRunAt: null,
-    });
+    }).onConflictDoNothing({ target: backupSchedules.name });
   }
 }
 
@@ -245,9 +239,13 @@ export async function runBackupScheduler(options?: {
         lastEnqueuedAt: created ? now : schedule.lastEnqueuedAt,
         lastJobId: job.id,
         nextRunAt: computeNextRun(schedule, now),
-        updatedAt: now,
+        updatedAt: new Date(Math.max(Date.now(), schedule.updatedAt.getTime() + 1)),
       })
-      .where(eq(backupSchedules.id, schedule.id));
+      .where(and(
+        eq(backupSchedules.id, schedule.id),
+        eq(backupSchedules.enabled, true),
+        sql`date_trunc('milliseconds', ${backupSchedules.updatedAt}) = ${schedule.updatedAt.toISOString()}::timestamptz`,
+      ));
   }
 
   if (result.missed.length > 0) {

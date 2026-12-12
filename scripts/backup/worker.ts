@@ -8,14 +8,16 @@
  *
  * Run:
  *   pnpm backup:worker
- *   pnpm backup:worker -- --once
+ *   pnpm backup:worker --once
  */
 import { processNextBackupJob } from '@/lib/backup/worker';
 import { recordWorkerHeartbeat } from '@/lib/backup/dispatch';
 import { releaseStaleJobs } from '@/lib/backup/jobs';
+import { sanitizeBackupError } from '@/lib/backup/errors';
 
 const once = process.argv.includes('--once');
-const pollMs = Number(process.env.BACKUP_WORKER_POLL_MS ?? '5000');
+const configuredPollMs = Number(process.env.BACKUP_WORKER_POLL_MS ?? '5000');
+const pollMs = Number.isFinite(configuredPollMs) ? Math.min(60_000, Math.max(1_000, configuredPollMs)) : 5_000;
 const workerId = `cli-${process.pid}-${Date.now().toString(36)}`;
 
 let running = true;
@@ -37,22 +39,29 @@ async function sleep(ms: number) {
 
 async function main() {
   console.log(`[backup-worker] started id=${workerId} once=${once}`);
-  await recordWorkerHeartbeat(workerId);
-  await releaseStaleJobs();
+  let nextMaintenance = 0;
 
   while (running) {
     try {
+      if (Date.now() >= nextMaintenance) {
+        await releaseStaleJobs();
+        await recordWorkerHeartbeat(workerId);
+        nextMaintenance = Date.now() + 60_000;
+      }
       const result = await processNextBackupJob(workerId);
       if (result) {
         console.log(`[backup-worker] ${result.status.toLowerCase()} ${result.reference}: ${result.message}`);
+        if (once && (result.status === 'FAILED' || result.status === 'QUEUED')) process.exitCode = 1;
       }
-      await recordWorkerHeartbeat(workerId);
       if (once) break;
-      if (!result) await sleep(Math.max(1_000, pollMs));
+      if (!result && running) await sleep(pollMs);
     } catch (error) {
-      console.error(`[backup-worker] error: ${error instanceof Error ? error.message.slice(0, 300) : 'unknown'}`);
-      if (once) process.exitCode = 1;
-      if (!once) await sleep(Math.max(2_000, pollMs));
+      console.error(`[backup-worker] error: ${sanitizeBackupError(error)}`);
+      if (once) {
+        process.exitCode = 1;
+        break;
+      }
+      if (running) await sleep(Math.max(2_000, pollMs));
     }
   }
 
@@ -60,6 +69,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`[backup-worker] fatal: ${error instanceof Error ? error.message : 'unknown'}`);
+  console.error(`[backup-worker] fatal: ${sanitizeBackupError(error)}`);
   process.exitCode = 1;
 });

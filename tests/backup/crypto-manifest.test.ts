@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   decryptBuffer,
   decryptFile,
@@ -12,6 +12,7 @@ import {
   sha256File,
 } from '@/lib/backup/crypto';
 import { resetBackupConfigCache } from '@/lib/backup/config';
+import { downloadBackupObjectToBuffer, uploadBufferToBackup } from '@/lib/backup/storage';
 import {
   buildDocumentInventoryChecksum,
   canonicalJson,
@@ -114,6 +115,43 @@ describe('backup envelope encryption', () => {
     const tampered = Buffer.from(encrypted);
     tampered[tampered.length - 1] ^= 0x01;
     expect(() => decryptBuffer(tampered)).toThrow();
+  });
+
+  it('uploads encrypted bytes with signed metadata and verifies bytes read back through the R2 adapter', async () => {
+    vi.stubEnv('BACKUP_R2_ACCOUNT_ID', 'backup-test-account');
+    vi.stubEnv('BACKUP_R2_ACCESS_KEY_ID', 'backup-test-access-key');
+    vi.stubEnv('BACKUP_R2_SECRET_ACCESS_KEY', 'backup-test-secret-key');
+    vi.stubEnv('BACKUP_R2_BUCKET_NAME', 'backup-test-bucket');
+    vi.stubEnv('BACKUP_R2_ENDPOINT', 'https://backup-test.example.test');
+
+    let uploaded: ArrayBuffer | null = null;
+    const key = 'database/fixture.dump.enc';
+    const plaintext = Buffer.from('Synthetic database archive');
+    const encrypted = encryptBuffer(plaintext);
+    const checksum = sha256Buffer(encrypted);
+    const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      expect(request.url).toBe(`https://backup-test.example.test/backup-test-bucket/${key}`);
+      expect(request.headers.get('authorization')).toMatch(/^AWS4-HMAC-SHA256/);
+      if (request.method === 'PUT') {
+        expect(request.headers.get('x-amz-meta-sha256')).toBe(checksum);
+        uploaded = await request.arrayBuffer();
+        return new Response(null, { status: 200 });
+      }
+      expect(request.method).toBe('GET');
+      return new Response(uploaded, { status: 200 });
+    });
+    vi.stubGlobal('fetch', transport);
+    try {
+      await uploadBufferToBackup({ key, body: encrypted, metadata: { sha256: checksum } });
+      const downloaded = await downloadBackupObjectToBuffer(key);
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(sha256Buffer(downloaded)).toBe(checksum);
+      expect(decryptBuffer(downloaded)).toEqual(plaintext);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

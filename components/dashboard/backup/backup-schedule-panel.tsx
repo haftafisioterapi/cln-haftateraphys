@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, Loader2, Play, Plus, Settings2, ShieldAlert, Trash2 } from 'lucide-react';
+import { CalendarClock, Loader2, Play, Plus, Settings2 } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
@@ -15,19 +15,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import {
-  runRetentionAction,
-  runSchedulerAction,
-  saveRetentionPolicyAction,
-  saveScheduleAction,
-  toggleScheduleAction,
-} from '@/server/actions/backup';
+import { runSchedulerAction, saveScheduleAction, toggleScheduleAction } from '@/server/actions/backup';
 import type { BackupRetentionPolicy } from '@/lib/backup/retention';
-import { formatDateTime, formatRelative } from './backup-format';
+import { formatDateTime } from './backup-format';
 import { HealthBadge, TYPE_LABEL } from './backup-status-badge';
 import type { BackupPermissions, BackupScheduleView } from './types';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { BackupRetentionPanel } from './backup-retention-panel';
 
 const FREQUENCY_LABEL: Record<string, string> = {
   EVERY_6_HOURS: 'Setiap 6 jam',
@@ -40,7 +38,7 @@ const FREQUENCY_LABEL: Record<string, string> = {
 const TYPE_OPTIONS = [
   { value: 'DATABASE', label: 'Database' },
   { value: 'DOCUMENTS', label: 'Dokumen' },
-  { value: 'FULL_SYSTEM', label: 'Full system' },
+  { value: 'FULL_SYSTEM', label: TYPE_LABEL.FULL_SYSTEM },
 ];
 
 const FREQUENCY_OPTIONS = [
@@ -62,6 +60,7 @@ const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'
 
 type ScheduleFormState = {
   id?: string;
+  updatedAt?: string;
   name: string;
   type: string;
   frequency: string;
@@ -86,6 +85,7 @@ const EMPTY_FORM: ScheduleFormState = {
 function toForm(schedule: BackupScheduleView): ScheduleFormState {
   return {
     id: schedule.id,
+    updatedAt: schedule.updatedAt,
     name: schedule.name,
     type: schedule.type,
     frequency: schedule.frequency,
@@ -112,17 +112,11 @@ export function BackupSchedulePanel({
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<ScheduleFormState>(EMPTY_FORM);
   const [toggleTarget, setToggleTarget] = useState<BackupScheduleView | null>(null);
-  const [retention, setRetention] = useState({
-    dailyDays: String(retentionPolicy.dailyDays),
-    weeklyWeeks: String(retentionPolicy.weeklyWeeks),
-    monthlyMonths: String(retentionPolicy.monthlyMonths),
-    minimumVerifiedCopies: String(retentionPolicy.minimumVerifiedCopies),
-    failedArtifactDays: String(retentionPolicy.failedArtifactDays),
-    confirmation: '',
-  });
-  const [retentionDeleteOpen, setRetentionDeleteOpen] = useState(false);
-  const [retentionDeleteConfirmation, setRetentionDeleteConfirmation] = useState('');
-
+  const [savingToggle, setSavingToggle] = useState<BackupScheduleView | null>(null);
+  const toggleInFlight = useRef(false);
+  const [confirmedToggles, setConfirmedToggles] = useState<
+    Record<string, Pick<BackupScheduleView, 'enabled' | 'nextRunAt' | 'updatedAt'>>
+  >({});
   function openCreate() {
     setForm({ ...EMPTY_FORM, acknowledgeActivation: false });
     setFormOpen(true);
@@ -138,6 +132,7 @@ export function BackupSchedulePanel({
     startTransition(async () => {
       const result = await saveScheduleAction({
         id: form.id,
+        updatedAt: form.updatedAt,
         name: form.name,
         type: form.type,
         frequency: form.frequency,
@@ -149,6 +144,10 @@ export function BackupSchedulePanel({
       });
       if (!result.ok) {
         showToast('error', result.error);
+        if (result.code === 'SCHEDULE_CHANGED') {
+          setFormOpen(false);
+          router.refresh();
+        }
         return;
       }
       showToast('success', 'Jadwal backup disimpan.');
@@ -157,22 +156,34 @@ export function BackupSchedulePanel({
     });
   }
 
-  function confirmToggle() {
-    if (!toggleTarget) return;
-    startTransition(async () => {
+  async function confirmToggle() {
+    if (!toggleTarget || toggleInFlight.current) return;
+    const target = toggleTarget;
+    toggleInFlight.current = true;
+    setSavingToggle(target);
+    setToggleTarget(null);
+    try {
       const result = await toggleScheduleAction({
-        id: toggleTarget.id,
-        enabled: !toggleTarget.enabled,
+        id: target.id,
+        enabled: !target.enabled,
+        updatedAt: target.updatedAt,
         acknowledgeActivation: true,
       });
       if (!result.ok) {
         showToast('error', result.error);
+        if (result.code === 'SCHEDULE_CHANGED') router.refresh();
         return;
       }
-      showToast('success', toggleTarget.enabled ? 'Jadwal dinonaktifkan.' : 'Jadwal diaktifkan.');
-      setToggleTarget(null);
+      setConfirmedToggles((current) => ({ ...current, [target.id]: result.data }));
+      showToast('success', result.data.enabled ? 'Jadwal diaktifkan.' : 'Jadwal dinonaktifkan.');
       router.refresh();
-    });
+    } catch {
+      showToast('error', 'Status jadwal gagal dikonfirmasi. Memuat ulang jadwal.');
+      router.refresh();
+    } finally {
+      toggleInFlight.current = false;
+      setSavingToggle(null);
+    }
   }
 
   function runScheduler() {
@@ -190,75 +201,24 @@ export function BackupSchedulePanel({
     });
   }
 
-  function saveRetention(event: React.FormEvent) {
-    event.preventDefault();
-    startTransition(async () => {
-      const result = await saveRetentionPolicyAction({
-        dailyDays: Number(retention.dailyDays),
-        weeklyWeeks: Number(retention.weeklyWeeks),
-        monthlyMonths: Number(retention.monthlyMonths),
-        minimumVerifiedCopies: Number(retention.minimumVerifiedCopies),
-        failedArtifactDays: Number(retention.failedArtifactDays),
-        confirmation: retention.confirmation,
-      });
-      if (!result.ok) {
-        showToast('error', result.error);
-        return;
-      }
-      showToast('success', 'Kebijakan retensi disimpan.');
-      setRetention((current) => ({ ...current, confirmation: '' }));
-      router.refresh();
-    });
-  }
-
-  function dryRun() {
-    startTransition(async () => {
-      const result = await runRetentionAction({ dryRun: true, confirmation: '' });
-      if (!result.ok) {
-        showToast('error', result.error);
-        return;
-      }
-      showToast('info', 'Dry-run selesai. Tidak ada objek yang dihapus.');
-      router.refresh();
-    });
-  }
-
-  function deleteExpired() {
-    startTransition(async () => {
-      const result = await runRetentionAction({
-        dryRun: false,
-        confirmation: retentionDeleteConfirmation,
-      });
-      if (!result.ok) {
-        showToast('error', result.error);
-        return;
-      }
-      showToast('success', `Job retensi ${result.data.reference} diantrekan ke worker.`);
-      setRetentionDeleteOpen(false);
-      setRetentionDeleteConfirmation('');
-      router.refresh();
-    });
-  }
-
   return (
     <div className="space-y-4 sm:space-y-5">
-      <section className="rounded-3xl border border-border bg-card p-4">
+      <section className="rounded-3xl border border-[var(--hafta-line)] bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--hafta-ink)]">
               <CalendarClock className="h-4 w-4" aria-hidden="true" /> Jadwal backup
             </h2>
-            <p className="mt-0.5 max-w-xl text-[11px] leading-relaxed text-muted-foreground">
-              Jadwal disimpan di database dan dieksekusi oleh scheduler/worker, bukan oleh browser. Aktifkan hanya
-              setelah konfigurasi produksi ditinjau.
+            <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted-foreground">
+              Scheduler mengantrekan jadwal aktif pada waktunya. Worker memproses backup dari antrean.
             </p>
           </div>
           {permissions.scheduleManage ? (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={runScheduler} disabled={pending} variant="outline" size="xs">
+              <Button type="button" onClick={runScheduler} disabled={pending || !!savingToggle} variant="outline">
                 <Play className="h-3.5 w-3.5" /> Jalankan scheduler
               </Button>
-              <Button type="button" onClick={openCreate} size="xs">
+              <Button type="button" onClick={openCreate} disabled={pending || !!savingToggle}>
                 <Plus className="h-3.5 w-3.5" /> Tambah jadwal
               </Button>
             </div>
@@ -269,121 +229,77 @@ export function BackupSchedulePanel({
           <div className="mt-4 flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-[var(--hafta-surface-soft)] p-5 text-center">
             <p className="text-sm font-bold text-[var(--hafta-ink)]">Belum ada jadwal</p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-              Tambahkan jadwal database, dokumen, atau full system. Default disarankan: database setiap 6 jam dan full
-              system harian pukul 02.00 WIB.
+              Tambahkan jadwal untuk database, dokumen, atau sistem lengkap.
             </p>
           </div>
         ) : (
-          <ul className="mt-3 divide-y divide-border">
-            {schedules.map((schedule) => (
-              <li key={schedule.id} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-bold text-[var(--hafta-ink)]">{schedule.name}</p>
-                      <HealthBadge status={schedule.enabled ? 'SCHEDULED' : 'DISABLED'} />
-                      <span className="rounded-full border border-border bg-[var(--hafta-surface-soft)] px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                        {TYPE_LABEL[schedule.type] ?? schedule.type}
-                      </span>
+          <ul className="mt-3 divide-y divide-[var(--hafta-line)]">
+            {schedules.map((row) => {
+              const confirmed = confirmedToggles[row.id];
+              const schedule = confirmed && confirmed.updatedAt >= row.updatedAt ? { ...row, ...confirmed } : row;
+              const proposed = toggleTarget?.id === row.id ? toggleTarget : null;
+              const saving = savingToggle?.id === row.id ? savingToggle : null;
+              const changing = proposed ?? saving;
+              const enabled = changing ? !changing.enabled : schedule.enabled;
+              return (
+                <li key={schedule.id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-bold text-[var(--hafta-ink)]">{schedule.name}</p>
+                        <HealthBadge status={enabled ? 'ENABLED' : 'DISABLED'} />
+                        <Badge variant="outline">{TYPE_LABEL[schedule.type] ?? schedule.type}</Badge>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {FREQUENCY_LABEL[schedule.frequency] ?? schedule.frequency} • pukul{' '}
+                        {String(schedule.hour).padStart(2, '0')}:00 WIB
+                        {schedule.frequency === 'WEEKLY' ? ` • ${WEEKDAYS[schedule.weekday]?.label ?? ''}` : ''}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        Berikutnya:{' '}
+                        {changing
+                          ? 'Menunggu perubahan'
+                          : schedule.nextRunAt
+                            ? formatDateTime(schedule.nextRunAt)
+                            : 'Tidak dijadwalkan'}{' '}
+                        • Scheduler terakhir memproses:{' '}
+                        {schedule.lastRunAt ? formatDateTime(schedule.lastRunAt) : 'belum pernah'}
+                      </p>
+                      {changing ? (
+                        <p role="status" className="mt-1 text-xs text-muted-foreground">
+                          {proposed ? 'Menunggu konfirmasi' : 'Menyimpan perubahan…'}
+                        </p>
+                      ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {FREQUENCY_LABEL[schedule.frequency] ?? schedule.frequency} • pukul{' '}
-                      {String(schedule.hour).padStart(2, '0')}:00 WIB
-                      {schedule.frequency === 'WEEKLY' ? ` • ${WEEKDAYS[schedule.weekday]?.label ?? ''}` : ''}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Berikutnya:{' '}
-                      {schedule.nextRunAt
-                        ? `${formatDateTime(schedule.nextRunAt)} (${formatRelative(schedule.nextRunAt)})`
-                        : 'Tidak dijadwalkan'}{' '}
-                      • Terakhir: {schedule.lastRunAt ? formatDateTime(schedule.lastRunAt) : 'belum pernah'}
-                    </p>
+                    {permissions.scheduleManage ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Switch
+                          checked={enabled}
+                          disabled={pending || !!savingToggle}
+                          onCheckedChange={() => {
+                            if (!toggleInFlight.current) setToggleTarget(schedule);
+                          }}
+                          aria-label={`Jadwal ${schedule.name}`}
+                        />
+                        <Button
+                          type="button"
+                          onClick={() => openEdit(schedule)}
+                          disabled={pending || !!savingToggle}
+                          variant="outline"
+                        >
+                          <Settings2 className="h-3.5 w-3.5" /> Ubah
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-                  {permissions.scheduleManage ? (
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Switch
-                        checked={schedule.enabled}
-                        onCheckedChange={() => setToggleTarget(schedule)}
-                        aria-label={`${schedule.enabled ? 'Nonaktifkan' : 'Aktifkan'} ${schedule.name}`}
-                      />
-                      <Button type="button" onClick={() => openEdit(schedule)} variant="outline" size="xs">
-                        <Settings2 className="h-3.5 w-3.5" /> Ubah
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
 
-      <section className="rounded-3xl border border-border bg-card p-4">
-        <div className="flex items-start gap-2">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-          <div>
-            <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Retensi artefak backup</h2>
-            <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Retensi hanya menghapus artefak backup. Rekam medis dan dokumen asli tidak pernah dihapus. Backup
-              terverifikasi terakhir, legal hold, recovery aktif, dan rantai minimum selalu dilindungi.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={saveRetention} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            ['dailyDays', 'Harian (hari)'],
-            ['weeklyWeeks', 'Mingguan (minggu)'],
-            ['monthlyMonths', 'Bulanan (bulan)'],
-            ['minimumVerifiedCopies', 'Min. verified'],
-            ['failedArtifactDays', 'Artefak gagal (hari)'],
-          ].map(([name, label]) => (
-            <div key={name} className="space-y-1">
-              <label htmlFor={`retention-${name}`} className="text-[11px] font-semibold text-muted-foreground">
-                {label}
-              </label>
-              <Input
-                id={`retention-${name}`}
-                type="number"
-                min={1}
-                value={retention[name as keyof typeof retention]}
-                onChange={(event) => setRetention((current) => ({ ...current, [name]: event.target.value }))}
-                disabled={!permissions.retentionManage || pending}
-                className="h-10 rounded-xl text-sm"
-              />
-            </div>
-          ))}
-          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-            <label htmlFor="retention-confirmation" className="text-[11px] font-semibold text-muted-foreground">
-              Konfirmasi perubahan: ketik RETENSI
-            </label>
-            <Input
-              id="retention-confirmation"
-              value={retention.confirmation}
-              onChange={(event) => setRetention((current) => ({ ...current, confirmation: event.target.value }))}
-              disabled={!permissions.retentionManage || pending}
-              autoComplete="off"
-              className="h-10 rounded-xl text-sm"
-            />
-          </div>
-          <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-            <Button type="submit" disabled={!permissions.retentionManage || pending}>
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Simpan kebijakan
-            </Button>
-            <Button type="button" onClick={dryRun} disabled={!permissions.retentionManage || pending} variant="outline">
-              Pratinjau (dry-run)
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => setRetentionDeleteOpen(true)}
-              disabled={!permissions.retentionManage || pending}
-            >
-              <Trash2 className="h-4 w-4" /> Jalankan retensi
-            </Button>
-          </div>
-        </form>
-      </section>
+      <BackupRetentionPanel policy={retentionPolicy} canManage={permissions.retentionManage} />
 
       <ConfirmDialog
         isOpen={Boolean(toggleTarget)}
@@ -395,7 +311,6 @@ export function BackupSchedulePanel({
         }
         confirmLabel={toggleTarget?.enabled ? 'Ya, nonaktifkan' : 'Ya, aktifkan'}
         cancelLabel="Batal"
-        pending={pending}
         variant={toggleTarget?.enabled ? 'destructive' : 'default'}
         onConfirm={confirmToggle}
         onCancel={() => setToggleTarget(null)}
@@ -413,84 +328,86 @@ export function BackupSchedulePanel({
           </DialogHeader>
           <form onSubmit={submitSchedule} className="space-y-3">
             <div className="space-y-1">
-              <label htmlFor="schedule-name" className="text-[11px] font-semibold text-muted-foreground">
-                Nama jadwal
-              </label>
+              <Label htmlFor="schedule-name">Nama jadwal</Label>
               <Input
                 id="schedule-name"
                 value={form.name}
                 onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
                 required
                 maxLength={80}
-                className="h-10 rounded-xl text-sm"
+                disabled={pending}
               />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground">Tipe</span>
+                <Label htmlFor="schedule-type">Tipe</Label>
                 <AppSelect
+                  id="schedule-type"
                   value={form.type}
                   onChange={(value) => setForm((current) => ({ ...current, type: value }))}
                   options={TYPE_OPTIONS}
-                  triggerClassName="h-10 rounded-xl"
+                  disabled={pending}
                 />
               </div>
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground">Frekuensi</span>
+                <Label htmlFor="schedule-frequency">Frekuensi</Label>
                 <AppSelect
+                  id="schedule-frequency"
                   value={form.frequency}
                   onChange={(value) => setForm((current) => ({ ...current, frequency: value }))}
                   options={FREQUENCY_OPTIONS}
-                  triggerClassName="h-10 rounded-xl"
+                  disabled={pending}
                 />
               </div>
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground">Pukul (WIB)</span>
+                <Label htmlFor="schedule-hour">
+                  {form.frequency.startsWith('EVERY_') ? 'Patokan interval (WIB)' : 'Pukul (WIB)'}
+                </Label>
                 <AppSelect
+                  id="schedule-hour"
                   value={form.hour}
                   onChange={(value) => setForm((current) => ({ ...current, hour: value }))}
                   options={HOURS}
-                  triggerClassName="h-10 rounded-xl"
+                  disabled={pending}
                 />
               </div>
               {form.frequency === 'WEEKLY' ? (
                 <div className="space-y-1">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Hari</span>
+                  <Label htmlFor="schedule-weekday">Hari</Label>
                   <AppSelect
+                    id="schedule-weekday"
                     value={form.weekday}
                     onChange={(value) => setForm((current) => ({ ...current, weekday: value }))}
                     options={WEEKDAYS}
-                    triggerClassName="h-10 rounded-xl"
+                    disabled={pending}
                   />
                 </div>
               ) : null}
             </div>
 
             <div className="rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3">
-              <label className="flex items-start gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
+              <Label className="flex items-start gap-3 text-muted-foreground">
+                <Checkbox
                   checked={form.enabled}
-                  onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))}
-                  className="mt-0.5 h-4 w-4 accent-[var(--hafta-300)]"
+                  onCheckedChange={(enabled) => setForm((current) => ({ ...current, enabled }))}
+                  disabled={pending}
                 />
                 <span>Aktifkan jadwal ini.</span>
-              </label>
+              </Label>
               {form.enabled ? (
-                <label className="mt-2 flex items-start gap-2 text-[11px] leading-relaxed text-[var(--hafta-700)]">
-                  <input
-                    type="checkbox"
+                <Label className="mt-4 flex items-start gap-3 leading-relaxed text-muted-foreground">
+                  <Checkbox
                     checked={form.acknowledgeActivation}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, acknowledgeActivation: event.target.checked }))
+                    onCheckedChange={(acknowledgeActivation) =>
+                      setForm((current) => ({ ...current, acknowledgeActivation }))
                     }
-                    className="mt-0.5 h-4 w-4 accent-[var(--hafta-300)]"
+                    disabled={pending}
                   />
                   <span>
                     Saya sudah meninjau konfigurasi worker, bucket, enkripsi, dan retensi sebelum mengaktifkan job
                     production.
                   </span>
-                </label>
+                </Label>
               ) : null}
             </div>
 
@@ -503,43 +420,6 @@ export function BackupSchedulePanel({
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={retentionDeleteOpen} onOpenChange={setRetentionDeleteOpen}>
-        <DialogContent className="max-w-md rounded-3xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-red-800">Jalankan retensi destruktif?</DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
-              Worker akan menghapus artefak backup yang melewati kebijakan. Backup terverifikasi terakhir, legal hold,
-              dan recovery aktif tetap dilindungi. Tindakan diaudit.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1">
-            <label htmlFor="retention-delete-confirmation" className="text-[11px] font-semibold text-muted-foreground">
-              Ketik HAPUS untuk konfirmasi
-            </label>
-            <Input
-              id="retention-delete-confirmation"
-              value={retentionDeleteConfirmation}
-              onChange={(event) => setRetentionDeleteConfirmation(event.target.value)}
-              autoComplete="off"
-              className="h-10 rounded-xl text-sm"
-            />
-          </div>
-          <DialogFooter className="gap-2">
-            <Button type="button" onClick={() => setRetentionDeleteOpen(false)} variant="outline">
-              Batal
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={deleteExpired}
-              disabled={pending || retentionDeleteConfirmation.trim().toUpperCase() !== 'HAPUS'}
-            >
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Jalankan
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

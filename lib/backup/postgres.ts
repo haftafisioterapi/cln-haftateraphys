@@ -31,6 +31,12 @@ export function parsePostgresConnection(databaseUrl: string): ParsedConnection {
   if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
     throw new Error('URL database harus memakai protokol postgres/postgresql.');
   }
+  if (['host', 'hostaddr', 'port', 'dbname', 'user', 'password', 'service', 'servicefile'].some((key) => parsed.searchParams.has(key))) {
+    throw new Error('URL PostgreSQL harus menetapkan target dan kredensial melalui bagian utama URL.');
+  }
+  if (parsed.searchParams.getAll('sslmode').length > 1) {
+    throw new Error('URL PostgreSQL memiliki lebih dari satu pengaturan sslmode.');
+  }
   const user = decodeURIComponent(parsed.username);
   const password = decodeURIComponent(parsed.password);
   const host = parsed.hostname;
@@ -231,9 +237,13 @@ export function assertIsolatedRestoreTarget(targetUrl: string) {
   ].filter((value): value is string => Boolean(value?.trim()));
 
   const target = parsePostgresConnection(targetUrl);
+  const directHost = (host: string) => host.toLowerCase().replace(/-pooler(?=\.)/, '');
+  if (directHost(target.host) !== target.host.toLowerCase()) {
+    throw new Error('Target test restore harus menggunakan endpoint langsung tanpa pengalihan host.');
+  }
   for (const candidate of configured) {
     const current = parsePostgresConnection(candidate);
-    if (current.host === target.host && current.port === target.port && current.database === target.database) {
+    if (directHost(current.host) === directHost(target.host) && current.port === target.port && current.database === target.database) {
       throw new Error('Target test restore identik dengan database aplikasi. Gunakan database terisolasi.');
     }
   }

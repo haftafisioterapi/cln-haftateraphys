@@ -32,6 +32,8 @@ export type RouteSkeletonVariant =
   | 'audit-logs'
   | 'users'
   | 'backup-recovery'
+  | 'backup-history'
+  | 'backup-schedule'
   | 'print';
 
 /** Kumpulan kartu grid yang dipakai beberapa halaman (patients, intake, progress). */
@@ -1446,7 +1448,7 @@ function UsersSkeleton() {
   );
 }
 
-function BackupRecoverySkeleton() {
+function BackupRecoverySkeleton({ tab = 'overview' }: { tab?: 'overview' | 'history' | 'schedule' }) {
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHeaderSkeleton action="double" />
@@ -1455,40 +1457,107 @@ function BackupRecoverySkeleton() {
           <SkeletonBlock key={item} className="h-9 w-28 shrink-0 rounded-xl bg-white/70" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 6 }, (_, item) => (
-          <SkeletonPanel key={item} className="rounded-3xl p-4">
-            <div className="flex items-start justify-between gap-3">
-              <SkeletonLine className="w-28 bg-stone-200/80" />
-              <SkeletonBlock className="h-9 w-9 rounded-full bg-stone-100" />
+      {tab === 'schedule' ? (
+        <>
+          <SkeletonPanel className="space-y-4 rounded-3xl p-4">
+            <SkeletonLine className="w-32" />
+            <SkeletonLine className="w-full max-w-sm" />
+            <div className="flex flex-wrap gap-2">
+              <SkeletonBlock className="h-11 w-36 rounded-full" />
+              <SkeletonBlock className="h-11 w-32 rounded-full" />
             </div>
-            <SkeletonBlock className="mt-3 h-6 w-24 rounded-full bg-stone-200/70" />
-            <SkeletonLine className="mt-3 w-full bg-stone-100" />
-            <SkeletonLine className="mt-1.5 w-3/4 bg-stone-100" />
-          </SkeletonPanel>
-        ))}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <SkeletonPanel className="rounded-3xl p-4">
-          <SkeletonBlock className="h-4 w-32 bg-stone-200/80" />
-          <div className="mt-4 space-y-3">
-            {[0, 1, 2].map((item) => (
-              <div key={item} className="rounded-2xl border border-stone-100 p-3">
-                <SkeletonLine className="w-48 bg-stone-200/70" />
-                <SkeletonLine className="mt-2 w-full bg-stone-100" />
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="space-y-2 border-t border-stone-100 pt-3">
+                <SkeletonLine className="w-40" />
+                <SkeletonLine className="w-full max-w-64" />
+                <SkeletonBlock className="h-9 w-28 rounded-full" />
               </div>
             ))}
+          </SkeletonPanel>
+          <SkeletonPanel className="space-y-4 rounded-3xl p-4">
+            <SkeletonLine className="w-44" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[0, 1, 2, 3, 4].map((field) => (
+                <div key={field} className="space-y-1.5">
+                  <SkeletonLine className="w-24" />
+                  <SkeletonBlock className="h-11 w-full rounded-xl" />
+                </div>
+              ))}
+            </div>
+            <SkeletonBlock className="h-11 w-36 rounded-full" />
+          </SkeletonPanel>
+          <SkeletonPanel className="space-y-4 rounded-3xl p-4">
+            <SkeletonLine className="w-44" />
+            <SkeletonLine className="w-full max-w-sm" />
+            <SkeletonBlock className="h-11 w-40 rounded-full" />
+          </SkeletonPanel>
+        </>
+      ) : tab === 'history' ? (
+        <>
+          <SkeletonPanel className="rounded-2xl p-3 sm:p-4">
+            <div className="grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 8 }, (_, index) => (
+                <div key={index} className={index === 0 ? "space-y-1.5 min-[360px]:col-span-2 xl:col-span-1" : "space-y-1.5"}>
+                  <SkeletonLine className="w-24" />
+                  <SkeletonBlock className="h-11 w-full rounded-xl" />
+                </div>
+              ))}
+            </div>
+            <SkeletonBlock className="mt-3 h-11 w-40 rounded-full" />
+          </SkeletonPanel>
+          <div className="flex items-center justify-between">
+            <SkeletonLine className="w-36" />
+            <SkeletonBlock className="h-11 w-28 rounded-full" />
           </div>
-        </SkeletonPanel>
-        <SkeletonPanel className="rounded-3xl p-4">
-          <SkeletonBlock className="h-4 w-36 bg-stone-200/80" />
-          <div className="mt-4 space-y-3">
-            {[0, 1, 2, 3, 4].map((item) => (
-              <SkeletonLine key={item} className="w-full bg-stone-100" />
+          <div className="space-y-2 md:hidden">
+            {[0, 1].map((index) => <SkeletonPanel key={index} className="h-48 rounded-2xl" />)}
+          </div>
+          <SkeletonPanel className="hidden divide-y divide-stone-100 rounded-2xl md:block">
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="grid h-14 grid-cols-8 items-center gap-3 px-3">
+                {Array.from({ length: 8 }, (_, cell) => <SkeletonLine key={cell} className="w-full" />)}
+              </div>
+            ))}
+          </SkeletonPanel>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {Array.from({ length: 6 }, (_, item) => (
+              <SkeletonPanel key={item} className="rounded-3xl p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <SkeletonLine className="w-28 bg-stone-200/80" />
+                  <SkeletonBlock className="h-9 w-9 rounded-full bg-stone-100" />
+                </div>
+                <SkeletonBlock className="mt-3 h-6 w-24 rounded-full bg-stone-200/70" />
+                <SkeletonLine className="mt-3 w-full bg-stone-100" />
+                <SkeletonLine className="mt-1.5 w-3/4 bg-stone-100" />
+              </SkeletonPanel>
             ))}
           </div>
-        </SkeletonPanel>
-      </div>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <SkeletonPanel className="rounded-3xl p-4">
+              <SkeletonBlock className="h-4 w-32 bg-stone-200/80" />
+              <div className="mt-4 space-y-3">
+                {[0, 1, 2].map((item) => (
+                  <div key={item} className="rounded-2xl border border-stone-100 p-3">
+                    <SkeletonLine className="w-48 bg-stone-200/70" />
+                    <SkeletonLine className="mt-2 w-full bg-stone-100" />
+                  </div>
+                ))}
+              </div>
+            </SkeletonPanel>
+            <SkeletonPanel className="rounded-3xl p-4">
+              <SkeletonBlock className="h-4 w-36 bg-stone-200/80" />
+              <div className="mt-4 space-y-3">
+                {[0, 1, 2, 3, 4].map((item) => (
+                  <SkeletonLine key={item} className="w-full bg-stone-100" />
+                ))}
+              </div>
+            </SkeletonPanel>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -1539,6 +1608,10 @@ export function RouteSkeleton({ variant }: { variant: RouteSkeletonVariant }) {
       return <UsersSkeleton />;
     case 'backup-recovery':
       return <BackupRecoverySkeleton />;
+    case 'backup-history':
+      return <BackupRecoverySkeleton tab="history" />;
+    case 'backup-schedule':
+      return <BackupRecoverySkeleton tab="schedule" />;
     case 'print':
       return <PrintSkeleton />;
   }

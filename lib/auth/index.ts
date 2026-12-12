@@ -9,7 +9,20 @@ import { createAuditLog } from '@/lib/audit';
 import { sendEmail, escapeHtml } from '@/lib/email/send-email';
 
 function createAuth() {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const authUrl = process.env.BETTER_AUTH_URL || appUrl;
+  const useLocalOrigin =
+    process.env.NODE_ENV === 'development' &&
+    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/.test(authUrl);
+
   return betterAuth({
+    ...(useLocalOrigin && {
+      baseURL: {
+        allowedHosts: ['localhost', 'localhost:*', '127.0.0.1', '127.0.0.1:*'],
+        protocol: 'http' as const,
+        fallback: authUrl,
+      },
+    }),
     rateLimit: {
       enabled: process.env.NODE_ENV !== 'development',
       window: 60, // 60 detik per window
@@ -141,7 +154,7 @@ function createAuth() {
         },
       },
     },
-    trustedOrigins: [process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'],
+    trustedOrigins: [appUrl],
   });
 }
 

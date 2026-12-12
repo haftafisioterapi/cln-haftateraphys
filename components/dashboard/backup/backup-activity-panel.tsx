@@ -69,9 +69,11 @@ export function BackupActivityPanel({
             Hanya event backup/recovery. Tidak menyimpan password, kunci enkripsi, signed URL, atau data klinis.
           </p>
         </div>
-        <Button type="button" variant="outline" size="xs" onClick={exportCsv} disabled={pending}>
-          <Download className="h-3.5 w-3.5" /> Ekspor CSV (200)
-        </Button>
+        {permissions.auditView ? (
+          <Button type="button" variant="outline" onClick={exportCsv} disabled={pending}>
+            <Download aria-hidden="true" /> Ekspor riwayat backup (CSV)
+          </Button>
+        ) : null}
       </div>
 
       {!permissions.auditView ? (
@@ -90,9 +92,9 @@ export function BackupActivityPanel({
         </div>
       ) : (
         <div className="overflow-hidden rounded-3xl border border-border bg-card">
-          <div className="overflow-x-auto">
+          <div className="hafta-scrollbar-inset overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-[var(--hafta-surface-soft)]/80 text-[11px] uppercase tracking-wide text-muted-foreground">
+              <thead className="border-b border-[var(--hafta-line)] bg-[var(--hafta-surface-soft)]/80 text-[11px] uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2.5 font-semibold">Waktu</th>
                   <th className="px-3 py-2.5 font-semibold">Aksi</th>
@@ -101,7 +103,7 @@ export function BackupActivityPanel({
                   <th className="px-3 py-2.5 font-semibold">Metadata</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-[var(--hafta-line)]">
                 {auditLogs.map((log) => (
                   <tr key={log.id} className="align-top hover:bg-[var(--hafta-surface-soft)]">
                     <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">

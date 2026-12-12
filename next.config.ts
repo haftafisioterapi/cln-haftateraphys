@@ -3,6 +3,7 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  allowedDevOrigins: ['127.0.0.1'],
   images: {
     qualities: [100, 75],
   },

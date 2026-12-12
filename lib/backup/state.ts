@@ -66,8 +66,8 @@ export function isActive(status: BackupJobStatus): boolean {
   return ACTIVE_STATUSES.includes(status);
 }
 
-export function isCancellable(status: BackupJobStatus): boolean {
-  return status === 'QUEUED' || isActive(status);
+export function isCancellable(status: BackupJobStatus, operation: string): boolean {
+  return operation === 'BACKUP' && (status === 'QUEUED' || canTransition(status, 'CANCEL_REQUESTED'));
 }
 
 /** Exponential backoff: 30s, 2m, 8m (bounded). */

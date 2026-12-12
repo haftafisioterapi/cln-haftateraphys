@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({
   audit: vi.fn(),
   consumeRateLimit: vi.fn(async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 })),
   getBackupJob: vi.fn(),
+  requestCancel: vi.fn(),
   after: vi.fn(),
+  getScheduleById: vi.fn(),
+  execute: vi.fn(),
 }));
 
 vi.mock('@/lib/auth/require-session', () => ({
@@ -28,7 +31,7 @@ vi.mock('@/lib/security/rate-limit', () => ({ consumeRateLimit: mocks.consumeRat
 vi.mock('@/lib/backup/jobs', () => ({
   createBackupJob: mocks.createBackupJob,
   getBackupJob: mocks.getBackupJob,
-  requestCancel: vi.fn(),
+  requestCancel: mocks.requestCancel,
 }));
 vi.mock('@/lib/backup/config', () => ({
   readBackupR2Config: vi.fn(() => null),
@@ -41,7 +44,7 @@ vi.mock('@/lib/backup/storage', () => ({ deleteBackupObjects: vi.fn(), loadManif
 vi.mock('@/lib/backup/postgres', () => ({ describeDatabaseTarget: vi.fn(() => 'host/db') }));
 vi.mock('@/lib/backup/scheduler', () => ({
   computeNextRun: vi.fn(() => new Date()),
-  getScheduleById: vi.fn(),
+  getScheduleById: mocks.getScheduleById,
   runBackupScheduler: vi.fn(),
 }));
 vi.mock('@/lib/backup/retention', () => ({
@@ -53,9 +56,9 @@ vi.mock('@/server/queries/backup', () => ({
   getBackupJobDetail: vi.fn(),
   getBackupHistory: vi.fn(async () => ({ items: [], total: 0, page: 1, perPage: 20, totalPages: 1 })),
 }));
-vi.mock('@/db', () => ({ getDb: vi.fn() }));
+vi.mock('@/db', () => ({ getDb: vi.fn(() => ({ execute: mocks.execute })) }));
 
-import { downloadBackupAction, requestBackupAction } from '@/server/actions/backup';
+import { cancelBackupAction, downloadBackupAction, requestBackupAction, toggleScheduleAction } from '@/server/actions/backup';
 
 const validInput = {
   type: 'DATABASE' as const,
@@ -69,11 +72,42 @@ beforeEach(() => {
   mocks.createBackupJob.mockReset();
   mocks.audit.mockReset();
   mocks.getBackupJob.mockReset();
+  mocks.requestCancel.mockReset();
   mocks.after.mockReset();
   mocks.consumeRateLimit.mockClear();
+  mocks.getScheduleById.mockReset();
+  mocks.execute.mockReset();
 });
 
 describe('backup server actions authorization', () => {
+  const scheduleId = '223e4567-e89b-42d3-a456-426614174000';
+  const version = '2026-12-12T00:00:00.000Z';
+  const toggleInput = { id: scheduleId, enabled: false, updatedAt: version };
+
+  it('denies schedule changes before accessing the schedule for non-superadmins', async () => {
+    expect(await toggleScheduleAction(toggleInput)).toMatchObject({ ok: false, error: expect.stringMatching(/izin/) });
+    expect(mocks.getScheduleById).not.toHaveBeenCalled();
+  });
+
+  it('returns persisted state and version after a successful conditional toggle', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    mocks.getScheduleById.mockResolvedValue({ id: scheduleId, name: 'Database uji', type: 'DATABASE', updatedAt: new Date(version) });
+    mocks.execute.mockResolvedValue({ rows: [{ id: scheduleId }] });
+
+    expect(await toggleScheduleAction(toggleInput)).toMatchObject({
+      ok: true,
+      data: { enabled: false, nextRunAt: null, updatedAt: expect.any(String) },
+    });
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a conflict when another mutation wins before the write', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    mocks.getScheduleById.mockResolvedValue({ id: scheduleId, name: 'Database uji', type: 'DATABASE', updatedAt: new Date(version) });
+    mocks.execute.mockResolvedValue({ rows: [] });
+    expect(await toggleScheduleAction(toggleInput)).toMatchObject({ ok: false, code: 'SCHEDULE_CHANGED' });
+  });
+
   it('denies ADMIN before creating a job', async () => {
     const result = await requestBackupAction(validInput);
     expect(result.ok).toBe(false);
@@ -122,5 +156,39 @@ describe('backup server actions authorization', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('REAUTH_REQUIRED');
     expect(mocks.getBackupJob).not.toHaveBeenCalled();
+  });
+
+  it('returns an existing idempotent request without dispatching it or logging it again', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    mocks.createBackupJob.mockResolvedValue({
+      created: false,
+      job: { id: '223e4567-e89b-42d3-a456-426614174000', reference: 'BKP-FIXTURE' },
+    });
+
+    expect(await requestBackupAction(validInput)).toMatchObject({ ok: true, data: { reference: 'BKP-FIXTURE' } });
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('denies cancellation before accessing the queue for non-superadmins', async () => {
+    const result = await cancelBackupAction({ jobId: '223e4567-e89b-42d3-a456-426614174000' });
+
+    expect(result.ok).toBe(false);
+    expect(mocks.requestCancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['CANCELLED', 'backup.cancelled'],
+    ['CANCEL_REQUESTED', 'backup.cancel.requested'],
+  ])('reports the persisted cancellation state %s and records %s', async (status, action) => {
+    mocks.role = 'SUPER_ADMIN';
+    const jobId = '223e4567-e89b-42d3-a456-426614174000';
+    mocks.requestCancel.mockResolvedValue({
+      changed: true,
+      job: { id: jobId, reference: 'BKP-FIXTURE', status },
+    });
+
+    expect(await cancelBackupAction({ jobId })).toEqual({ ok: true, data: { status } });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action, targetId: jobId }));
   });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { getBackupDetailAction } from '@/server/actions/backup';
 import { IntegrityBadge, JobStatusBadge, OPERATION_LABEL, TYPE_LABEL } from './backup-status-badge';
 import { formatBytes, formatDateTime, formatDuration, formatNumber, shortKey } from './backup-format';
@@ -59,11 +60,11 @@ export function BackupDetailsDialog({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <div role="status" className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Memuat detail…
           </div>
         ) : error ? (
-          <div className="rounded-2xl border border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] p-4 text-xs text-red-800">
+          <div role="alert" className="rounded-2xl border border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] p-4 text-xs text-[var(--hafta-red-800)]">
             {error}
           </div>
         ) : job && detail ? (
@@ -152,7 +153,10 @@ export function BackupDetailsDialog({
             </section>
 
             <section>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Integritas & lokasi</h3>
+              <h3 className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                Integritas & lokasi
+                <InfoTooltip label="Penjelasan integritas backup" content="Verifikasi memeriksa checksum dan keaslian manifest. Uji pemulihan memeriksa apakah backup dapat diterapkan pada target terisolasi." />
+              </h3>
               <dl className="mt-2 space-y-1.5 text-xs">
                 <div className="flex flex-wrap justify-between gap-2">
                   <dt className="text-muted-foreground">Checksum arsip (SHA-256)</dt>

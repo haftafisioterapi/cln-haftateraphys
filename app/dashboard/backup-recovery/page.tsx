@@ -21,61 +21,55 @@ export const metadata: Metadata = {
   description: 'Kelola pencadangan, pemulihan, dan perlindungan data Hafta.',
 };
 
-type SearchParams = Promise<{
-  tab?: string;
-  page?: string;
-  perPage?: string;
-  q?: string;
-  type?: string;
-  status?: string;
-  trigger?: string;
-  integrity?: string;
-  from?: string;
-  to?: string;
-  sort?: string;
-}>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function BackupRecoveryPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePermission(PERMISSIONS.BACKUP_VIEW);
   const { session, role } = await requireSession({ redirectToLogin: true });
   const params = await searchParams;
-  const tab = ['overview', 'history', 'schedule', 'recovery', 'activity'].includes(params.tab ?? '')
-    ? (params.tab as string)
+  const first = (name: string) => {
+    const value = params[name];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const requestedTab = first('tab') ?? 'overview';
+  const tab = ['overview', 'history', 'schedule', 'recovery', 'activity'].includes(requestedTab)
+    ? requestedTab
     : 'overview';
 
-  await ensureDefaultSchedules().catch(() => undefined);
+  if (tab === 'overview' || tab === 'schedule') await ensureDefaultSchedules();
 
-  const perPageParam = Number(params.perPage);
+  const perPageParam = Number(first('perPage'));
   const perPage = [10, 20, 50, 100].includes(perPageParam) ? perPageParam : 20;
 
   const [overview, history, scheduleRows, restores, verifiedBackups, retentionPolicy, auditLogs] = await Promise.all([
-    getBackupOverview(),
-    getBackupHistory({
-      page: Number(params.page) || 1,
+    tab === 'overview' || tab === 'recovery' ? getBackupOverview() : null,
+    tab === 'history' ? getBackupHistory({
+      page: Number(first('page')) || 1,
       perPage,
-      search: params.q,
-      type: params.type,
-      status: params.status,
-      trigger: params.trigger,
-      integrity: params.integrity,
-      from: params.from,
-      to: params.to,
-      sort: params.sort,
-    }),
-    getSchedules(),
-    getBackupRestores(50),
-    getVerifiedBackups(50),
-    loadRetentionPolicy(),
-    hasPermission(role, PERMISSIONS.BACKUP_AUDIT_VIEW) ? getBackupAuditLogs(100) : Promise.resolve([]),
+      search: first('q'),
+      type: first('type'),
+      status: first('status'),
+      trigger: first('trigger'),
+      integrity: first('integrity'),
+      from: first('from'),
+      to: first('to'),
+      sort: first('sort'),
+    }) : null,
+    tab === 'schedule' ? getSchedules() : [],
+    tab === 'recovery' ? getBackupRestores(50) : [],
+    tab === 'recovery' ? getVerifiedBackups(50) : [],
+    tab === 'schedule' ? loadRetentionPolicy() : null,
+    tab === 'activity' && hasPermission(role, PERMISSIONS.BACKUP_AUDIT_VIEW) ? getBackupAuditLogs(100) : [],
   ]);
 
-  const config = getBackupConfigStatus();
+  const config = overview?.config ?? getBackupConfigStatus();
 
   return (
     <div className="space-y-4 pb-8 sm:space-y-5">
       <BackupRecoveryConsole
         tab={tab}
-        overview={{ ...overview, config }}
+        config={config}
+        overview={overview}
         history={history}
         schedules={scheduleRows.map((schedule) => ({
           id: schedule.id,
@@ -110,9 +104,7 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
           auditView: hasPermission(role, PERMISSIONS.BACKUP_AUDIT_VIEW),
         }}
         currentUserId={session.user.id}
-        workerConfigured={config.workerConfigured}
         testRestoreEnabled={process.env.BACKUP_TEST_RESTORE_ENABLED === 'true'}
-        directDatabaseConfigured={config.directDatabaseConfigured}
       />
       <p className="sr-only">
         <DatabaseBackup aria-hidden="true" /> Backup and disaster recovery dashboard.

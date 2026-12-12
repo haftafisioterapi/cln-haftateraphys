@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { getDb } from '@/db';
 import {
@@ -8,6 +8,10 @@ import {
   backupRestores,
   backupSchedules,
   backupVerifications,
+  backupStatusEnum,
+  backupTriggerEnum,
+  backupTypeEnum,
+  backupVerificationStatusEnum,
   users,
 } from '@/db/schema';
 import { listObjectsFrom } from '@/lib/storage/r2';
@@ -16,7 +20,6 @@ import {
   BACKUP_TEST_RESTORE_MAX_AGE_DAYS,
   BACKUP_TIMEZONE,
   getBackupConfigStatus,
-  getBackupWorkerUrl,
   readBackupR2Config,
   type BackupConfigStatus,
 } from '@/lib/backup/config';
@@ -24,6 +27,8 @@ import { getSchedulerHeartbeat } from '@/lib/backup/scheduler';
 import { getWorkerHeartbeat } from '@/lib/backup/dispatch';
 import { computeRecoveryReadiness, computeScheduleHealth, type ReadinessResult } from '@/lib/backup/readiness';
 import type { BackupJobType } from '@/lib/backup/jobs';
+import { isCancellable } from '@/lib/backup/state';
+import { validateBackupHistoryDates } from '@/lib/validators/backup';
 
 type HealthStatus = 'CONNECTED' | 'DISCONNECTED' | 'DEGRADED' | 'UNKNOWN';
 
@@ -161,13 +166,13 @@ async function getDatabaseHealth(): Promise<{ status: HealthStatus; latencyMs: n
 }
 
 type StorageStats = {
-  status: HealthStatus;
+  status: HealthStatus | 'NOT_CONFIGURED';
   latencyMs: number | null;
-  objectCount: number;
-  totalBytes: number;
+  objectCount: number | null;
+  totalBytes: number | null;
   truncated: boolean;
   detail: string;
-  checkedAt: string;
+  checkedAt: string | null;
 };
 
 let storageCache: { at: number; value: StorageStats } | null = null;
@@ -185,13 +190,13 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
   })();
   if (!config) {
     const value: StorageStats = {
-      status: 'UNKNOWN',
+      status: 'NOT_CONFIGURED',
       latencyMs: null,
-      objectCount: 0,
-      totalBytes: 0,
+      objectCount: null,
+      totalBytes: null,
       truncated: false,
       detail: 'Bucket backup belum dikonfigurasi.',
-      checkedAt: new Date().toISOString(),
+      checkedAt: null,
     };
     storageCache = { at: Date.now(), value };
     return value;
@@ -204,15 +209,21 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
     let totalBytes = 0;
     let truncated = false;
     const maxObjects = 5_000;
-    for (;;) {
+    const maxPages = 5;
+    const signal = AbortSignal.timeout(8_000);
+    for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
       const page = await listObjectsFrom(config, {
         continuationToken: token,
         maxKeys: 1_000,
+        signal,
       });
       objectCount += page.objects.length;
       totalBytes += page.objects.reduce((total, object) => total + object.size, 0);
-      if (!page.isTruncated || !page.nextContinuationToken) break;
-      if (objectCount >= maxObjects) {
+      if (!page.isTruncated) break;
+      if (!page.nextContinuationToken || page.nextContinuationToken === token) {
+        throw new Error('Daftar objek tidak dapat dilanjutkan.');
+      }
+      if (objectCount >= maxObjects || pageIndex === maxPages - 1) {
         truncated = true;
         break;
       }
@@ -236,8 +247,8 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
     const value: StorageStats = {
       status: 'DISCONNECTED',
       latencyMs: null,
-      objectCount: 0,
-      totalBytes: 0,
+      objectCount: null,
+      totalBytes: null,
       truncated: false,
       detail: 'Bucket backup tidak dapat diakses dengan kredensial saat ini.',
       checkedAt: new Date().toISOString(),
@@ -293,6 +304,7 @@ export type BackupOverview = {
 
 export async function getBackupOverview(options?: { forceStorage?: boolean }): Promise<BackupOverview> {
   const db = getDb();
+  const backupRecord = and(eq(backupJobs.operation, 'BACKUP'), isNull(backupJobs.deletedAt));
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 86_400_000);
@@ -320,7 +332,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
     db
       .select()
       .from(backupJobs)
-      .where(and(eq(backupJobs.status, 'COMPLETED'), isNull(backupJobs.deletedAt)))
+      .where(and(eq(backupJobs.status, 'COMPLETED'), backupRecord))
       .orderBy(desc(backupJobs.completedAt))
       .limit(1),
     db
@@ -330,10 +342,10 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
         and(
           eq(backupJobs.status, 'COMPLETED'),
           eq(backupJobs.verificationStatus, 'VERIFIED'),
-          isNull(backupJobs.deletedAt),
+          backupRecord,
         ),
       )
-      .orderBy(desc(backupJobs.verifiedAt))
+      .orderBy(sql`${backupJobs.recoveryPointAt} desc nulls last`, desc(backupJobs.verifiedAt))
       .limit(1),
     db
       .select()
@@ -343,15 +355,15 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       .limit(1),
     getWorkerHeartbeat(),
     getSchedulerHeartbeat(),
-    db.select({ value: count() }).from(backupJobs).where(isNull(backupJobs.deletedAt)),
+    db.select({ value: count() }).from(backupJobs).where(backupRecord),
     db
       .select({ value: count() })
       .from(backupJobs)
-      .where(and(eq(backupJobs.status, 'COMPLETED'), isNull(backupJobs.deletedAt))),
+      .where(and(eq(backupJobs.status, 'COMPLETED'), backupRecord)),
     db
       .select({ value: count() })
       .from(backupJobs)
-      .where(and(eq(backupJobs.status, 'FAILED'), isNull(backupJobs.deletedAt))),
+      .where(and(eq(backupJobs.status, 'FAILED'), backupRecord)),
     db
       .select({ value: count() })
       .from(backupJobs)
@@ -370,7 +382,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
     db
       .select({ value: count() })
       .from(backupJobs)
-      .where(and(eq(backupJobs.verificationStatus, 'VERIFIED'), isNull(backupJobs.deletedAt))),
+      .where(and(eq(backupJobs.verificationStatus, 'VERIFIED'), backupRecord)),
     db
       .select({ value: count() })
       .from(backupJobs)
@@ -378,7 +390,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
         and(
           eq(backupJobs.status, 'COMPLETED'),
           inArray(backupJobs.verificationStatus, ['PENDING', 'UNKNOWN', 'VERIFYING']),
-          isNull(backupJobs.deletedAt),
+          backupRecord,
         ),
       ),
     db
@@ -387,7 +399,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       .where(
         and(
           inArray(backupJobs.status, ['COMPLETED', 'FAILED', 'CANCELLED']),
-          isNull(backupJobs.deletedAt),
+          backupRecord,
           sql`${backupJobs.createdAt} >= ${thirtyDaysAgo}`,
         ),
       ),
@@ -397,7 +409,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       .where(
         and(
           eq(backupJobs.status, 'FAILED'),
-          isNull(backupJobs.deletedAt),
+          backupRecord,
           sql`${backupJobs.createdAt} >= ${sevenDaysAgo}`,
         ),
       ),
@@ -435,7 +447,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
   const readiness = computeRecoveryReadiness({
     now,
     latestCompletedAt: latestCompleted?.completedAt ?? null,
-    latestVerifiedAt: latestVerified?.recoveryPointAt ?? latestVerified?.verifiedAt ?? null,
+    latestVerifiedAt: latestVerified?.recoveryPointAt ?? null,
     latestTestRestoreAt: lastCompletedTest?.completedAt ?? null,
     latestTestRestoreStatus: lastTestStatus,
     rpoHours: BACKUP_RPO_HOURS,
@@ -496,7 +508,7 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       healthy: schedulerHealthy,
       lastHeartbeatAt: iso(schedulerHeartbeat),
     },
-    config: { ...getBackupConfigStatus(), workerConfigured: Boolean(getBackupWorkerUrl()) },
+    config: getBackupConfigStatus(),
     counts: {
       total: totalCount[0]?.value ?? 0,
       completed: completedCount[0]?.value ?? 0,
@@ -539,32 +551,16 @@ export type BackupHistoryFilters = {
   search?: string;
 };
 
-function parseJakartaDate(value: string | undefined, endOfDay = false): Date | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}+07:00`);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-const TYPES = ['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const;
-const STATUSES = [
-  'QUEUED',
-  'PROCESSING',
-  'DUMPING',
-  'COMPRESSING',
-  'ENCRYPTING',
-  'UPLOADING',
-  'VERIFYING',
-  'COMPLETED',
-  'FAILED',
-  'CANCEL_REQUESTED',
-  'CANCELLED',
-] as const;
-const TRIGGERS = ['MANUAL', 'SCHEDULED', 'SYSTEM', 'RECOVERY_SAFETY'] as const;
-const INTEGRITY = ['PENDING', 'VERIFYING', 'VERIFIED', 'FAILED', 'UNKNOWN'] as const;
+const TYPES = backupTypeEnum.enumValues;
+const STATUSES = backupStatusEnum.enumValues;
+const TRIGGERS = backupTriggerEnum.enumValues;
+const INTEGRITY = backupVerificationStatusEnum.enumValues;
 
 export async function getBackupHistory(filters: BackupHistoryFilters = {}) {
-  const page = Math.max(1, Math.trunc(filters.page ?? 1));
-  const perPage = Math.min(100, Math.max(5, Math.trunc(filters.perPage ?? 20)));
+  const rawPage = filters.page ?? 1;
+  const requestedPage = Number.isFinite(rawPage) ? Math.max(1, Math.trunc(rawPage)) : 1;
+  const rawPerPage = filters.perPage ?? 20;
+  const perPage = Number.isFinite(rawPerPage) ? Math.min(100, Math.max(5, Math.trunc(rawPerPage))) : 20;
   const conditions = [isNull(backupJobs.deletedAt)];
   if (filters.type && TYPES.includes(filters.type as (typeof TYPES)[number])) {
     conditions.push(eq(backupJobs.type, filters.type as (typeof TYPES)[number]));
@@ -578,13 +574,18 @@ export async function getBackupHistory(filters: BackupHistoryFilters = {}) {
   if (filters.integrity && INTEGRITY.includes(filters.integrity as (typeof INTEGRITY)[number])) {
     conditions.push(eq(backupJobs.verificationStatus, filters.integrity as (typeof INTEGRITY)[number]));
   }
-  if (filters.search?.trim()) {
-    conditions.push(ilike(backupJobs.reference, `%${filters.search.trim()}%`));
+  const search = filters.search?.trim().slice(0, 100);
+  if (search) {
+    const pattern = search.replace(/[\\%_]/g, '\\$&');
+    conditions.push(ilike(backupJobs.reference, `%${pattern}%`));
   }
-  const fromDate = parseJakartaDate(filters.from);
-  if (fromDate) conditions.push(gte(backupJobs.createdAt, fromDate));
-  const toDate = parseJakartaDate(filters.to, true);
-  if (toDate) conditions.push(lte(backupJobs.createdAt, toDate));
+
+  const { from, to } = validateBackupHistoryDates(filters.from, filters.to);
+  if (from) conditions.push(gte(backupJobs.createdAt, new Date(`${from}T00:00:00+07:00`)));
+  if (to) {
+    const jakartaMidnight = new Date(`${to}T00:00:00+07:00`);
+    conditions.push(lt(backupJobs.createdAt, new Date(jakartaMidnight.getTime() + 86_400_000)));
+  }
 
   const where = and(...conditions);
   const db = getDb();
@@ -592,29 +593,52 @@ export async function getBackupHistory(filters: BackupHistoryFilters = {}) {
     filters.sort === 'oldest'
       ? asc(backupJobs.createdAt)
       : filters.sort === 'largest'
-        ? desc(sql`${backupJobs.fileSizeBytes} NULLS LAST`)
+        ? sql`${backupJobs.fileSizeBytes} desc nulls last`
         : filters.sort === 'smallest'
-          ? asc(sql`${backupJobs.fileSizeBytes} NULLS LAST`)
+          ? sql`${backupJobs.fileSizeBytes} asc nulls last`
           : desc(backupJobs.createdAt);
-  const [totalRows, rows] = await Promise.all([
-    db.select({ value: count() }).from(backupJobs).where(where),
-    db
-      .select({ job: backupJobs, requestedByName: users.name })
-      .from(backupJobs)
-      .leftJoin(users, eq(users.id, backupJobs.requestedBy))
-      .where(where)
-      .orderBy(orderBy)
-      .limit(perPage)
-      .offset((page - 1) * perPage),
-  ]);
+  const [totalRow] = await db.select({ value: count() }).from(backupJobs).where(where);
+  const total = totalRow?.value ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  const page = Math.min(requestedPage, totalPages);
+  const rows = await db
+    .select({
+      id: backupJobs.id,
+      reference: backupJobs.reference,
+      type: backupJobs.type,
+      operation: backupJobs.operation,
+      status: backupJobs.status,
+      stage: backupJobs.stage,
+      trigger: backupJobs.trigger,
+      requestedByName: users.name,
+      createdAt: backupJobs.createdAt,
+      completedAt: backupJobs.completedAt,
+      recoveryPointAt: backupJobs.recoveryPointAt,
+      fileSizeBytes: backupJobs.fileSizeBytes,
+      durationMs: backupJobs.durationMs,
+      verificationStatus: backupJobs.verificationStatus,
+      hasArchive: sql<boolean>`${backupJobs.archiveObjectKey} is not null`,
+      hasManifest: sql<boolean>`${backupJobs.manifestObjectKey} is not null`,
+    })
+    .from(backupJobs)
+    .leftJoin(users, eq(users.id, backupJobs.requestedBy))
+    .where(where)
+    .orderBy(orderBy, desc(backupJobs.id))
+    .limit(perPage)
+    .offset((page - 1) * perPage);
 
-  const total = totalRows[0]?.value ?? 0;
   return {
-    items: rows.map((row) => toJobView(row.job, row.requestedByName)),
+    items: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      completedAt: iso(row.completedAt),
+      recoveryPointAt: iso(row.recoveryPointAt),
+      canCancel: isCancellable(row.status, row.operation),
+    })),
     total,
     page,
     perPage,
-    totalPages: Math.max(1, Math.ceil(total / perPage)),
+    totalPages,
   };
 }
 
@@ -785,7 +809,9 @@ export async function getVerifiedBackups(limit = 50): Promise<BackupJobView[]> {
     .leftJoin(users, eq(users.id, backupJobs.requestedBy))
     .where(
       and(
+        eq(backupJobs.operation, 'BACKUP'),
         eq(backupJobs.status, 'COMPLETED'),
+        sql`${backupJobs.manifestObjectKey} is not null`,
         eq(backupJobs.verificationStatus, 'VERIFIED'),
         isNull(backupJobs.deletedAt),
       ),

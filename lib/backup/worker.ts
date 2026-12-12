@@ -17,6 +17,7 @@ import {
 } from './config';
 import { decryptFile, encryptFile, inspectEncryptedFile, sha256File } from './crypto';
 import { backupDocumentObjects, checkDocumentReferences, verifyDocumentObjects } from './documents';
+import { recordWorkerHeartbeat } from './dispatch';
 import { classifyBackupError, sanitizeBackupError } from './errors';
 import {
   claimNextJob,
@@ -55,7 +56,7 @@ import {
 export type WorkerResult = {
   jobId: string;
   reference: string;
-  status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  status: 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'QUEUED';
   message: string;
 };
 
@@ -336,6 +337,7 @@ async function executeBackupJob(job: BackupJob, workerId: string): Promise<Worke
   };
 
   try {
+    await assertNotCancelled();
     if (includesDatabase(job) && directUrl) {
       await transitionJob(job.id, 'DUMPING', {
         stage: 'Membuat snapshot logis PostgreSQL',
@@ -470,6 +472,7 @@ async function executeBackupJob(job: BackupJob, workerId: string): Promise<Worke
       throw new Error('Manifest final gagal diverifikasi setelah diunggah.');
     }
 
+    await assertNotCancelled();
     await updateJob(job.id, {
       archiveObjectKey: archiveInfo?.objectKey ?? null,
       manifestObjectKey: secondStore.key,
@@ -509,10 +512,15 @@ async function executeBackupJob(job: BackupJob, workerId: string): Promise<Worke
       },
     });
 
-    await transitionJob(job.id, 'COMPLETED', {
+    const completed = await transitionJob(job.id, 'COMPLETED', {
+      expectedFrom: 'VERIFYING',
       stage: 'Selesai',
       message: 'Backup terenkripsi terunggah dan lolos verifikasi integritas.',
     });
+    if (!completed.changed) {
+      if (completed.job.status === 'CANCEL_REQUESTED') throw new JobCancelledError();
+      throw new Error('Status job berubah sebelum backup selesai.');
+    }
     await updateJob(job.id, {
       completedAt: completion,
       leaseOwner: null,
@@ -730,13 +738,9 @@ async function executeRetentionJob(job: BackupJob): Promise<WorkerResult> {
   };
 }
 
-async function executeClaimedJob(job: BackupJob, workerId: string): Promise<WorkerResult> {
-  if (job.status === 'CANCEL_REQUESTED') {
-    await markJobCancelled(job.id);
-    return { jobId: job.id, reference: job.reference, status: 'CANCELLED', message: 'Dibatalkan.' };
-  }
-
+async function executeClaimedJob(job: BackupJob, workerId: string): Promise<WorkerResult | null> {
   try {
+    if (job.status === 'CANCEL_REQUESTED') throw new JobCancelledError();
     switch (job.operation) {
       case 'BACKUP':
         return await executeBackupJob(job, workerId);
@@ -750,21 +754,22 @@ async function executeClaimedJob(job: BackupJob, workerId: string): Promise<Work
         throw new Error(`Operasi backup "${job.operation}" belum didukung.`);
     }
   } catch (error) {
-    if (error instanceof JobCancelledError) {
-      await markJobCancelled(job.id);
+    const latest = await getBackupJob(job.id);
+    if (latest?.status === 'CANCEL_REQUESTED' && latest.leaseOwner === workerId) {
       await cleanupJobArtifacts(job.id);
-      await writeBackupAudit({
-        action: 'backup.cancelled',
-        actorUserId: job.requestedBy,
-        targetId: job.id,
-        meta: { reference: job.reference },
-      });
-      return { jobId: job.id, reference: job.reference, status: 'CANCELLED', message: error.message };
+      if (await markJobCancelled(job.id, workerId)) {
+        await writeBackupAudit({
+          action: 'backup.cancelled',
+          actorUserId: job.requestedBy,
+          targetId: job.id,
+          meta: { reference: job.reference },
+        });
+        return { jobId: job.id, reference: job.reference, status: 'CANCELLED', message: 'Job dibatalkan.' };
+      }
     }
 
     const code = classifyBackupError(error);
-    const latest = await getBackupJob(job.id);
-    if (job.operation === 'BACKUP' && latest?.status === 'VERIFYING' && latest.verificationStatus !== 'VERIFIED') {
+    if (job.operation === 'BACKUP' && latest?.leaseOwner === workerId && latest.status === 'VERIFYING' && latest.verificationStatus !== 'VERIFIED') {
       await recordVerification({
         jobId: job.id,
         status: 'FAILED',
@@ -779,12 +784,21 @@ async function executeClaimedJob(job: BackupJob, workerId: string): Promise<Work
         meta: { reference: job.reference, code },
       });
     }
-    const nonRetryable: string[] = ['CONFIG_MISSING', 'MANIFEST_INVALID', 'INTEGRITY_MISMATCH', 'DECRYPTION_FAILED'];
+    const nonRetryable: string[] = [
+      'CONFIG_MISSING',
+      'PG_DUMP_UNAVAILABLE',
+      'PG_RESTORE_UNAVAILABLE',
+      'MANIFEST_INVALID',
+      'INTEGRITY_MISMATCH',
+      'DECRYPTION_FAILED',
+    ];
     const failed = await markJobFailed(job.id, error, {
       code,
       retryable: !nonRetryable.includes(code),
+      expectedLeaseOwner: workerId,
     });
-    if (failed?.status === 'FAILED') {
+    if (!failed) return null;
+    if (failed.status === 'FAILED') {
       await cleanupJobArtifacts(job.id);
       await notifyBackupOperators({
         title: 'Backup gagal',
@@ -800,7 +814,7 @@ async function executeClaimedJob(job: BackupJob, workerId: string): Promise<Work
     return {
       jobId: job.id,
       reference: job.reference,
-      status: 'FAILED',
+      status: failed.status === 'QUEUED' ? 'QUEUED' : 'FAILED',
       message: sanitizeBackupError(error),
     };
   }
@@ -822,6 +836,7 @@ export async function processNextBackupJob(workerId: string): Promise<WorkerResu
   // for a stale one after five minutes.
   const heartbeatTimer = setInterval(() => {
     void heartbeatJob(job.id, workerId).catch(() => undefined);
+    void recordWorkerHeartbeat(workerId);
   }, 60_000);
   heartbeatTimer.unref?.();
 

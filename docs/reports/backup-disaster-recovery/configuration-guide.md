@@ -21,7 +21,12 @@ Verifikasi:
 pnpm backup:verify-config
 ```
 
-`pg_dump --version` harus tersedia di mesin worker. Jika tidak:
+`backup:verify-config` memeriksa format URL, keberadaan alat, dan akses
+`ListObjectsV2` apabila bucket dikonfigurasi. Konfirmasi koneksi Neon langsung,
+izin dump, akses tulis/baca objek, dan pemulihan dengan job sintetis di lingkungan
+terisolasi.
+
+`pg_dump --version` dan `pg_restore --version` harus tersedia di PATH mesin worker. Jika tidak:
 
 ```bash
 # macOS (contoh)
@@ -127,7 +132,7 @@ tools, filesystem sementara yang aman, dan R2.
 
 ```bash
 pnpm backup:worker          # loop
-pnpm backup:worker -- --once
+pnpm backup:worker --once   # satu pengambilan dari antrean
 ```
 
 Environment minimal worker:
@@ -161,8 +166,17 @@ BACKUP_WORKER_URL=https://worker.example.com/api/backup/worker
 BACKUP_WORKER_AUTH_SECRET=<random-long-secret>
 ```
 
-Tanpa dua variabel ini, job tetap `QUEUED` dan UI menampilkan peringatan. Ini
-disengaja: aplikasi tidak akan mengklaim backup selesai tanpa worker.
+Dispatch HTTP bersifat opsional bila worker CLI berjalan. Mulai satu proses CLI
+di terminal terpisah untuk pengembangan, setelah `.env` menunjuk ke database dan
+bucket uji terisolasi yang sudah dimigrasi. Aplikasi dan worker menggunakan
+database antrean yang sama. Jalankan `pnpm backup:worker` dari root repositori.
+Periksa heartbeat worker di tab Ringkasan. Berhenti dengan Ctrl+C. Worker
+menyelesaikan job yang sedang berjalan sebelum keluar.
+
+Untuk produksi, jalankan perintah yang sama sebagai layanan dengan restart
+otomatis dan secret store. Bila memilih jalur HTTP, isi URL endpoint dan secret
+yang sama pada pengirim dan host worker. Heartbeat HTTP tercatat ketika endpoint
+menerima panggilan autentik. Polling CLI juga mencatat heartbeat saat antrean kosong.
 
 ## 5. Scheduler
 
@@ -185,15 +199,16 @@ disimpan UTC.
 
 1. Buat Neon branch/database terpisah dari production.
 2. Buat role yang dapat membuat schema/tabel pada target.
-3. Set pada worker:
+3. Set pada aplikasi uji dan worker yang memproses antrean lingkungan uji itu:
 
 ```env
 BACKUP_TEST_RESTORE_ENABLED=true
 BACKUP_TEST_DATABASE_URL=postgresql://<user>:<password>@<isolated-host>/<isolated-db>?sslmode=require
 ```
 
-4. Pastikan target bukan database aplikasi (guard server-side menolak host/port/db
-   yang sama).
+4. Gunakan endpoint langsung dari branch terisolasi dengan data sintetis. Guard
+   worker menolak target dengan host/port/database yang sama, termasuk jika
+   aplikasi memakai alias pooler Neon untuk host tersebut.
 5. Jalankan test restore dari UI. Worker akan:
    - menolak backup non-VERIFIED;
    - download + decrypt + `pg_restore --list`;

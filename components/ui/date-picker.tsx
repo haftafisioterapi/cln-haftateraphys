@@ -262,6 +262,7 @@ const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
               className={cn(
                 'flex h-11 w-full items-center gap-2 rounded-xl border border-input bg-background px-3 py-2 text-left text-sm transition-colors outline-none cursor-pointer',
                 'hover:border-input-hover/50 focus-visible:border-input-focus focus-visible:ring-4 focus-visible:ring-input-ring',
+                'aria-expanded:border-input-focus aria-expanded:ring-4 aria-expanded:ring-input-ring',
                 'disabled:cursor-not-allowed disabled:opacity-50',
                 !value && 'text-muted-foreground',
                 className,

@@ -1,7 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { computeRecoveryReadiness, computeScheduleHealth } from '@/lib/backup/readiness';
-import { selectDeletableBackups, DEFAULT_RETENTION_POLICY } from '@/lib/backup/retention';
+import { applyRetentionPolicy, selectDeletableBackups, DEFAULT_RETENTION_POLICY } from '@/lib/backup/retention';
 import type { BackupJob } from '@/lib/backup/jobs';
+
+const mocks = vi.hoisted(() => ({
+  select: vi.fn(),
+  write: vi.fn(),
+  deleteObjects: vi.fn(),
+  loadManifest: vi.fn(),
+}));
+vi.mock('@/db', () => ({
+  getDb: () => ({ select: mocks.select, update: mocks.write, insert: mocks.write }),
+}));
+vi.mock('@/lib/backup/storage', () => ({ deleteBackupObjects: mocks.deleteObjects, loadManifest: mocks.loadManifest }));
 
 const NOW = new Date('2026-12-12T12:00:00Z');
 
@@ -188,6 +199,16 @@ describe('retention decisions', () => {
     expect(decision.delete.map((item) => item.id)).toEqual(['failed-old']);
   });
 
+  it('retains expired failed or cancelled jobs covered by legal hold or active recovery', () => {
+    const jobs = [
+      job({ id: 'legal', status: 'FAILED', metadata: { legalHold: true }, createdAt: new Date('2025-01-01') }),
+      job({ id: 'in-use', status: 'CANCELLED', createdAt: new Date('2025-01-01') }),
+    ];
+    const decision = selectDeletableBackups(jobs, { policy, now: NOW, protectedJobIds: new Set(['in-use']) });
+    expect(decision.keep).toEqual(jobs);
+    expect(decision.delete).toHaveLength(0);
+  });
+
   it('does not retain every first-of-month forever', () => {
     const rows = Array.from({ length: 24 }, (_, index) =>
       job({
@@ -201,4 +222,27 @@ describe('retention decisions', () => {
     });
     expect(decision.delete.length).toBeGreaterThan(0);
   });
+});
+
+it('previews eligible and protected backups without touching storage or writing to the database', async () => {
+  const createdAt = new Date('2025-01-01T00:00:00Z');
+  const eligible = job({ reference: 'BKP-EXPIRED', status: 'FAILED', createdAt });
+  const held = job({ reference: 'BKP-HELD', status: 'CANCELLED', createdAt, metadata: { legalHold: true } });
+  mocks.select
+    .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [] }) }) })
+    .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [eligible, held] }) }) }) })
+    .mockReturnValueOnce({ from: () => ({ where: async () => [] }) });
+
+  const result = await applyRetentionPolicy({ dryRun: true, now: NOW });
+  expect(result).toMatchObject({
+    considered: 2,
+    deleted: 0,
+    preview: {
+      eligible: [{ reference: 'BKP-EXPIRED', reason: expect.any(String) }],
+      protected: [{ reference: 'BKP-HELD', reason: 'Legal hold aktif.' }],
+    },
+  });
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(mocks.deleteObjects).not.toHaveBeenCalled();
+  expect(mocks.loadManifest).not.toHaveBeenCalled();
 });

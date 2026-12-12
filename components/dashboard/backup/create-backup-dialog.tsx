@@ -26,6 +26,8 @@ import type { BackupConfigStatus } from '@/lib/backup/config';
 import { cn } from '@/lib/utils';
 import { formatBytes } from './backup-format';
 import { Button } from '@/components/ui/button';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { TYPE_LABEL } from './backup-status-badge';
 
 export type CreateBackupConfig = Pick<
   BackupConfigStatus,
@@ -54,7 +56,7 @@ const OPTIONS: {
   },
   {
     type: 'FULL_SYSTEM',
-    label: 'Full system',
+    label: TYPE_LABEL.FULL_SYSTEM,
     description: 'Database + dokumen + manifest, versi aplikasi, migrasi, dan dependency recovery.',
     icon: <DatabaseBackup className="h-5 w-5" aria-hidden="true" />,
   },
@@ -88,17 +90,23 @@ export function CreateBackupDialog({
     type: BackupType;
     data: Estimate;
   } | null>(null);
-  const idempotencyKey = useRef<string>(crypto.randomUUID());
-  const estimating = open && estimateState?.type !== type;
-  const estimate = estimateState?.type === type ? estimateState.data : null;
-
-  function handleOpenChange(next: boolean) {
-    if (next) {
-      idempotencyKey.current = crypto.randomUUID();
+  const idempotencyKey = useRef<string | null>(null);
+  const submitting = useRef(false);
+  const [previousOpen, setPreviousOpen] = useState(open);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
+    if (open) {
       setNotes('');
       setType('DATABASE');
       setEstimateState(null);
     }
+  }
+  const estimating = open && estimateState?.type !== type;
+  const estimate = estimateState?.type === type ? estimateState.data : null;
+
+  function handleOpenChange(next: boolean) {
+    if (submitting.current) return;
+    if (!next) idempotencyKey.current = null;
     onOpenChange(next);
   }
 
@@ -121,24 +129,25 @@ export function CreateBackupDialog({
   const configBlocked = !config.backupStorageConfigured || !config.encryptionConfigured;
 
   function submit() {
+    if (submitting.current) return;
+    submitting.current = true;
+    const requestKey = (idempotencyKey.current ??= crypto.randomUUID());
     startTransition(async () => {
-      const result = await requestBackupAction({
-        type,
-        notes,
-        idempotencyKey: idempotencyKey.current,
-      });
-      if (!result.ok) {
-        showToast('error', result.error);
-        return;
+      try {
+        const result = await requestBackupAction({ type, notes, idempotencyKey: requestKey });
+        if (!result.ok) {
+          showToast('error', result.error);
+          return;
+        }
+        showToast('success', `Backup ${result.data.reference} tersimpan di antrean.`);
+        idempotencyKey.current = null;
+        onOpenChange(false);
+        onCreated();
+      } catch {
+        showToast('error', 'Hasil permintaan belum diketahui. Coba lagi untuk memeriksa antrean.');
+      } finally {
+        submitting.current = false;
       }
-      showToast(
-        'success',
-        result.data.workerConfigured
-          ? `Backup ${result.data.reference} diantrekan. Worker akan memproses job.`
-          : `Backup ${result.data.reference} tersimpan di antrean. Worker belum dikonfigurasi, job belum akan berjalan.`,
-      );
-      onOpenChange(false);
-      onCreated();
     });
   }
 
@@ -224,9 +233,10 @@ export function CreateBackupDialog({
               )}
             </div>
             <div>
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" /> Enkripsi & tujuan
-              </p>
+                <InfoTooltip label="Penjelasan konfigurasi backup" content="Worker mengenkripsi arsip sebelum mengunggahnya ke bucket backup privat. ID kunci menunjukkan kunci yang digunakan saat pemulihan." />
+              </div>
               <p className="mt-1 text-xs text-muted-foreground">AES-256-GCM • bucket backup privat</p>
               <p className="text-[11px] text-muted-foreground">
                 Key id: {config.currentEncryptionKeyId ?? 'belum dikonfigurasi'}
@@ -238,8 +248,8 @@ export function CreateBackupDialog({
             <div className="flex items-start gap-2 rounded-2xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-3 text-[11px] leading-relaxed text-[var(--hafta-700)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
-                Backup dapat diantrekan, tetapi worker akan menolak eksekusi sampai bucket backup dan kunci enkripsi
-                dikonfigurasi. Status akan tercatat FAILED dengan alasan konfigurasi, bukan sukses palsu.
+                Backup dapat disimpan di antrean. Worker memerlukan bucket backup dan kunci enkripsi
+                untuk menyelesaikannya.
               </p>
             </div>
           ) : null}
@@ -263,7 +273,7 @@ export function CreateBackupDialog({
         </div>
 
         <DialogFooter className="gap-2 border-t border-border pt-3">
-          <Button type="button" onClick={() => onOpenChange(false)} disabled={pending} variant="outline">
+          <Button type="button" onClick={() => handleOpenChange(false)} disabled={pending} variant="outline">
             Batal
           </Button>
           <Button type="button" onClick={submit} disabled={pending}>

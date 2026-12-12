@@ -28,9 +28,9 @@ async function handle(request: Request) {
       staleReleased: result.staleReleased,
       staleFailed: result.staleFailed,
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message.slice(0, 300) : 'Scheduler gagal.' },
+      { ok: false, error: 'Scheduler backup gagal dijalankan.' },
       { status: 500 },
     );
   }

@@ -13,12 +13,11 @@ function configureProduction() {
   vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://www.example.test');
 }
 
-function configureDevelopmentTestKeys() {
-  vi.stubEnv('NODE_ENV', 'test');
-  vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '1x00000000000000000000AA');
-  vi.stubEnv('TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA');
-  vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', '');
-  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+function configureDevelopment() {
+  configureProduction();
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', 'localhost,127.0.0.1');
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:4010');
 }
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -89,7 +88,7 @@ describe('verifikasi server-side Turnstile', () => {
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
 
-    expect(result).toEqual({ ok: true, action: 'login', testMode: false });
+    expect(result).toEqual({ ok: true, action: 'login' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = fetchMock.mock.calls[0];
@@ -158,11 +157,9 @@ describe('verifikasi server-side Turnstile', () => {
     });
   });
 
-  it('memetakan timeout-or-duplicate ke token kedaluwarsa', async () => {
+  it('menolak token kedaluwarsa atau terpakai melalui timeout-or-duplicate', async () => {
     configureProduction();
-    mockFetch(async () =>
-      jsonResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] }),
-    );
+    mockFetch(async () => jsonResponse({ success: false, 'error-codes': ['timeout-or-duplicate'] }));
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
 
@@ -193,23 +190,14 @@ describe('verifikasi server-side Turnstile', () => {
     });
   });
 
-  it('gagal tertutup saat secret production tidak dikonfigurasi', async () => {
-    configureProduction();
-    vi.stubEnv('TURNSTILE_SECRET_KEY', '');
-    const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
-
-    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
-
-    expect(result).toEqual({
-      ok: false,
-      failure: { reason: 'misconfigured', retryable: false },
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('menolak kunci uji resmi di production', async () => {
-    configureProduction();
-    vi.stubEnv('TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA');
+  it.each([
+    ['NEXT_PUBLIC_TURNSTILE_SITE_KEY', ''],
+    ['TURNSTILE_SECRET_KEY', ''],
+    ['NEXT_PUBLIC_TURNSTILE_SITE_KEY', '1x00000000000000000000AA'],
+    ['TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA'],
+  ])('menolak %s yang kosong atau berisi kunci uji di development', async (key, value) => {
+    configureDevelopment();
+    vi.stubEnv(key, value);
     const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
@@ -224,7 +212,6 @@ describe('verifikasi server-side Turnstile', () => {
   it('menolak production tanpa allowlist hostname', async () => {
     configureProduction();
     vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', '');
-    vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
     const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
@@ -236,19 +223,56 @@ describe('verifikasi server-side Turnstile', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('mengizinkan kunci uji pada environment non-production (action/hostname tidak tersedia)', async () => {
-    configureDevelopmentTestKeys();
-    mockFetch(async () =>
-      jsonResponse({ success: true, hostname: 'example.com', 'error-codes': [] }),
-    );
+  it.each(['localhost', '127.0.0.1'])('menerima hostname development %s tanpa port', async (hostname) => {
+    configureDevelopment();
+    mockFetch(async () => jsonResponse({ success: true, hostname, action: 'register' }));
 
-    const result = await verifyTurnstileToken({
-      token: 'XXXX.DUMMY.TOKEN.XXXX',
-      action: 'register',
-    });
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'register' });
 
-    expect(result).toEqual({ ok: true, action: 'register', testMode: true });
+    expect(result).toEqual({ ok: true, action: 'register' });
   });
+
+  it.each([
+    [{ hostname: 'example.test', action: 'register' }, 'hostname_mismatch'],
+    [{ hostname: 'localhost' }, 'action_mismatch'],
+    [{ hostname: '127.0.0.1', action: 'login' }, 'action_mismatch'],
+  ])('tetap memeriksa hostname dan action di development (%j)', async (fields, reason) => {
+    configureDevelopment();
+    mockFetch(async () => jsonResponse({ success: true, ...fields }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'register' });
+
+    expect(result).toEqual({ ok: false, failure: { reason, retryable: false } });
+  });
+
+  it.each(['localhost', '127.0.0.1'])('menolak hostname development %s di production', async (hostname) => {
+    configureProduction();
+    mockFetch(async () => jsonResponse({ success: true, hostname, action: 'login' }));
+
+    const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+    expect(result).toEqual({
+      ok: false,
+      failure: { reason: 'hostname_mismatch', retryable: false },
+    });
+  });
+
+  it.each(['localhost', '127.0.0.1', 'https://example.test', 'example.test:3000'])(
+    'menolak allowlist production dengan entri tidak valid %s',
+    async (hostname) => {
+      configureProduction();
+      vi.stubEnv('TURNSTILE_ALLOWED_HOSTNAMES', `www.example.test,${hostname}`);
+      const fetchMock = mockFetch(async () => jsonResponse({ success: true }));
+
+      const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
+
+      expect(result).toEqual({
+        ok: false,
+        failure: { reason: 'misconfigured', retryable: false },
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('mengulang kegagalan jaringan dengan idempotency key yang sama', async () => {
     configureProduction();
@@ -266,7 +290,7 @@ describe('verifikasi server-side Turnstile', () => {
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
 
-    expect(result).toEqual({ ok: true, action: 'login', testMode: false });
+    expect(result).toEqual({ ok: true, action: 'login' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const keys = bodies.map((body) => new URLSearchParams(body).get('idempotency_key'));
     expect(keys[0]).toBe(keys[1]);
@@ -286,9 +310,7 @@ describe('verifikasi server-side Turnstile', () => {
 
   it('mengulang internal-error sekali lalu gagal unavailable', async () => {
     configureProduction();
-    const fetchMock = mockFetch(async () =>
-      jsonResponse({ success: false, 'error-codes': ['internal-error'] }),
-    );
+    const fetchMock = mockFetch(async () => jsonResponse({ success: false, 'error-codes': ['internal-error'] }));
 
     const result = await verifyTurnstileToken({ token: VALID_TOKEN, action: 'login' });
 

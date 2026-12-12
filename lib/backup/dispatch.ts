@@ -1,6 +1,7 @@
 import { getBackupWorkerSecret, getBackupWorkerUrl } from './config';
 import { getDb } from '@/db';
 import { appSettings } from '@/db/schema';
+import { inArray, sql } from 'drizzle-orm';
 
 /**
  * Fire-and-forget dispatch to the dedicated backup worker.
@@ -33,17 +34,18 @@ export async function dispatchBackupWorker(jobId: string): Promise<{ dispatched:
 
 export async function recordWorkerHeartbeat(workerId: string) {
   try {
-    const now = new Date().toISOString();
-    const db = getDb();
-    for (const [key, value] of [
-      ['backup_worker_heartbeat_at', now],
-      ['backup_worker_id', workerId],
-    ] as const) {
-      await db
-        .insert(appSettings)
-        .values({ key, value })
-        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
-    }
+    const now = new Date();
+    await getDb()
+      .insert(appSettings)
+      .values([
+        { key: 'backup_worker_heartbeat_at', value: now.toISOString(), updatedAt: now },
+        { key: 'backup_worker_id', value: workerId, updatedAt: now },
+      ])
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: sql`excluded.value`, updatedAt: sql`excluded.updated_at` },
+        setWhere: sql`${appSettings.updatedAt} <= excluded.updated_at`,
+      });
   } catch {
     // diagnostic only
   }
@@ -51,7 +53,10 @@ export async function recordWorkerHeartbeat(workerId: string) {
 
 export async function getWorkerHeartbeat(): Promise<{ at: Date | null; workerId: string | null }> {
   try {
-    const rows = await getDb().select({ key: appSettings.key, value: appSettings.value }).from(appSettings);
+    const rows = await getDb()
+      .select({ key: appSettings.key, value: appSettings.value })
+      .from(appSettings)
+      .where(inArray(appSettings.key, ['backup_worker_heartbeat_at', 'backup_worker_id']));
     const map = new Map(rows.map((row) => [row.key, row.value]));
     const raw = map.get('backup_worker_heartbeat_at');
     const date = raw ? new Date(raw) : null;

@@ -29,5 +29,4 @@ export type TurnstileFailure = {
 };
 
 export type TurnstileVerificationResult =
-  | { ok: true; action: TurnstileAction; testMode: boolean }
-  | { ok: false; failure: TurnstileFailure };
+  { ok: true; action: TurnstileAction } | { ok: false; failure: TurnstileFailure };

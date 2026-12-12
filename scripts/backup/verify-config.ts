@@ -9,19 +9,9 @@ import {
   readBackupR2Config,
   readDocumentR2Config,
 } from '@/lib/backup/config';
-import { getPostgresClientVersion, parsePostgresConnection } from '@/lib/backup/postgres';
+import { getPostgresClientVersion } from '@/lib/backup/postgres';
 
-type Check = { id: string; status: 'PASS' | 'FAIL' | 'BLOCKED'; detail: string };
-
-function safeHost(databaseUrl: string | null) {
-  if (!databaseUrl) return null;
-  try {
-    const parsed = parsePostgresConnection(databaseUrl);
-    return `${parsed.host}:${parsed.port}/${parsed.database}`;
-  } catch {
-    return 'invalid-url';
-  }
-}
+type Check = { id: string; status: 'PASS' | 'FAIL' | 'BLOCKED' | 'INFO'; detail: string };
 
 async function main() {
   const checks: Check[] = [];
@@ -51,15 +41,15 @@ async function main() {
     id: 'DIRECT_URL',
     status: status.directDatabaseConfigured ? 'PASS' : 'BLOCKED',
     detail: directUrl
-      ? `Direct target: ${safeHost(directUrl)}${safeHost(directUrl)?.includes('-pooler') ? ' (PERINGATAN: endpoint pooled)' : ''}`
-      : 'DIRECT_URL/DIRECT_DATABASE_URL kosong; pg_dump diblokir.',
+      ? 'Format URL langsung valid. Koneksi dan izin pg_dump belum diuji.'
+      : 'URL langsung kosong atau tidak valid. Gunakan DIRECT_URL dengan endpoint unpooled dan TLS.',
   });
   checks.push({
     id: 'BACKUP_R2',
     status: status.backupStorageConfigured ? 'PASS' : 'BLOCKED',
     detail: status.backupStorageConfigured
       ? `Bucket backup terkonfigurasi (${backupR2?.bucket ?? 'unknown'}).`
-      : 'BACKUP_R2_* belum lengkap.',
+      : 'BACKUP_R2_* belum lengkap, tidak valid, atau memakai bucket/kredensial dokumen.',
   });
   checks.push({
     id: 'DOCUMENT_R2',
@@ -77,10 +67,10 @@ async function main() {
   });
   checks.push({
     id: 'WORKER_DISPATCH',
-    status: status.workerConfigured ? 'PASS' : 'BLOCKED',
+    status: status.workerConfigured ? 'PASS' : 'INFO',
     detail: status.workerConfigured
       ? 'BACKUP_WORKER_URL dan auth secret terkonfigurasi.'
-      : 'Worker belum dikonfigurasi; job akan tetap QUEUED.',
+      : 'Dispatch HTTP belum dikonfigurasi. Worker CLI dapat memproses antrean tanpa dispatch HTTP.',
   });
 
   for (const tool of ['pg_dump', 'pg_restore'] as const) {
@@ -94,7 +84,7 @@ async function main() {
 
   if (backupR2) {
     try {
-      const page = await listObjectsFrom(backupR2, { maxKeys: 1 });
+      const page = await listObjectsFrom(backupR2, { maxKeys: 1, signal: AbortSignal.timeout(8_000) });
       checks.push({
         id: 'BACKUP_BUCKET_ACCESS',
         status: 'PASS',
@@ -112,12 +102,13 @@ async function main() {
   for (const check of checks) {
     console.log(`${check.status.padEnd(7)} ${check.id.padEnd(22)} ${check.detail}`);
   }
-  const failed = checks.filter((check) => check.status !== 'PASS').length;
-  console.log(`\n${checks.length - failed}/${checks.length} pemeriksaan PASS.`);
+  const required = checks.filter((check) => check.status !== 'INFO');
+  const failed = required.filter((check) => check.status !== 'PASS').length;
+  console.log(`\n${required.length - failed}/${required.length} pemeriksaan wajib PASS.`);
   if (failed > 0) process.exitCode = 2;
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : 'Pemeriksaan gagal.');
+main().catch(() => {
+  console.error('Pemeriksaan konfigurasi backup gagal.');
   process.exitCode = 1;
 });

@@ -51,7 +51,7 @@ export function computeRecoveryReadiness(input: ReadinessInput): ReadinessResult
       reasons: [
         ...reasons,
         input.latestCompletedAt
-          ? 'Belum ada backup COMPLETED yang lolos verifikasi integritas.'
+          ? 'Belum ada titik pemulihan yang dapat dibuktikan dari backup terverifikasi.'
           : 'Belum ada backup yang selesai dan terverifikasi.',
       ],
       ageHours,

@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
   CalendarClock,
   DatabaseBackup,
   LayoutDashboard,
-  Loader2,
   Plus,
   RotateCcw,
   Settings2,
@@ -26,16 +26,21 @@ import type { BackupRecoveryConsoleProps } from './types';
 
 export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
   const router = useRouter();
-  const [pending] = useTransition();
+  const [pending, startTransition] = useTransition();
   const [createOpen, setCreateOpen] = useState(false);
   const [detailJobId, setDetailJobId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
+  const hasActiveJob = Boolean(
+    props.overview?.counts.active || props.history?.items.some((job) => job.canCancel || job.status === 'CANCEL_REQUESTED'),
+  );
   useEffect(() => {
-    if (props.overview.counts.active === 0) return;
-    const timer = window.setInterval(() => router.refresh(), 15_000);
+    if (!hasActiveJob || createOpen || detailOpen) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') router.refresh();
+    }, 15_000);
     return () => window.clearInterval(timer);
-  }, [props.overview.counts.active, router]);
+  }, [hasActiveJob, createOpen, detailOpen, router]);
 
   const activeTab = ['overview', 'history', 'schedule', 'recovery', 'activity'].includes(props.tab)
     ? props.tab
@@ -44,7 +49,7 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
   function openTab(tab: string) {
     const params = new URLSearchParams(window.location.search);
     params.set('tab', tab);
-    router.push(`${window.location.pathname}?${params.toString()}`);
+    startTransition(() => router.push(`${window.location.pathname}?${params.toString()}`, { scroll: false }));
   }
 
   function viewJob(jobId: string) {
@@ -70,7 +75,12 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
                 <Plus className="h-4 w-4" aria-hidden="true" /> Buat Backup
               </Button>
             ) : null}
-            <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => openTab('schedule')}>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              nativeButton={false}
+              render={<Link href="/dashboard/backup-recovery?tab=schedule#pengaturan-backup" />}
+            >
               <Settings2 className="h-4 w-4" aria-hidden="true" /> Pengaturan Backup
             </Button>
           </div>
@@ -78,10 +88,10 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
       />
 
       <Tabs value={activeTab} onValueChange={openTab} className="w-full">
-        <div className="-mx-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+        <div className="hafta-scrollbar-inset -mx-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
           <TabsList className="inline-flex h-auto min-w-full items-center justify-start gap-1 rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-1 sm:min-w-0">
             {[
-              { value: 'overview', label: 'Overview', icon: LayoutDashboard },
+              { value: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
               { value: 'history', label: 'Riwayat Backup', icon: DatabaseBackup },
               { value: 'schedule', label: 'Jadwal Backup', icon: CalendarClock },
               { value: 'recovery', label: 'Pemulihan', icon: RotateCcw },
@@ -103,36 +113,36 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
         </div>
 
         <TabsContent value="overview" className="mt-3">
-          <BackupOverviewPanel
+          {props.overview && <BackupOverviewPanel
             overview={props.overview}
             permissions={props.permissions}
             onViewJob={viewJob}
             onCreate={() => setCreateOpen(true)}
             onOpenTab={openTab}
-          />
+          />}
         </TabsContent>
 
         <TabsContent value="history" className="mt-3">
-          <BackupHistoryPanel history={props.history} permissions={props.permissions} onViewJob={viewJob} />
+          {props.history && <BackupHistoryPanel history={props.history} permissions={props.permissions} onViewJob={viewJob} />}
         </TabsContent>
 
         <TabsContent value="schedule" className="mt-3">
-          <BackupSchedulePanel
+          {props.retentionPolicy && <BackupSchedulePanel
             schedules={props.schedules}
             retentionPolicy={props.retentionPolicy}
             permissions={props.permissions}
-          />
+          />}
         </TabsContent>
 
         <TabsContent value="recovery" className="mt-3">
-          <BackupRecoveryPanel
+          {props.overview && <BackupRecoveryPanel
             overview={props.overview}
             restores={props.restores}
             verifiedBackups={props.verifiedBackups}
             permissions={props.permissions}
             testRestoreEnabled={props.testRestoreEnabled}
             currentUserId={props.currentUserId}
-          />
+          />}
         </TabsContent>
 
         {props.permissions.auditView ? (
@@ -144,14 +154,14 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
 
       {pending ? (
         <p className="sr-only" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" /> Memuat
+          Memuat tab backup…
         </p>
       ) : null}
 
       <CreateBackupDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        config={props.overview.config}
+        config={props.config}
         onCreated={refresh}
       />
       <BackupDetailsDialog

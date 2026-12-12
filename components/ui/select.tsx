@@ -66,6 +66,7 @@ function SelectTrigger({ ref, className, children, ...props }: SelectPrimitive.T
       className={cn(
         'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 py-2 text-left text-sm text-foreground transition-colors outline-none',
         'hover:border-input-hover/50 focus-visible:border-input-focus focus-visible:ring-4 focus-visible:ring-input-ring',
+        'aria-expanded:border-input-focus aria-expanded:ring-4 aria-expanded:ring-input-ring',
         'data-disabled:cursor-not-allowed data-disabled:opacity-60 data-placeholder:text-muted-foreground',
         className,
       )}

@@ -2,9 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { appSettings, backupJobs, backupRestores, backupSchedules } from '@/db/schema';
+import { appSettings, auditLogs, backupJobs, backupRestores, backupSchedules } from '@/db/schema';
 import { requireSession } from '@/lib/auth/require-session';
 import { createAuditLog } from '@/lib/audit';
 import { hasPermission, PERMISSIONS, type Permission } from '@/lib/permissions';
@@ -18,6 +18,7 @@ import {
   isBackupWorkerConfigured,
 } from '@/lib/backup/config';
 import { describeDatabaseTarget } from '@/lib/backup/postgres';
+import { sanitizeBackupError } from '@/lib/backup/errors';
 import { dispatchBackupWorker } from '@/lib/backup/dispatch';
 import { createBackupJob, getBackupJob, requestCancel } from '@/lib/backup/jobs';
 import { deleteBackupObjects, loadManifest } from '@/lib/backup/storage';
@@ -27,6 +28,7 @@ import {
   applyRetentionPolicy,
   loadRetentionPolicy,
   normalizePolicy,
+  type RetentionApplyResult,
   type BackupRetentionPolicy,
 } from '@/lib/backup/retention';
 import { notifyBackupOperators } from '@/lib/backup/notifications';
@@ -48,6 +50,11 @@ import {
 export type BackupActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
 const BACKUP_PATH = '/dashboard/backup-recovery';
+const SCHEDULE_CONFLICT = {
+  ok: false,
+  code: 'SCHEDULE_CHANGED',
+  error: 'Jadwal telah berubah. Coba lagi setelah dimuat ulang.',
+} as const;
 
 function sessionAgeMinutes(session: unknown): number | null {
   const root = session as { session?: { createdAt?: Date | string } } | null;
@@ -135,30 +142,33 @@ export async function requestBackupAction(input: unknown): Promise<
       },
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Backup gagal diantrekan.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Backup gagal diantrekan.' };
   }
 }
 
-export async function cancelBackupAction(input: unknown): Promise<BackupActionResult> {
+export async function cancelBackupAction(
+  input: unknown,
+): Promise<BackupActionResult<{ status: 'CANCELLED' | 'CANCEL_REQUESTED' }>> {
   const parsed = jobIdSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: 'ID backup tidak valid.' };
   try {
     const session = await authorizeBackup(PERMISSIONS.BACKUP_CANCEL);
     await rateLimit(session.user.id, 'cancel', 10);
-    const job = await getBackupJob(parsed.data.jobId);
-    if (!job) return { ok: false, error: 'Backup tidak ditemukan.' };
-    await requestCancel(job.id);
-    await createAuditLog({
-      action: 'backup.cancelled',
-      targetType: 'backup',
-      targetId: job.id,
-      userId: session.user.id,
-      meta: { reference: job.reference, previousStatus: job.status },
-    });
+    const { job, changed } = await requestCancel(parsed.data.jobId);
+    const status = job.status === 'CANCELLED' ? 'CANCELLED' : 'CANCEL_REQUESTED';
+    if (changed) {
+      await createAuditLog({
+        action: status === 'CANCELLED' ? 'backup.cancelled' : 'backup.cancel.requested',
+        targetType: 'backup',
+        targetId: job.id,
+        userId: session.user.id,
+        meta: { reference: job.reference, status },
+      });
+    }
     revalidatePath(BACKUP_PATH);
-    return { ok: true, data: undefined };
+    return { ok: true, data: { status } };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Pembatalan gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Pembatalan gagal.' };
   }
 }
 
@@ -172,7 +182,7 @@ export async function retryBackupAction(
     await rateLimit(session.user.id, 'retry', 10);
     const source = await getBackupJob(parsed.data.jobId);
     if (!source) return { ok: false, error: 'Backup tidak ditemukan.' };
-    if (!['FAILED', 'CANCELLED'].includes(source.status)) {
+    if (source.operation !== 'BACKUP' || !['FAILED', 'CANCELLED'].includes(source.status)) {
       return { ok: false, error: 'Retry hanya tersedia untuk backup yang gagal atau dibatalkan.' };
     }
     if (source.deletedAt) return { ok: false, error: 'Backup sudah dihapus.' };
@@ -199,7 +209,7 @@ export async function retryBackupAction(
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: { jobId: job.id, reference: job.reference } };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Retry gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Retry gagal.' };
   }
 }
 
@@ -260,7 +270,7 @@ export async function verifyBackupAction(input: unknown): Promise<BackupActionRe
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: { jobId: job.id } };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Verifikasi gagal diantrekan.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Verifikasi gagal diantrekan.' };
   }
 }
 
@@ -304,7 +314,7 @@ export async function downloadBackupAction(
     });
     return { ok: true, data: presigned };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Unduhan gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Unduhan gagal.' };
   }
 }
 
@@ -319,7 +329,7 @@ export async function deleteBackupAction(input: unknown): Promise<BackupActionRe
       return { ok: false, code: 'REAUTH_REQUIRED', error: 'Login ulang sebelum menghapus backup.' };
     }
     const job = await getBackupJob(parsed.data.jobId);
-    if (!job || job.deletedAt) return { ok: false, error: 'Backup tidak ditemukan.' };
+    if (!job || job.deletedAt || job.operation !== 'BACKUP') return { ok: false, error: 'Backup tidak ditemukan.' };
     if (parsed.data.confirmation !== job.reference) {
       return { ok: false, error: 'Ketik ulang referensi backup untuk konfirmasi.' };
     }
@@ -355,23 +365,27 @@ export async function deleteBackupAction(input: unknown): Promise<BackupActionRe
       .limit(1);
     if (activeRestore) return { ok: false, error: 'Backup sedang digunakan oleh proses recovery.' };
 
+    const minimum = await loadRetentionPolicy({ strict: true });
     const [otherVerified] = await db
-      .select({ id: backupJobs.id })
+      .select({ total: count() })
       .from(backupJobs)
       .where(
         and(
           eq(backupJobs.type, job.type),
+          eq(backupJobs.operation, 'BACKUP'),
           eq(backupJobs.verificationStatus, 'VERIFIED'),
           eq(backupJobs.status, 'COMPLETED'),
           isNull(backupJobs.deletedAt),
           sql`${backupJobs.id} <> ${job.id}`,
         ),
-      )
-      .limit(1);
-    if (!otherVerified) {
+      );
+    const requiredCopies = job.verificationStatus === 'VERIFIED' && job.status === 'COMPLETED'
+      ? minimum.minimumVerifiedCopies
+      : 1;
+    if ((otherVerified?.total ?? 0) < requiredCopies) {
       return {
         ok: false,
-        error: 'Ini satu-satunya backup terverifikasi untuk tipe tersebut dan tidak boleh dihapus.',
+        error: 'Penghapusan akan melanggar batas minimum backup terverifikasi untuk tipe ini.',
       };
     }
 
@@ -415,7 +429,7 @@ export async function deleteBackupAction(input: unknown): Promise<BackupActionRe
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Penghapusan gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Penghapusan gagal.' };
   }
 }
 
@@ -433,6 +447,8 @@ export async function saveScheduleAction(input: unknown): Promise<BackupActionRe
     }
     const db = getDb();
     const existing = parsed.data.id ? await getScheduleById(parsed.data.id) : null;
+    if (parsed.data.id && !existing) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+    if (existing && existing.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
     const nextRunAt = parsed.data.enabled
       ? computeNextRun({
           frequency: parsed.data.frequency,
@@ -457,10 +473,14 @@ export async function saveScheduleAction(input: unknown): Promise<BackupActionRe
           timezone: 'Asia/Jakarta',
           nextRunAt,
           updatedBy: session.user.id,
-          updatedAt: new Date(),
+          updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
         })
-        .where(eq(backupSchedules.id, existing.id))
+        .where(and(
+          eq(backupSchedules.id, existing.id),
+          sql`date_trunc('milliseconds', ${backupSchedules.updatedAt}) = ${parsed.data.updatedAt}::timestamptz`,
+        ))
         .returning({ id: backupSchedules.id });
+      if (!updated) return SCHEDULE_CONFLICT;
       id = updated.id;
     } else {
       const [created] = await db
@@ -498,43 +518,51 @@ export async function saveScheduleAction(input: unknown): Promise<BackupActionRe
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: { id } };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Jadwal gagal disimpan.';
+    const message = error instanceof Error ? sanitizeBackupError(error) : 'Jadwal gagal disimpan.';
     if (message.includes('duplicate key')) return { ok: false, error: 'Nama jadwal sudah digunakan.' };
     return { ok: false, error: message };
   }
 }
 
-export async function toggleScheduleAction(input: unknown): Promise<BackupActionResult> {
+export async function toggleScheduleAction(input: unknown): Promise<
+  BackupActionResult<{ enabled: boolean; nextRunAt: string | null; updatedAt: string }>
+> {
   const parsed = toggleScheduleSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: 'Data jadwal tidak valid.' };
   try {
     const session = await authorizeBackup(PERMISSIONS.BACKUP_SCHEDULE_MANAGE);
+    await rateLimit(session.user.id, 'schedule', 20);
     if (parsed.data.enabled && !parsed.data.acknowledgeActivation) {
       return { ok: false, error: 'Konfirmasi peninjauan jadwal sebelum mengaktifkan.' };
     }
     const schedule = await getScheduleById(parsed.data.id);
     if (!schedule) return { ok: false, error: 'Jadwal tidak ditemukan.' };
-    const nextRunAt = parsed.data.enabled ? computeNextRun(schedule, new Date()) : null;
-    await getDb()
-      .update(backupSchedules)
-      .set({
-        enabled: parsed.data.enabled,
-        nextRunAt,
-        updatedBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(backupSchedules.id, schedule.id));
-    await createAuditLog({
-      action: parsed.data.enabled ? 'backup.schedule.enabled' : 'backup.schedule.disabled',
-      targetType: 'backup_schedule',
-      targetId: schedule.id,
-      userId: session.user.id,
-      meta: { name: schedule.name, type: schedule.type },
-    });
-    revalidatePath(BACKUP_PATH);
-    return { ok: true, data: undefined };
+    if (schedule.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
+    const enabled = parsed.data.enabled;
+    const nextRunAt = enabled ? computeNextRun(schedule, new Date()) : null;
+    const updatedAt = new Date(Math.max(Date.now(), schedule.updatedAt.getTime() + 1)).toISOString();
+    const action = enabled ? 'backup.schedule.enabled' : 'backup.schedule.disabled';
+    const ipAddress = await getIpAddress();
+    const result = await getDb().execute(sql`
+      with changed as (
+        update ${backupSchedules}
+        set enabled = ${enabled}, next_run_at = ${nextRunAt?.toISOString() ?? null},
+            updated_by = ${session.user.id}, updated_at = ${updatedAt}
+        where id = ${schedule.id}
+          and date_trunc('milliseconds', updated_at) = ${parsed.data.updatedAt}::timestamptz
+        returning id
+      ), audited as (
+        insert into ${auditLogs} (actor_user_id, action, target_type, target_id, ip_address, meta)
+        select ${session.user.id}::uuid, ${action}, 'backup_schedule', id::text, ${ipAddress},
+               ${JSON.stringify({ name: schedule.name, type: schedule.type })}::jsonb
+        from changed
+      )
+      select id from changed
+    `);
+    if (result.rows.length === 0) return SCHEDULE_CONFLICT;
+    return { ok: true, data: { enabled, nextRunAt: nextRunAt?.toISOString() ?? null, updatedAt } };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Jadwal gagal diubah.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Jadwal gagal diubah.' };
   }
 }
 
@@ -573,7 +601,7 @@ export async function runSchedulerAction(): Promise<
       },
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Scheduler gagal dijalankan.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Scheduler gagal dijalankan.' };
   }
 }
 
@@ -609,7 +637,7 @@ export async function saveRetentionPolicyAction(
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: { policy } };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Kebijakan gagal disimpan.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Kebijakan gagal disimpan.' };
   }
 }
 
@@ -621,6 +649,7 @@ export async function runRetentionAction(input: unknown): Promise<
     skipped: number;
     jobId?: string;
     reference?: string;
+    preview?: RetentionApplyResult['preview'];
   }>
 > {
   const parsed = runRetentionSchema.safeParse(input);
@@ -638,11 +667,11 @@ export async function runRetentionAction(input: unknown): Promise<
         targetType: 'backup_policy',
         targetId: 'retention',
         userId: session.user.id,
-        meta: { considered: result.considered, wouldDelete: result.details.length },
+        meta: { considered: result.considered, wouldDelete: result.preview?.eligible.length ?? 0 },
       });
       return {
         ok: true,
-        data: { dryRun: true, deleted: 0, failed: 0, skipped: 0 },
+        data: { dryRun: true, deleted: 0, failed: 0, skipped: 0, preview: result.preview },
       };
     }
 
@@ -671,7 +700,7 @@ export async function runRetentionAction(input: unknown): Promise<
       data: { dryRun: false, deleted: 0, failed: 0, skipped: 0, jobId: job.id, reference: job.reference },
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Retensi gagal dijalankan.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Retensi gagal dijalankan.' };
   }
 }
 
@@ -693,8 +722,9 @@ export async function requestRestoreAction(input: unknown): Promise<
     const db = getDb();
     const job = await getBackupJob(parsed.data.backupJobId);
     if (!job || job.deletedAt) return { ok: false, error: 'Backup tidak ditemukan.' };
-    if (job.status !== 'COMPLETED' || job.verificationStatus !== 'VERIFIED') {
-      return { ok: false, error: 'Backup harus COMPLETED dan VERIFIED sebelum recovery.' };
+    if (job.operation !== 'BACKUP' || job.status !== 'COMPLETED' ||
+      job.verificationStatus !== 'VERIFIED' || !job.manifestObjectKey) {
+      return { ok: false, error: 'Pemulihan memerlukan backup selesai dan terverifikasi yang memiliki manifest.' };
     }
     if (parsed.data.kind === 'TEST' && job.type === 'DOCUMENTS') {
       return { ok: false, error: 'Test restore database membutuhkan backup database atau full system.' };
@@ -778,7 +808,7 @@ export async function requestRestoreAction(input: unknown): Promise<
       data: { restoreId: restore.id, reference: restore.reference, kind: parsed.data.kind },
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Permintaan recovery gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Permintaan recovery gagal.' };
   }
 }
 
@@ -844,16 +874,20 @@ export async function decideRestoreAction(input: unknown): Promise<BackupActionR
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Approval gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Approval gagal.' };
   }
 }
 
 export async function getBackupDetailAction(jobId: string) {
   try {
     await authorizeBackup(PERMISSIONS.BACKUP_VIEW);
-    return { ok: true as const, data: await getBackupJobDetail(jobId) };
+    const parsed = jobIdSchema.safeParse({ jobId });
+    if (!parsed.success) return { ok: false as const, error: 'ID backup tidak valid.' };
+    const detail = await getBackupJobDetail(parsed.data.jobId);
+    if (!detail) return { ok: false as const, error: 'Backup tidak ditemukan.' };
+    return { ok: true as const, data: detail };
   } catch (error) {
-    return { ok: false as const, error: error instanceof Error ? error.message : 'Detail tidak dapat dibuka.' };
+    return { ok: false as const, error: error instanceof Error ? sanitizeBackupError(error) : 'Detail tidak dapat dibuka.' };
   }
 }
 
@@ -912,7 +946,7 @@ export async function getBackupEstimateAction(type: 'DATABASE' | 'DOCUMENTS' | '
       },
     };
   } catch (error) {
-    return { ok: false as const, error: error instanceof Error ? error.message : 'Estimasi tidak tersedia.' };
+    return { ok: false as const, error: error instanceof Error ? sanitizeBackupError(error) : 'Estimasi tidak tersedia.' };
   }
 }
 
@@ -952,7 +986,7 @@ export async function exportBackupHistoryAction(input: unknown) {
       },
     };
   } catch (error) {
-    return { ok: false as const, error: error instanceof Error ? error.message : 'Ekspor gagal.' };
+    return { ok: false as const, error: error instanceof Error ? sanitizeBackupError(error) : 'Ekspor gagal.' };
   }
 }
 
@@ -961,6 +995,6 @@ export async function getRetentionPolicyAction() {
     await authorizeBackup(PERMISSIONS.BACKUP_RETENTION_MANAGE);
     return { ok: true as const, data: await loadRetentionPolicy() };
   } catch (error) {
-    return { ok: false as const, error: error instanceof Error ? error.message : 'Kebijakan tidak dapat dibaca.' };
+    return { ok: false as const, error: error instanceof Error ? sanitizeBackupError(error) : 'Kebijakan tidak dapat dibaca.' };
   }
 }

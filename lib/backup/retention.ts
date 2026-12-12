@@ -5,6 +5,7 @@ import { BACKUP_DEFAULT_RETENTION_DAYS } from './config';
 import type { BackupJob } from './jobs';
 import { deleteBackupObjects, loadManifest } from './storage';
 import { notifyBackupOperators } from './notifications';
+import { RETENTION_LIMITS } from '@/lib/validators/backup';
 
 export type BackupRetentionPolicy = {
   dailyDays: number;
@@ -24,7 +25,7 @@ export const DEFAULT_RETENTION_POLICY: BackupRetentionPolicy = {
 
 const SETTINGS_KEY = 'backup_retention_policy';
 
-export async function loadRetentionPolicy(): Promise<BackupRetentionPolicy> {
+export async function loadRetentionPolicy(options?: { strict?: boolean }): Promise<BackupRetentionPolicy> {
   try {
     const [row] = await getDb()
       .select({ value: appSettings.value })
@@ -34,7 +35,8 @@ export async function loadRetentionPolicy(): Promise<BackupRetentionPolicy> {
     if (!row) return DEFAULT_RETENTION_POLICY;
     const parsed = JSON.parse(row.value) as Partial<BackupRetentionPolicy>;
     return normalizePolicy(parsed);
-  } catch {
+  } catch (error) {
+    if (options?.strict) throw error;
     return DEFAULT_RETENTION_POLICY;
   }
 }
@@ -46,11 +48,11 @@ export function normalizePolicy(input: Partial<BackupRetentionPolicy>): BackupRe
     return Math.max(min, Math.min(max, Math.trunc(parsed)));
   };
   return {
-    dailyDays: clampInt(input.dailyDays, 1, 3650, DEFAULT_RETENTION_POLICY.dailyDays),
-    weeklyWeeks: clampInt(input.weeklyWeeks, 1, 520, DEFAULT_RETENTION_POLICY.weeklyWeeks),
-    monthlyMonths: clampInt(input.monthlyMonths, 1, 120, DEFAULT_RETENTION_POLICY.monthlyMonths),
-    minimumVerifiedCopies: clampInt(input.minimumVerifiedCopies, 1, 10, DEFAULT_RETENTION_POLICY.minimumVerifiedCopies),
-    failedArtifactDays: clampInt(input.failedArtifactDays, 1, 365, DEFAULT_RETENTION_POLICY.failedArtifactDays),
+    dailyDays: clampInt(input.dailyDays, 1, RETENTION_LIMITS.dailyDays, DEFAULT_RETENTION_POLICY.dailyDays),
+    weeklyWeeks: clampInt(input.weeklyWeeks, 1, RETENTION_LIMITS.weeklyWeeks, DEFAULT_RETENTION_POLICY.weeklyWeeks),
+    monthlyMonths: clampInt(input.monthlyMonths, 1, RETENTION_LIMITS.monthlyMonths, DEFAULT_RETENTION_POLICY.monthlyMonths),
+    minimumVerifiedCopies: clampInt(input.minimumVerifiedCopies, 1, RETENTION_LIMITS.minimumVerifiedCopies, DEFAULT_RETENTION_POLICY.minimumVerifiedCopies),
+    failedArtifactDays: clampInt(input.failedArtifactDays, 1, RETENTION_LIMITS.failedArtifactDays, DEFAULT_RETENTION_POLICY.failedArtifactDays),
   };
 }
 
@@ -121,19 +123,6 @@ export function selectDeletableBackups(
       kept.push(job);
       continue;
     }
-    if (job.status === 'FAILED' || job.status === 'CANCELLED') {
-      if (ageDays(job.createdAt, now) >= policy.failedArtifactDays) {
-        reasons[job.id] = 'Artefak job gagal/dibatalkan melewati masa simpan.';
-        deletable.push(job);
-      } else {
-        kept.push(job);
-      }
-      continue;
-    }
-    if (job.status !== 'COMPLETED') {
-      kept.push(job);
-      continue;
-    }
     if (
       job.metadata &&
       typeof job.metadata === 'object' &&
@@ -145,6 +134,21 @@ export function selectDeletableBackups(
     }
     if (protectedIds.has(job.id)) {
       reasons[job.id] = 'Dilindungi oleh retensi minimum, tier mingguan/bulanan, atau recovery aktif.';
+      kept.push(job);
+      continue;
+    }
+    if (job.status === 'FAILED' || job.status === 'CANCELLED') {
+      if (ageDays(job.createdAt, now) >= policy.failedArtifactDays) {
+        reasons[job.id] = 'Artefak job gagal atau dibatalkan melewati masa simpan.';
+        deletable.push(job);
+      } else {
+        reasons[job.id] = 'Artefak job gagal atau dibatalkan masih dalam masa simpan.';
+        kept.push(job);
+      }
+      continue;
+    }
+    if (job.status !== 'COMPLETED') {
+      reasons[job.id] = 'Job belum mencapai status akhir.';
       kept.push(job);
       continue;
     }
@@ -181,6 +185,11 @@ export type RetentionApplyResult = {
   skipped: number;
   dryRun: boolean;
   details: { jobId: string; reference: string; ok: boolean; reason: string }[];
+  preview?: {
+    limited: boolean;
+    eligible: { reference: string; reason: string }[];
+    protected: { reference: string; reason: string }[];
+  };
 };
 
 export async function applyRetentionPolicy(options: {
@@ -189,18 +198,34 @@ export async function applyRetentionPolicy(options: {
   now?: Date;
 }): Promise<RetentionApplyResult> {
   const now = options.now ?? new Date();
-  const policy = await loadRetentionPolicy();
+  const policy = await loadRetentionPolicy({ strict: true });
   const db = getDb();
 
   const jobs = await db
     .select()
     .from(backupJobs)
-    .where(isNull(backupJobs.deletedAt))
+    .where(and(eq(backupJobs.operation, 'BACKUP'), isNull(backupJobs.deletedAt)))
     .orderBy(desc(backupJobs.createdAt))
     .limit(2_000);
 
   const protectedIds = await activeRestoreJobIds();
   const decision = selectDeletableBackups(jobs, { policy, now, protectedJobIds: protectedIds });
+  if (options.dryRun) {
+    const summarize = (job: BackupJob) => ({ reference: job.reference, reason: decision.reasons[job.id] });
+    return {
+      considered: jobs.length,
+      deleted: 0,
+      failed: 0,
+      skipped: 0,
+      dryRun: true,
+      details: [],
+      preview: {
+        limited: jobs.length === 2_000,
+        eligible: decision.delete.map(summarize),
+        protected: decision.keep.map(summarize),
+      },
+    };
+  }
 
   const details: RetentionApplyResult['details'] = [];
   let deleted = 0;
@@ -209,11 +234,6 @@ export async function applyRetentionPolicy(options: {
   const toDelete = decision.delete;
 
   for (const job of toDelete) {
-    if (options.dryRun) {
-      details.push({ jobId: job.id, reference: job.reference, ok: true, reason: 'dry-run' });
-      continue;
-    }
-
     try {
       let documentKeys: string[] = [];
       if ((job.type === 'DOCUMENTS' || job.type === 'FULL_SYSTEM') && job.manifestObjectKey) {
@@ -281,7 +301,7 @@ export async function applyRetentionPolicy(options: {
     }
   }
 
-  if (!options.dryRun && deleted > 0) {
+  if (deleted > 0) {
     await notifyBackupOperators({
       title: 'Retensi backup dijalankan',
       message: `${deleted} backup lama dihapus sesuai kebijakan retensi. ${failed} gagal dibersihkan.`,

@@ -3,6 +3,7 @@ import { readBackupR2Config, readDocumentR2Config } from './config';
 /** Remove credentials/endpoints/reset tokens before persisting or displaying. */
 export function sanitizeBackupError(error: unknown): string {
   let message = error instanceof Error ? error.message : String(error);
+  if (/failed query:|\bparams:\s/i.test(message)) return 'Operasi database backup gagal.';
   const secrets = new Set<string>();
 
   try {
@@ -27,6 +28,8 @@ export function sanitizeBackupError(error: unknown): string {
   }
   const encryptionKey = process.env.BACKUP_ENCRYPTION_KEY?.trim();
   if (encryptionKey) secrets.add(encryptionKey);
+  const workerSecret = process.env.BACKUP_WORKER_AUTH_SECRET?.trim();
+  if (workerSecret) secrets.add(workerSecret);
 
   for (const secret of secrets) {
     if (secret && secret.length >= 6) message = message.split(secret).join('[redacted]');
@@ -65,10 +68,16 @@ export type BackupErrorCode =
 
 export function classifyBackupError(error: unknown): BackupErrorCode {
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-  if (message.includes('pg_dump') || message.includes('enoent')) return 'PG_DUMP_UNAVAILABLE';
-  if (message.includes('pg_restore')) return 'PG_RESTORE_UNAVAILABLE';
   if (message.includes('configuration') || message.includes('belum dikonfigurasi')) {
     return 'CONFIG_MISSING';
+  }
+  if (message.includes('pg_dump')) {
+    return message.includes('tidak tersedia') || message.includes('enoent') ? 'PG_DUMP_UNAVAILABLE' : 'PG_DUMP_FAILED';
+  }
+  if (message.includes('pg_restore')) {
+    return message.includes('tidak tersedia') || message.includes('enoent')
+      ? 'PG_RESTORE_UNAVAILABLE'
+      : 'PG_RESTORE_VALIDATION_FAILED';
   }
   if (message.includes('gagal mengunggah') || message.includes('upload')) {
     return 'STORAGE_UPLOAD_FAILED';

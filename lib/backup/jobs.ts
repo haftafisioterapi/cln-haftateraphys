@@ -12,7 +12,7 @@ import {
   type backupVerificationStatusEnum,
 } from '@/db/schema';
 import { classifyBackupError, sanitizeBackupError } from './errors';
-import { canTransition, generateBackupReference, isTerminal, nextRetryAt, type BackupJobStatus } from './state';
+import { canTransition, generateBackupReference, isCancellable, isTerminal, nextRetryAt, type BackupJobStatus } from './state';
 
 export type BackupJob = typeof backupJobs.$inferSelect;
 export type BackupJobType = (typeof backupTypeEnum.enumValues)[number];
@@ -29,6 +29,17 @@ const ACTIVE_DB_STATUSES = [
   'VERIFYING',
   'CANCEL_REQUESTED',
 ] as const satisfies readonly (typeof backupStatusEnum.enumValues)[number][];
+
+const CANCELLABLE_BACKUP_STATUSES = (['QUEUED', ...ACTIVE_DB_STATUSES] as const)
+  .filter((status) => isCancellable(status, 'BACKUP'));
+
+function expiredLease(cutoff: Date) {
+  return or(isNull(backupJobs.leaseExpiresAt), lt(backupJobs.leaseExpiresAt, cutoff));
+}
+
+function readyForAttempt(now: Date) {
+  return or(isNull(backupJobs.nextAttemptAt), lt(backupJobs.nextAttemptAt, now));
+}
 
 export async function appendJobEvent(input: {
   jobId: string;
@@ -187,11 +198,12 @@ export async function claimNextJob(workerId: string, leaseSeconds = 300): Promis
           or(
             and(
               eq(backupJobs.status, 'QUEUED'),
-              or(isNull(backupJobs.nextAttemptAt), lt(backupJobs.nextAttemptAt, now)),
+              readyForAttempt(now),
             ),
             and(
               inArray(backupJobs.status, [...ACTIVE_DB_STATUSES]),
-              or(isNull(backupJobs.leaseExpiresAt), lt(backupJobs.leaseExpiresAt, now)),
+              expiredLease(now),
+              or(eq(backupJobs.status, 'CANCEL_REQUESTED'), sql`${backupJobs.attempt} <= ${backupJobs.maxRetries}`),
             ),
           ),
         ),
@@ -212,7 +224,12 @@ export async function claimNextJob(workerId: string, leaseSeconds = 300): Promis
           attempt: sql`${backupJobs.attempt} + 1`,
           updatedAt: now,
         })
-        .where(and(eq(backupJobs.id, candidate.id), eq(backupJobs.status, candidate.status)))
+        .where(and(
+          eq(backupJobs.id, candidate.id),
+          eq(backupJobs.status, candidate.status),
+          isNull(backupJobs.deletedAt),
+          candidate.status === 'QUEUED' ? readyForAttempt(now) : expiredLease(now),
+        ))
         .returning();
 
       if (claimed) {
@@ -249,42 +266,45 @@ export async function isCancelRequested(jobId: string): Promise<boolean> {
   );
 }
 
-export async function requestCancel(jobId: string): Promise<BackupJob> {
-  const job = await getBackupJob(jobId);
-  if (!job) throw new Error('Backup job tidak ditemukan.');
-  if (isTerminal(job.status as BackupJobStatus)) {
-    throw new Error('Backup sudah selesai dan tidak dapat dibatalkan.');
-  }
-  if (job.status === 'QUEUED') {
-    const { job: cancelled } = await transitionJob(jobId, 'CANCELLED', {
-      stage: 'Dibatalkan sebelum diproses',
-      message: 'Job dibatalkan oleh operator.',
-    });
-    return cancelled;
-  }
-  if (job.status === 'CANCEL_REQUESTED') return job;
-
+export async function requestCancel(jobId: string): Promise<{ job: BackupJob; changed: boolean }> {
   const now = new Date();
   const [updated] = await getDb()
     .update(backupJobs)
-    .set({ status: 'CANCEL_REQUESTED', cancelRequestedAt: now, updatedAt: now })
-    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, job.status)))
+    .set({
+      status: sql`case when ${backupJobs.status} = 'QUEUED' then 'CANCELLED'::backup_status else 'CANCEL_REQUESTED'::backup_status end`,
+      stage: sql`case when ${backupJobs.status} = 'QUEUED' then 'Dibatalkan sebelum diproses' else 'Permintaan pembatalan' end`,
+      cancelledAt: sql`case when ${backupJobs.status} = 'QUEUED' then ${now.toISOString()}::timestamptz else null end`,
+      completedAt: sql`case when ${backupJobs.status} = 'QUEUED' then ${now.toISOString()}::timestamptz else null end`,
+      cancelRequestedAt: now,
+      updatedAt: now,
+    })
+    .where(and(
+      eq(backupJobs.id, jobId),
+      eq(backupJobs.operation, 'BACKUP'),
+      isNull(backupJobs.deletedAt),
+      inArray(backupJobs.status, CANCELLABLE_BACKUP_STATUSES),
+    ))
     .returning();
   if (!updated) {
     const latest = await getBackupJob(jobId);
-    if (latest) return latest;
-    throw new Error('Backup job tidak ditemukan.');
+    if (!latest || latest.deletedAt) throw new Error('Backup job tidak ditemukan.');
+    if (latest.operation === 'BACKUP' && latest.status === 'CANCEL_REQUESTED') {
+      return { job: latest, changed: false };
+    }
+    throw new Error('Backup pada status atau operasi ini tidak dapat dibatalkan.');
   }
   await appendJobEvent({
     jobId,
-    status: 'CANCEL_REQUESTED',
-    stage: 'Permintaan pembatalan',
-    message: 'Pembatalan diminta; worker akan berhenti pada checkpoint berikutnya.',
+    status: updated.status,
+    stage: updated.stage,
+    message: updated.status === 'CANCELLED'
+      ? 'Backup dibatalkan sebelum diklaim worker.'
+      : 'Pembatalan diminta; worker akan berhenti pada checkpoint berikutnya.',
   });
-  return updated;
+  return { job: updated, changed: true };
 }
 
-export async function markJobCancelled(jobId: string, message = 'Job dibatalkan.') {
+export async function markJobCancelled(jobId: string, workerId: string) {
   const [updated] = await getDb()
     .update(backupJobs)
     .set({
@@ -293,17 +313,20 @@ export async function markJobCancelled(jobId: string, message = 'Job dibatalkan.
       verificationStatus: 'UNKNOWN',
       cancelledAt: new Date(),
       completedAt: new Date(),
+      leaseOwner: null,
+      leaseExpiresAt: null,
       updatedAt: new Date(),
     })
     .where(
       and(
         eq(backupJobs.id, jobId),
-        inArray(backupJobs.status, ['CANCEL_REQUESTED', 'PROCESSING', ...ACTIVE_DB_STATUSES]),
+        eq(backupJobs.status, 'CANCEL_REQUESTED'),
+        eq(backupJobs.leaseOwner, workerId),
       ),
     )
     .returning();
   if (updated) {
-    await appendJobEvent({ jobId, status: 'CANCELLED', stage: 'Dibatalkan', message });
+    await appendJobEvent({ jobId, status: 'CANCELLED', stage: 'Dibatalkan', message: 'Job dibatalkan.' });
   }
   return updated ?? null;
 }
@@ -311,16 +334,23 @@ export async function markJobCancelled(jobId: string, message = 'Job dibatalkan.
 export async function markJobFailed(
   jobId: string,
   error: unknown,
-  options?: { code?: string; retryable?: boolean; stage?: string },
+  options?: { code?: string; retryable?: boolean; leaseExpiredBefore?: Date; expectedLeaseOwner?: string },
 ): Promise<BackupJob | null> {
   const job = await getBackupJob(jobId);
-  if (!job) return null;
+  if (!job || isTerminal(job.status) || job.status === 'CANCEL_REQUESTED') return null;
+  if (options?.expectedLeaseOwner && job.leaseOwner !== options.expectedLeaseOwner) return null;
+  const currentClaim = and(
+    eq(backupJobs.id, jobId),
+    eq(backupJobs.status, job.status),
+    job.leaseOwner ? eq(backupJobs.leaseOwner, job.leaseOwner) : isNull(backupJobs.leaseOwner),
+    options?.leaseExpiredBefore ? expiredLease(options.leaseExpiredBefore) : undefined,
+  );
 
   const code = options?.code ?? classifyBackupError(error);
   const sanitized = sanitizeBackupError(error);
   const retryable = options?.retryable ?? true;
   const canRetry =
-    retryable && job.attempt <= job.maxRetries && job.operation === 'BACKUP' && job.status !== 'CANCEL_REQUESTED';
+    retryable && job.attempt <= job.maxRetries && job.operation === 'BACKUP';
 
   if (canRetry) {
     const delay = nextRetryAt(job.retryCount);
@@ -337,7 +367,7 @@ export async function markJobFailed(
         leaseExpiresAt: null,
         updatedAt: new Date(),
       })
-      .where(and(eq(backupJobs.id, jobId), eq(backupJobs.status, job.status)))
+      .where(currentClaim)
       .returning();
     if (updated) {
       await appendJobEvent({
@@ -348,6 +378,7 @@ export async function markJobFailed(
       });
       return updated;
     }
+    return null;
   }
 
   const [failed] = await getDb()
@@ -363,7 +394,7 @@ export async function markJobFailed(
       leaseExpiresAt: null,
       updatedAt: new Date(),
     })
-    .where(eq(backupJobs.id, jobId))
+    .where(currentClaim)
     .returning();
   if (failed) {
     await appendJobEvent({
@@ -385,12 +416,12 @@ export async function releaseStaleJobs(staleAfterSeconds = 300): Promise<{ relea
   const db = getDb();
   const cutoff = new Date(Date.now() - staleAfterSeconds * 1000);
   const stale = await db
-    .select({ id: backupJobs.id, attempt: backupJobs.attempt, maxRetries: backupJobs.maxRetries })
+    .select({ id: backupJobs.id, status: backupJobs.status, attempt: backupJobs.attempt, maxRetries: backupJobs.maxRetries })
     .from(backupJobs)
     .where(
       and(
-        inArray(backupJobs.status, [...ACTIVE_DB_STATUSES]),
-        or(isNull(backupJobs.leaseExpiresAt), lt(backupJobs.leaseExpiresAt, cutoff)),
+        inArray(backupJobs.status, ACTIVE_DB_STATUSES.filter((status) => status !== 'CANCEL_REQUESTED')),
+        expiredLease(cutoff),
       ),
     )
     .limit(50);
@@ -402,6 +433,7 @@ export async function releaseStaleJobs(staleAfterSeconds = 300): Promise<{ relea
       const result = await markJobFailed(job.id, new Error('Stale job terdeteksi; batas retry tercapai.'), {
         code: 'STALE_JOB',
         retryable: false,
+        leaseExpiredBefore: cutoff,
       });
       if (result) failed += 1;
     } else {
@@ -416,7 +448,7 @@ export async function releaseStaleJobs(staleAfterSeconds = 300): Promise<{ relea
           nextAttemptAt: new Date(Date.now() + 30_000),
           updatedAt: new Date(),
         })
-        .where(and(eq(backupJobs.id, job.id), inArray(backupJobs.status, [...ACTIVE_DB_STATUSES])))
+        .where(and(eq(backupJobs.id, job.id), eq(backupJobs.status, job.status), expiredLease(cutoff)))
         .returning();
       if (updated) {
         await appendJobEvent({

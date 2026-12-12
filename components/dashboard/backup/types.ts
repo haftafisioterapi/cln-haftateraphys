@@ -1,4 +1,5 @@
-import type { BackupJobView, BackupOverview, BackupRestoreView } from '@/server/queries/backup';
+import type { BackupJobView, BackupOverview, BackupRestoreView, getBackupHistory } from '@/server/queries/backup';
+import type { BackupConfigStatus } from '@/lib/backup/config';
 import type { BackupRetentionPolicy } from '@/lib/backup/retention';
 
 export type BackupScheduleView = {
@@ -27,13 +28,7 @@ export type BackupAuditView = {
   actorEmail: string | null;
 };
 
-export type BackupHistoryView = {
-  items: BackupJobView[];
-  total: number;
-  page: number;
-  perPage: number;
-  totalPages: number;
-};
+export type BackupHistoryView = Awaited<ReturnType<typeof getBackupHistory>>;
 
 export type BackupPermissions = {
   create: boolean;
@@ -52,16 +47,15 @@ export type BackupPermissions = {
 
 export type BackupRecoveryConsoleProps = {
   tab: string;
-  overview: BackupOverview;
-  history: BackupHistoryView;
+  config: BackupConfigStatus;
+  overview: BackupOverview | null;
+  history: BackupHistoryView | null;
   schedules: BackupScheduleView[];
   restores: BackupRestoreView[];
   auditLogs: BackupAuditView[];
   verifiedBackups: BackupJobView[];
-  retentionPolicy: BackupRetentionPolicy;
+  retentionPolicy: BackupRetentionPolicy | null;
   permissions: BackupPermissions;
   currentUserId: string;
-  workerConfigured: boolean;
   testRestoreEnabled: boolean;
-  directDatabaseConfigured: boolean;
 };

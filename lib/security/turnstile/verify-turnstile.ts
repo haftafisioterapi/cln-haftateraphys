@@ -1,17 +1,10 @@
-import {
-  TURNSTILE_TOKEN_MAX_LENGTH,
-  isOfficialTestSiteKey,
-} from './config';
+import { TURNSTILE_TOKEN_MAX_LENGTH, resolveTurnstileSiteKey } from './config';
 import {
   TURNSTILE_SITEVERIFY_URL,
   resolveTurnstileAllowedHostnames,
   resolveTurnstileSecretKey,
 } from './server-config';
-import type {
-  TurnstileAction,
-  TurnstileFailure,
-  TurnstileVerificationResult,
-} from './types';
+import type { TurnstileAction, TurnstileFailure, TurnstileVerificationResult } from './types';
 
 /**
  * Verifikasi token Cloudflare Turnstile — server-only.
@@ -34,7 +27,6 @@ type AttemptOutcome =
 type VerifierConfig = {
   secretKey: string;
   allowedHostnames: string[];
-  testMode: boolean;
 };
 
 function failure(
@@ -54,14 +46,9 @@ function logFailure(action: TurnstileAction, reason: TurnstileFailure['reason'])
  * dan jumlah hostname. Berguna saat deployment lupa mengisi env produksi.
  */
 function logConfigDiagnostics(): void {
-  const { secretKey, testMode } = resolveTurnstileSecretKey();
-  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '';
-
   console.warn('[turnstile] konfigurasi tidak valid', {
-    secretConfigured: Boolean(secretKey),
-    secretIsTestKey: testMode,
-    siteKeyConfigured: Boolean(siteKey),
-    siteKeyIsTestKey: isOfficialTestSiteKey(siteKey),
+    secretConfigured: Boolean(resolveTurnstileSecretKey()),
+    siteKeyConfigured: Boolean(resolveTurnstileSiteKey()),
     allowedHostnames: resolveTurnstileAllowedHostnames().length,
     nodeEnv: process.env.NODE_ENV,
   });
@@ -82,25 +69,11 @@ function readErrorCodes(payload: SiteverifyPayload): string[] {
 }
 
 function resolveVerifierConfig(): VerifierConfig | null {
-  const { secretKey, testMode } = resolveTurnstileSecretKey();
-  const isProduction = process.env.NODE_ENV === 'production';
-
-  if (!secretKey) return null;
-
-  if (isProduction) {
-    // Fail-closed: kunci uji atau sitekey uji tidak boleh mengaktifkan
-    // verifikasi semu di production.
-    if (testMode) return null;
-    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '';
-    if (!siteKey || isOfficialTestSiteKey(siteKey)) return null;
-  }
-
+  const secretKey = resolveTurnstileSecretKey();
   const allowedHostnames = resolveTurnstileAllowedHostnames();
-  // Hostname tidak dapat diverifikasi tanpa allowlist tepercaya. Jangan
-  // melewati pemeriksaan hanya karena konfigurasi kosong.
-  if (!testMode && allowedHostnames.length === 0) return null;
+  if (!secretKey || !resolveTurnstileSiteKey() || allowedHostnames.length === 0) return null;
 
-  return { secretKey, allowedHostnames, testMode };
+  return { secretKey, allowedHostnames };
 }
 
 async function requestSiteverify(
@@ -229,21 +202,16 @@ export async function verifyTurnstileToken(input: {
     return failure('invalid_token', false);
   }
 
-  // Kunci uji resmi tidak mengembalikan action/hostname. Pemeriksaan ketat
-  // hanya dilakukan pada kunci produksi.
-  if (!config.testMode) {
-    const hostname = typeof finalPayload.hostname === 'string' ? finalPayload.hostname : '';
-    if (!hostname || !config.allowedHostnames.includes(hostname.toLowerCase())) {
-      logFailure(action, 'hostname_mismatch');
-      return failure('hostname_mismatch', false);
-    }
-
-    const responseAction = typeof finalPayload.action === 'string' ? finalPayload.action : '';
-    if (responseAction !== action) {
-      logFailure(action, 'action_mismatch');
-      return failure('action_mismatch', false);
-    }
+  const hostname = typeof finalPayload.hostname === 'string' ? finalPayload.hostname : '';
+  if (!config.allowedHostnames.includes(hostname.toLowerCase())) {
+    logFailure(action, 'hostname_mismatch');
+    return failure('hostname_mismatch', false);
   }
 
-  return { ok: true, action, testMode: config.testMode };
+  if (finalPayload.action !== action) {
+    logFailure(action, 'action_mismatch');
+    return failure('action_mismatch', false);
+  }
+
+  return { ok: true, action };
 }

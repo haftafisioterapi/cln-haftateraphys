@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection } from '@/lib/backup/postgres';
-import { sanitizeBackupError } from '@/lib/backup/errors';
+import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
 import { PERMISSIONS } from '@/lib/permissions/constants';
 import { canAccessDashboardPath } from '@/lib/permissions/dashboard-routes';
 import { getDashboardNavigationFlat } from '@/lib/permissions/dashboard-navigation';
 import { createPresignedGetUrl } from '@/lib/storage/r2';
+import { getDirectDatabaseUrl, getEncryptionKeyring, resetBackupConfigCache } from '@/lib/backup/config';
 
 const PROD_URL =
   'postgresql://neondb_owner:super-secret-password@ep-prod-123.eu-central-1.aws.neon.tech/hafta?sslmode=require';
@@ -42,6 +43,31 @@ describe('postgres connection handling', () => {
     expect(() => assertIsolatedRestoreTarget(isolated)).not.toThrow();
   });
 
+  it('treats pooled and direct Neon hosts as the same restore target', () => {
+    process.env.DATABASE_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
+    process.env.BACKUP_TEST_RESTORE_ENABLED = 'true';
+    expect(() => assertIsolatedRestoreTarget(PROD_URL)).toThrow(/identik/);
+  });
+
+  it.each([
+    PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.'),
+    PROD_URL.replace('sslmode=require', 'sslmode=disable'),
+    `${PROD_URL}&host=another.example.test`,
+    `${PROD_URL}&sslmode=disable`,
+    `${PROD_URL}&dbname=another`,
+    'not-a-connection',
+  ])('refuses invalid direct database configuration %#', (value) => {
+    process.env.DIRECT_URL = value;
+    expect(getDirectDatabaseUrl()).toBeNull();
+  });
+
+  it('uses a direct URL without falling back to the application pool', () => {
+    process.env.DATABASE_URL = PROD_URL;
+    expect(getDirectDatabaseUrl()).toBeNull();
+    process.env.DIRECT_URL = PROD_URL;
+    expect(getDirectDatabaseUrl()).toBe(PROD_URL);
+  });
+
   it('refuses test restore when the feature flag is off', () => {
     process.env.DATABASE_URL = PROD_URL;
     expect(() =>
@@ -49,6 +75,18 @@ describe('postgres connection handling', () => {
         'postgresql://user:pass@ep-test-456.eu-central-1.aws.neon.tech/hafta_test?sslmode=require',
       ),
     ).toThrow(/dinonaktifkan/);
+  });
+});
+
+describe('encryption configuration', () => {
+  afterEach(() => {
+    resetBackupConfigCache();
+    delete process.env.BACKUP_ENCRYPTION_KEY;
+  });
+
+  it('rejects malformed base64 even when Node decodes it to 32 bytes', () => {
+    process.env.BACKUP_ENCRYPTION_KEY = `!${Buffer.alloc(32).toString('base64')}`;
+    expect(() => getEncryptionKeyring()).toThrow(/base64/);
   });
 });
 
@@ -63,6 +101,21 @@ describe('error sanitization', () => {
     expect(message).not.toContain('f'.repeat(64));
     expect(message).toContain('[redacted]');
   });
+
+  it('suppresses query statements and bound values from database errors', () => {
+    const result = sanitizeBackupError(new Error('Failed query: insert into backup_jobs values ($1)\nparams: fixture-note'));
+    expect(result).toBe('Operasi database backup gagal.');
+  });
+});
+
+it.each([
+  ['pg_dump tidak tersedia pada worker.', 'PG_DUMP_UNAVAILABLE'],
+  ['pg_dump gagal (exit 1)', 'PG_DUMP_FAILED'],
+  ['pg_restore tidak tersedia pada worker.', 'PG_RESTORE_UNAVAILABLE'],
+  ['pg_restore gagal (exit 1)', 'PG_RESTORE_VALIDATION_FAILED'],
+  ['DIRECT_URL belum dikonfigurasi untuk pg_dump.', 'CONFIG_MISSING'],
+])('classifies worker failures accurately: %s', (message, code) => {
+  expect(classifyBackupError(new Error(message))).toBe(code);
 });
 
 describe('backup authorization baseline', () => {

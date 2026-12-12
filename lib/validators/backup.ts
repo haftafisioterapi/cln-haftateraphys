@@ -2,6 +2,14 @@ import { z } from 'zod';
 
 export const backupTypeSchema = z.enum(['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM']);
 
+const backupDateSchema = z.string().date();
+
+export function validateBackupHistoryDates(from = '', to = '') {
+  const invalidDate = [from, to].some((value) => value && !backupDateSchema.safeParse(value).success);
+  const reversed = Boolean(from && to && from > to);
+  return invalidDate || reversed ? { from: '', to: '', invalid: true } : { from, to, invalid: false };
+}
+
 export const createBackupSchema = z.object({
   type: backupTypeSchema,
   notes: z.string().trim().max(500).optional().default(''),
@@ -34,6 +42,7 @@ export const scheduleFrequencySchema = z.enum(['EVERY_6_HOURS', 'EVERY_12_HOURS'
 
 export const saveScheduleSchema = z.object({
   id: z.string().uuid().optional(),
+  updatedAt: z.string().datetime().optional(),
   name: z.string().trim().min(3, 'Nama jadwal minimal 3 karakter.').max(80),
   type: backupTypeSchema,
   frequency: scheduleFrequencySchema,
@@ -42,20 +51,31 @@ export const saveScheduleSchema = z.object({
   enabled: z.boolean(),
   retentionDays: z.coerce.number().int().min(1).max(3650),
   acknowledgeActivation: z.boolean().optional().default(false),
+}).refine((schedule) => !schedule.id || Boolean(schedule.updatedAt), {
+  message: 'Versi jadwal wajib disertakan saat mengubah jadwal.',
 });
 
 export const toggleScheduleSchema = z.object({
   id: z.string().uuid(),
   enabled: z.boolean(),
+  updatedAt: z.string().datetime(),
   acknowledgeActivation: z.boolean().optional().default(false),
 });
 
+export const RETENTION_LIMITS = {
+  dailyDays: 3650,
+  weeklyWeeks: 520,
+  monthlyMonths: 120,
+  minimumVerifiedCopies: 10,
+  failedArtifactDays: 365,
+} as const;
+
 export const retentionPolicySchema = z.object({
-  dailyDays: z.coerce.number().int().min(1).max(3650),
-  weeklyWeeks: z.coerce.number().int().min(1).max(520),
-  monthlyMonths: z.coerce.number().int().min(1).max(120),
-  minimumVerifiedCopies: z.coerce.number().int().min(1).max(10),
-  failedArtifactDays: z.coerce.number().int().min(1).max(365),
+  dailyDays: z.coerce.number().int().min(1).max(RETENTION_LIMITS.dailyDays),
+  weeklyWeeks: z.coerce.number().int().min(1).max(RETENTION_LIMITS.weeklyWeeks),
+  monthlyMonths: z.coerce.number().int().min(1).max(RETENTION_LIMITS.monthlyMonths),
+  minimumVerifiedCopies: z.coerce.number().int().min(1).max(RETENTION_LIMITS.minimumVerifiedCopies),
+  failedArtifactDays: z.coerce.number().int().min(1).max(RETENTION_LIMITS.failedArtifactDays),
   confirmation: z.string().optional().default(''),
 });
 

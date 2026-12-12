@@ -53,16 +53,24 @@ widget **Non-interactive** (tanpa checkbox/puzzle).
   Better Auth untuk setiap `POST /api/auth/sign-in/*` (action `login`) dan
   `POST /api/auth/sign-up/*` (action `register`). Action ditentukan dari path
   server, bukan input client.
-- Pemeriksaan server mencakup: keberadaan/format token, respons Siteverify,
-  hostname allowlist (`TURNSTILE_ALLOWED_HOSTNAMES` atau host
-  `NEXT_PUBLIC_APP_URL`), action yang diharapkan, serta pemetaan
-  `timeout-or-duplicate`.
+- Server memeriksa format token, keberhasilan Siteverify, kecocokan hostname
+  dan action, serta penolakan token kedaluwarsa atau terpakai
+  (`timeout-or-duplicate`).
+- Isi `TURNSTILE_ALLOWED_HOSTNAMES` pada setiap deployment dengan hostname
+  persis yang diizinkan. Gunakan `localhost,127.0.0.1` di development dan
+  `www.haftafisioterapi.web.id,haftafisioterapi.web.id` di production.
+  Daftar memakai hostname tanpa skema dan port. Runtime production menolak
+  hostname loopback. Atur hostname yang sesuai pada widget **Non-interactive**
+  di Cloudflare Dashboard, dengan widget terpisah untuk lokal dan produksi.
 - Secret key hanya server-side (`TURNSTILE_SECRET_KEY`); sitekey boleh publik
-  (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`). Kunci uji resmi Cloudflare ditolak di
-  production; konfigurasi production yang hilang mengakibatkan fail-closed
-  (widget tidak dirender dan endpoint auth merespons 503).
-- `.env.local` menimpa `.env` pada Next.js. Jangan memakai kunci uji pada build
-  production; gunakan kredensial widget production yang sebenarnya.
+  (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`). Runtime menolak kunci uji resmi Cloudflare
+  di semua environment. Site key yang hilang atau ditolak mencegah widget
+  dirender. Konfigurasi server yang tidak valid menghasilkan HTTP 503
+  pada endpoint auth yang dilindungi.
+- `.env.local` menimpa `.env` pada Next.js. Site key publik dibaca saat build
+  untuk deployment. Gunakan pasangan key asli dengan hostname environment
+  yang sesuai saat menjalankan pengujian browser Turnstile. Unit test
+  memakai mock Siteverify untuk menguji respons yang deterministik.
 - Token tidak pernah disimpan di localStorage/sessionStorage/cookie dan tidak
   pernah dilog. Token bersifat single-use; widget di-reset setelah setiap
   percobaan submit.

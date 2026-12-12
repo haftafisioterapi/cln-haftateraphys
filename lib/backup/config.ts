@@ -1,5 +1,6 @@
 import { readR2ConfigFromEnv, type R2Config } from '@/lib/storage/r2';
 import packageJson from '@/package.json';
+import { parsePostgresConnection } from './postgres';
 
 /**
  * Canonical backup configuration.
@@ -35,7 +36,14 @@ function readEnv(name: string): string | null {
 
 /** Dedicated backup bucket credentials. Never reuse document credentials. */
 export function readBackupR2Config(): R2Config | null {
-  return readR2ConfigFromEnv('BACKUP_R2_');
+  const backup = readR2ConfigFromEnv('BACKUP_R2_');
+  if (!backup) return null;
+  const sameBucket = backup.bucket === readEnv('R2_BUCKET_NAME') &&
+    (backup.accountId === readEnv('R2_ACCOUNT_ID') || backup.endpoint === readEnv('R2_ENDPOINT'));
+  if (sameBucket || backup.accessKeyId === readEnv('R2_ACCESS_KEY_ID')) {
+    throw new Error('Bucket dan kredensial backup harus terpisah dari penyimpanan dokumen.');
+  }
+  return backup;
 }
 
 export function requireBackupR2Config(): R2Config {
@@ -57,7 +65,19 @@ export function readDocumentR2Config(): R2Config | null {
  * A pooled Neon endpoint is not suitable for long-running logical backups.
  */
 export function getDirectDatabaseUrl(): string | null {
-  return readEnv('DIRECT_DATABASE_URL') ?? readEnv('DIRECT_URL') ?? readEnv('DATABASE_URL_UNPOOLED') ?? null;
+  const value = readEnv('DIRECT_DATABASE_URL') ?? readEnv('DIRECT_URL') ?? readEnv('DATABASE_URL_UNPOOLED');
+  if (!value) return null;
+  try {
+    const { host, sslmode } = parsePostgresConnection(value);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+    if (
+      host.split('.')[0].endsWith('-pooler') ||
+      (!local && sslmode !== null && !['require', 'verify-ca', 'verify-full'].includes(sslmode))
+    ) return null;
+    return value;
+  } catch {
+    return null;
+  }
 }
 
 export function getSourceEnvironment(): string {
@@ -105,6 +125,10 @@ function decodeKey(value: string): Buffer {
   }
   if (buffer.length !== 32) {
     throw new Error('BACKUP_ENCRYPTION_KEY harus berupa 32 byte (base64 dari 256-bit key).');
+  }
+  if (value !== buffer.toString('base64') && value !== buffer.toString('base64').replace(/=+$/, '') &&
+      value !== buffer.toString('base64url')) {
+    throw new Error('BACKUP_ENCRYPTION_KEY bukan base64 yang valid.');
   }
   return buffer;
 }

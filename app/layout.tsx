@@ -36,7 +36,7 @@ export const metadata: Metadata = {
   },
   description:
     'Klinik fisioterapi profesional di Kabupaten Sidoarjo. Layanan rehabilitasi, terapi nyeri, dan pemulihan cedera oleh fisioterapis berpengalaman dan berijazah.',
-  metadataBase: new URL('https://haftafisioterapi.my.id'),
+  metadataBase: new URL('https://www.haftafisioterapi.web.id'),
   keywords: [
     'fisioterapi',
     'fisioterapi sidoarjo',
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     'hafta fisioterapi',
     'fisioterapis berijazah',
   ],
-  authors: [{ name: 'Hafta Fisioterapi', url: 'https://haftafisioterapi.my.id' }],
+  authors: [{ name: 'Hafta Fisioterapi', url: 'https://www.haftafisioterapi.web.id' }],
   creator: 'Hafta Fisioterapi',
   publisher: 'Hafta Fisioterapi',
   robots: {
@@ -62,19 +62,19 @@ export const metadata: Metadata = {
     },
   },
   alternates: {
-    canonical: 'https://haftafisioterapi.my.id',
+    canonical: 'https://www.haftafisioterapi.web.id',
   },
   openGraph: {
     title: 'Hafta Fisioterapi',
     description:
       'Klinik fisioterapi profesional di Kabupaten Sidoarjo. Rehabilitasi, terapi nyeri, dan pemulihan cedera oleh fisioterapis berpengalaman.',
-    url: 'https://haftafisioterapi.my.id',
+    url: 'https://www.haftafisioterapi.web.id',
     siteName: 'Hafta Fisioterapi',
     images: [
       {
-        url: 'https://haftafisioterapi.my.id/images/og/og-metadata-hafta-fisioterapy.webp',
-        width: 1733,
-        height: 907,
+        url: 'https://www.haftafisioterapi.web.id/images/og/open-graph-hafta-fisioterapi.webp',
+        width: 1200,
+        height: 630,
         alt: 'Hafta Fisioterapi – Klinik Fisioterapi Profesional di Kabupaten Sidoarjo',
       },
     ],
@@ -86,7 +86,7 @@ export const metadata: Metadata = {
     title: 'Hafta Fisioterapi',
     description:
       'Klinik fisioterapi profesional di Kabupaten Sidoarjo. Rehabilitasi, terapi nyeri, dan pemulihan cedera.',
-    images: ['https://haftafisioterapi.my.id/images/og/og-metadata-hafta-fisioterapy.webp'],
+    images: ['https://www.haftafisioterapi.web.id/images/og/open-graph-hafta-fisioterapi.webp'],
   },
 };
 

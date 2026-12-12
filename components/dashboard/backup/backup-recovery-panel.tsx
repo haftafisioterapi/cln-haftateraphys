@@ -20,6 +20,8 @@ import { formatDateTime, formatRelative } from './backup-format';
 import { IntegrityBadge, ReadinessBadge, StatusBadge, TYPE_LABEL, type StatusTone } from './backup-status-badge';
 import type { BackupPermissions } from './types';
 import { Button } from '@/components/ui/button';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Label } from '@/components/ui/label';
 
 const RESTORE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
   REQUESTED: { label: 'Diajukan', tone: 'warning' },
@@ -150,10 +152,10 @@ export function BackupRecoveryPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Recovery readiness
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Kesiapan pemulihan
             </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Dihitung dari backup terverifikasi, test restore, heartbeat worker, dan status penyimpanan.
+              Berdasarkan backup terverifikasi, uji pemulihan, heartbeat worker dan scheduler, serta akses penyimpanan dan kunci.
             </p>
           </div>
           <ReadinessBadge status={overview.readiness.status} />
@@ -188,7 +190,7 @@ export function BackupRecoveryPanel({
             <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-3 text-[11px] leading-relaxed text-[var(--hafta-700)]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
-                Test restore belum diaktifkan (`BACKUP_TEST_RESTORE_ENABLED`). Tombol tidak akan mengklaim berhasil.
+                Uji pemulihan belum diaktifkan. Diperlukan target database terisolasi.
               </p>
             </div>
           ) : null}
@@ -196,15 +198,15 @@ export function BackupRecoveryPanel({
           {permissions.restoreTest ? (
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground">Backup terverifikasi</span>
+                <Label htmlFor="test-restore-backup">Backup terverifikasi</Label>
                 <AppSelect
+                  id="test-restore-backup"
                   value={testBackupId}
                   onChange={setTestBackupId}
                   options={testOptions}
                   placeholder={testOptions.length === 0 ? 'Belum ada backup database terverifikasi' : 'Pilih backup'}
                   disabled={!testRestoreEnabled || testOptions.length === 0 || pending}
-                  triggerClassName="h-10 rounded-xl"
-                  emptyMessage="Belum ada backup database/full system yang terverifikasi."
+                  emptyMessage="Belum ada backup database atau sistem lengkap yang terverifikasi."
                 />
               </div>
               <div className="space-y-1">
@@ -237,24 +239,26 @@ export function BackupRecoveryPanel({
 
         <section className="rounded-3xl border border-[var(--hafta-200)]/80 bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
-            <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" /> Production recovery
+            <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" /> Pemulihan produksi
           </h2>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            High-risk. Dashboard hanya menerima pengajuan dan approval; eksekusi cutover tidak tersedia sebagai
-            one-click dan harus mengikuti runbook dengan maintenance window, safety backup, dan verifikasi target.
+            Ajukan dan tinjau permintaan pemulihan di sini. Pengalihan layanan dilakukan sesuai runbook, dengan jadwal pemeliharaan, backup pengaman, dan verifikasi target.
           </p>
 
           {permissions.restoreRequest ? (
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-muted-foreground">Recovery point</span>
+                <div className="flex items-center gap-1">
+                  <Label htmlFor="production-restore-backup">Titik pemulihan</Label>
+                  <InfoTooltip label="Penjelasan titik pemulihan" content="Pilih backup terverifikasi yang memuat keadaan data pada waktu yang ingin dipulihkan." />
+                </div>
                 <AppSelect
+                  id="production-restore-backup"
                   value={productionBackupId}
                   onChange={setProductionBackupId}
                   options={productionOptions}
                   placeholder={productionOptions.length === 0 ? 'Belum ada backup terverifikasi' : 'Pilih backup'}
                   disabled={pending || productionOptions.length === 0}
-                  triggerClassName="h-10 rounded-xl"
                 />
               </div>
               <div className="space-y-1">
@@ -271,15 +275,15 @@ export function BackupRecoveryPanel({
                   placeholder="Jelaskan periode data terdampak dan alasan recovery"
                 />
               </div>
-              <button
+              <Button
                 type="button"
                 onClick={submitProductionRequest}
                 disabled={pending || !productionBackupId || productionReason.trim().length < 10}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-amber-300 bg-[var(--hafta-50)] px-4 text-xs font-bold text-[var(--hafta-700)] hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                variant="outline"
               >
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                Ajukan recovery
-              </button>
+                Ajukan pemulihan
+              </Button>
               <p className="text-[10px] text-muted-foreground">
                 Approval wajib dari Superadmin lain. Bila hanya ada satu Superadmin, minta compensating control dan
                 emergency procedure tertulis; sistem tidak menghapus syarat approval secara diam-diam.
@@ -309,7 +313,7 @@ export function BackupRecoveryPanel({
             </p>
           </div>
         ) : (
-          <ul className="mt-3 divide-y divide-border">
+          <ul className="mt-3 divide-y divide-[var(--hafta-line)]">
             {restores.map((restore) => {
               const canApprove =
                 permissions.restoreApprove &&

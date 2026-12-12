@@ -28,9 +28,13 @@ describe('backup job state machine', () => {
   it('allows cancellation checkpoints', () => {
     expect(canTransition('UPLOADING', 'CANCEL_REQUESTED')).toBe(true);
     expect(canTransition('CANCEL_REQUESTED', 'CANCELLED')).toBe(true);
-    expect(isCancellable('QUEUED')).toBe(true);
-    expect(isCancellable('VERIFYING')).toBe(true);
-    expect(isCancellable('COMPLETED')).toBe(false);
+    expect(isCancellable('QUEUED', 'BACKUP')).toBe(true);
+    expect(isCancellable('VERIFYING', 'BACKUP')).toBe(true);
+    expect(isCancellable('COMPLETED', 'BACKUP')).toBe(false);
+    expect(isCancellable('CANCEL_REQUESTED', 'BACKUP')).toBe(false);
+    expect(isCancellable('VERIFYING', 'VERIFY')).toBe(false);
+    expect(isCancellable('QUEUED', 'TEST_RESTORE')).toBe(false);
+    expect(isCancellable('PROCESSING', 'RETENTION')).toBe(false);
   });
 
   it('classifies terminal and active states', () => {

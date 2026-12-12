@@ -199,6 +199,11 @@ Repository hanya memiliki tiga branch: `develop`, `master`, `production`.
 
 Detail operasional ada di `docs/DEVELOPMENT-WORKFLOW.md` §5.
 
+## 11. Pelaporan pekerjaan
+
+- Kegiatan Security Audit dan QA Testing yang ditugaskan secara khusus boleh menghasilkan laporan PDF komprehensif.
+- Untuk implementasi rutin, perbaikan bug, pengembangan fitur, validasi build, dan umpan balik engineering, berikan ringkasan singkat tentang perubahan, hasil verifikasi, dan kendala yang relevan. Jangan membuat laporan PDF secara otomatis untuk pekerjaan tersebut.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know

@@ -394,7 +394,7 @@ export async function createPresignedGetUrl(config: R2Config, key: string, expir
 
 export async function listObjectsFrom(
   config: R2Config,
-  params?: { prefix?: string; continuationToken?: string; maxKeys?: number },
+  params?: { prefix?: string; continuationToken?: string; maxKeys?: number; signal?: AbortSignal },
 ): Promise<R2ListPage> {
   const client = createR2Client(config);
   const url = new URL(`${config.endpoint}/${encodeURIComponent(config.bucket)}`);
@@ -407,7 +407,7 @@ export async function listObjectsFrom(
 
   const response = await client.fetch(url.toString(), {
     method: 'GET',
-    signal: AbortSignal.timeout(5 * 60_000),
+    signal: params?.signal ?? AbortSignal.timeout(5 * 60_000),
   });
   if (!response.ok) {
     throw new Error(`Daftar objek tidak dapat dibaca (${response.status}).`);

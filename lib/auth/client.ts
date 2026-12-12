@@ -2,12 +2,13 @@ import { createAuthClient } from 'better-auth/react';
 import { twoFactorClient } from 'better-auth/client/plugins';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+const useLocalOrigin =
+  process.env.NODE_ENV === 'development' &&
+  /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/.test(appUrl ?? '');
 
 export const authClient = createAuthClient({
-  // When NEXT_PUBLIC_APP_URL is unset, omit baseURL so better-auth uses the
-  // browser's own origin. Hardcoding a localhost fallback breaks any deployed
-  // app by posting auth requests to the wrong origin (CORS).
-  ...(appUrl ? { baseURL: appUrl } : {}),
+  // Local sign-in and sign-up use the same origin as the Turnstile widget.
+  ...(appUrl && !useLocalOrigin ? { baseURL: appUrl } : {}),
   plugins: [twoFactorClient()],
 });
 
