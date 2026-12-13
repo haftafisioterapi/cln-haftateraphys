@@ -1,11 +1,18 @@
+import { getTableColumns } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pg-proxy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatRelative } from '@/components/dashboard/backup/backup-format';
+import { backupJobs } from '@/db/schema';
 import { claimNextJob, requestCancel } from '@/lib/backup/jobs';
 import { validateBackupHistoryDates } from '@/lib/validators/backup';
-import { getBackupHistory } from '@/server/queries/backup';
+import { getBackupHistory, getBackupOverview } from '@/server/queries/backup';
 
 const { query, getDb } = vi.hoisted(() => ({ query: vi.fn(), getDb: vi.fn() }));
 vi.mock('@/db', () => ({ getDb }));
+vi.mock('@/lib/backup/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/backup/config')>()),
+  readBackupR2Config: () => null,
+}));
 
 const jobId = '11111111-1111-4111-8111-111111111111';
 
@@ -13,6 +20,56 @@ beforeEach(() => {
   query.mockReset();
   query.mockResolvedValue({ rows: [] });
   getDb.mockReturnValue(drizzle(query));
+});
+
+it('keeps backup relative time stable when hydration crosses a rounding boundary', () => {
+  const restore = '2026-12-13T14:26:00.000Z';
+  const snapshot = Date.parse('2026-12-13T14:35:29.000Z');
+  const browserTime = snapshot + 2_000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(snapshot);
+  try {
+    expect(formatRelative(restore, snapshot)).toBe('9 menit yang lalu');
+    clock.mockReturnValue(browserTime);
+    expect(formatRelative(restore, snapshot)).toBe('9 menit yang lalu');
+    expect(formatRelative(restore, browserTime)).toBe('10 menit yang lalu');
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+describe('backup overview requester', () => {
+  it.each([
+    ['SCHEDULED', null, null],
+    ['MANUAL', '22222222-2222-4222-8222-222222222222', 'Operator Contoh'],
+  ])('loads the latest %s backup', async (trigger, requestedBy, requestedByName) => {
+    const timestamp = '2026-12-12 17:00:00';
+    const values: Record<string, string | null> = {
+      id: jobId,
+      reference: 'BKP-FIXTURE',
+      type: 'DATABASE',
+      operation: 'BACKUP',
+      status: 'COMPLETED',
+      trigger,
+      requestedBy,
+      requestedAt: timestamp,
+      createdAt: timestamp,
+      completedAt: timestamp,
+    };
+    query.mockImplementation(async (statement: string, bindings: unknown[]) => {
+      if (/from "users" where/.test(statement)) {
+        if (bindings[0] === '') throw new Error('invalid input syntax for type uuid: ""');
+        return { rows: [[requestedByName]] };
+      }
+      if (!statement.includes('order by "backup_jobs"."completed_at" desc')) return { rows: [] };
+      const jobRow = Object.keys(getTableColumns(backupJobs)).map((key) => values[key] ?? null);
+      return { rows: [[...jobRow, requestedByName]] };
+    });
+
+    const overview = await getBackupOverview();
+
+    expect(overview.latestCompleted).toMatchObject({ trigger, requestedBy, requestedByName });
+    expect(overview.lastSuccessful).toEqual(overview.latestCompleted);
+  });
 });
 
 describe('backup history filters', () => {

@@ -28,11 +28,11 @@ export function formatDate(value: string | Date | null | undefined): string {
   }).format(date);
 }
 
-export function formatRelative(value: string | Date | null | undefined): string {
+export function formatRelative(value: string | Date | null | undefined, referenceTimeMs: number): string {
   if (!value) return 'Tidak tersedia';
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return 'Tidak tersedia';
-  const diffSeconds = Math.round((date.getTime() - Date.now()) / 1000);
+  const diffSeconds = Math.round((date.getTime() - referenceTimeMs) / 1000);
   const formatter = new Intl.RelativeTimeFormat('id-ID', { numeric: 'auto' });
   const ranges: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 31_536_000],

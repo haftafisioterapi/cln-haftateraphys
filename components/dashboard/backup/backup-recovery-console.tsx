@@ -102,7 +102,7 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
                 <TabsTrigger
                   key={item.value}
                   value={item.value}
-                  className="h-9 shrink-0 gap-1.5 whitespace-nowrap rounded-xl px-3 text-[11px] font-bold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-[var(--hafta-ink)] data-[state=active]:shadow-sm sm:text-xs"
+                  className="h-9 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-bold text-muted-foreground data-[state=active]:bg-hafta-org-400 data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-xs"
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   {item.label}

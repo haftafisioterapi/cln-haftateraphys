@@ -24,6 +24,7 @@
     "db:seed:dummyPatients": "tsx --env-file-if-exists=.env scripts/seed-dummy-patients.ts",
     "db:seed:dummyIntakes": "tsx --env-file-if-exists=.env scripts/seed-dummy-intakes.ts",
     "db:seed:dummyAppointments": "tsx --env-file-if-exists=.env scripts/seed-dummy-appointments.ts",
+    "db:seed:dummyClinic": "tsx --env-file-if-exists=.env scripts/seed-dummy-clinic.ts",
     "db:seed:superadmin": "tsx --env-file-if-exists=.env scripts/bootstrap-super-admin.ts",
     "db:seed:patient:terapis": "tsx --env-file-if-exists=.env scripts/seed-patient-terapis.ts",
     "db:reset:production": "tsx --env-file-if-exists=.env scripts/reset-production-db.ts",

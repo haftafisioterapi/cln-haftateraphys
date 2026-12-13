@@ -170,7 +170,7 @@ export function BackupRecoveryPanel({
         <p className="mt-2 text-[11px] text-muted-foreground">
           Test restore terakhir:{' '}
           {overview.testRestore.lastCompletedAt
-            ? `${formatDateTime(overview.testRestore.lastCompletedAt)} (${formatRelative(overview.testRestore.lastCompletedAt)})`
+            ? `${formatDateTime(overview.testRestore.lastCompletedAt)} (${formatRelative(overview.testRestore.lastCompletedAt, overview.generatedAtMs)})`
             : 'belum pernah'}
           . Status: {overview.testRestore.lastStatus ?? 'tidak tersedia'}.
         </p>

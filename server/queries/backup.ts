@@ -259,6 +259,7 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
 }
 
 export type BackupOverview = {
+  generatedAtMs: number;
   database: { status: HealthStatus; latencyMs: number | null; detail: string };
   storage: StorageStats;
   lastSuccessful: BackupJobView | null;
@@ -330,8 +331,9 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
     getDatabaseHealth(),
     getBackupStorageHealth(options?.forceStorage),
     db
-      .select()
+      .select({ job: backupJobs, requestedByName: users.name })
       .from(backupJobs)
+      .leftJoin(users, eq(users.id, backupJobs.requestedBy))
       .where(and(eq(backupJobs.status, 'COMPLETED'), backupRecord))
       .orderBy(desc(backupJobs.completedAt))
       .limit(1),
@@ -425,7 +427,8 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       .limit(10),
   ]);
 
-  const latestCompleted = lastCompletedRows[0] ?? null;
+  const lastCompleted = lastCompletedRows[0];
+  const latestCompleted = lastCompleted?.job ?? null;
   const latestVerified = latestVerifiedRows[0] ?? null;
   const nextSchedule = nextScheduleRows[0] ?? null;
   const workerHealthy = Boolean(workerHeartbeat.at && now.getTime() - workerHeartbeat.at.getTime() < 15 * 60_000);
@@ -472,21 +475,14 @@ export async function getBackupOverview(options?: { forceStorage?: boolean }): P
       ? (durations[Math.min(durations.length - 1, Math.ceil(durations.length * 0.95) - 1)] ?? null)
       : null;
 
-  const requestedByName = latestCompleted
-    ? ((
-        await db
-          .select({ name: users.name })
-          .from(users)
-          .where(eq(users.id, latestCompleted.requestedBy ?? ''))
-          .limit(1)
-      )[0]?.name ?? null)
-    : null;
+  const latestCompletedView = lastCompleted ? toJobView(lastCompleted.job, lastCompleted.requestedByName) : null;
 
   return {
+    generatedAtMs: Date.now(),
     database: databaseHealth,
     storage: storageHealth,
-    lastSuccessful: latestCompleted ? toJobView(latestCompleted, requestedByName) : null,
-    latestCompleted: latestCompleted ? toJobView(latestCompleted, requestedByName) : null,
+    lastSuccessful: latestCompletedView,
+    latestCompleted: latestCompletedView,
     latestVerified: latestVerified ? toJobView(latestVerified) : null,
     nextScheduled: nextSchedule?.nextRunAt
       ? {
