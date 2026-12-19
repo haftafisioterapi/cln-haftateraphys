@@ -9,6 +9,7 @@ import { cache } from 'react';
 import { ForbiddenError, UnauthenticatedError } from '@/lib/permissions/policy';
 import { getTwoFactorEnabled, requiresMfaEnrollment } from '@/lib/auth/mfa';
 import { requiresVerifiedEmail } from '@/lib/auth/email-verification';
+import { isRecoveryWriteBlocked } from '@/lib/maintenance';
 import type { Role } from '@/lib/permissions';
 
 // Single source of truth: re-export the shared error class so every caller
@@ -20,6 +21,12 @@ export { UnauthenticatedError };
 async function loadSession(redirectToLogin: boolean) {
   const requestHeaders = await headers();
   const pathname = requestHeaders.get('x-pathname') ?? '';
+  const isServerAction = requestHeaders.has('next-action');
+
+  if (isServerAction && await isRecoveryWriteBlocked()) {
+    throw new ForbiddenError('Perubahan data dijeda selama pemulihan.');
+  }
+
   const session = await getAuth().api.getSession({
     headers: requestHeaders,
   });
@@ -56,8 +63,6 @@ async function loadSession(redirectToLogin: boolean) {
   }
 
   const role = (account?.accountType as Role) ?? 'USER';
-
-  const isServerAction = Boolean(requestHeaders.get('next-action'));
 
   // MFA wajib untuk akun administratif di production. Enrolment tetap bisa
   // dilakukan dari halaman profil (satu-satunya path yang dikecualikan).

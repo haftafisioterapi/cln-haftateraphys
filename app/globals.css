@@ -428,8 +428,8 @@ input:-webkit-autofill {
  * lebar default 15px. Properti standar hanya dipakai Firefox lewat @supports.
  */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track,
@@ -439,8 +439,9 @@ input:-webkit-autofill {
 
 /*
  * `border` transparan + `background-clip: content-box` membuat thumb terlihat
- * sebagai pil kecil yang MENJOROK KE DALAM (2px dari tepi container), sehingga
- * tidak pernah menyentuh/mel keluar dari sudut melengkung container.
+ * sebagai pil kecil 6px yang MENJOROK KE DALAM (2px dari tepi container),
+ * sehingga tidak pernah menyentuh/mel keluar dari sudut melengkung container.
+ * Track tetap 10px agar area klik/tarik scrollbar tetap nyaman.
  */
 ::-webkit-scrollbar-thumb {
   background-color: var(--hafta-200);
@@ -497,6 +498,22 @@ input:-webkit-autofill {
 }
 
 [data-role]:not([data-role='USER']) .skeleton-staff-only {
+  display: block;
+}
+
+/* Dashboard home memisahkan skeleton Superadmin (System Control Center) dari
+ * skeleton staff lain. Hanya dipakai oleh app/dashboard/loading.tsx agar
+ * halaman lain yang memakai `.skeleton-staff-only` tidak terpengaruh. */
+.skeleton-dashboard-staff,
+.skeleton-dashboard-superadmin {
+  display: none;
+}
+
+[data-role]:not([data-role='USER']):not([data-role='SUPER_ADMIN']) .skeleton-dashboard-staff {
+  display: block;
+}
+
+[data-role='SUPER_ADMIN'] .skeleton-dashboard-superadmin {
   display: block;
 }
 
@@ -647,4 +664,3 @@ input:-webkit-autofill {
 body:has([data-error-surface]) [data-floating-whatsapp] {
   display: none;
 }
-
