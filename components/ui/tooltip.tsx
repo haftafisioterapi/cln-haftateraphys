@@ -54,7 +54,7 @@ function TooltipContent({
         collisionPadding={collisionPadding}
         arrowPadding={8}
         className="isolate outline-none"
-        style={{ zIndex: OVERLAY_Z_INDEX.tooltip }}
+        style={{ zIndex: OVERLAY_Z_INDEX.insideOverlay }}
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
