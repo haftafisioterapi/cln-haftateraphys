@@ -1,4 +1,6 @@
+import { open, readFile, stat } from 'node:fs/promises';
 import { AwsClient } from 'aws4fetch';
+import { createBackupOperationSignal } from '@/lib/backup/execution-budget';
 
 /**
  * Satu-satunya integrasi object storage aplikasi.
@@ -19,12 +21,18 @@ export type R2Config = {
 };
 
 export type R2ObjectHead = {
-  size: number;
+  size: number | null;
   etag: string | null;
   lastModified: string | null;
   contentType: string | null;
   headers: Headers;
 };
+
+export function parseR2ContentLength(value: string | null): number | null {
+  if (value === null || !/^\d+$/.test(value.trim())) return null;
+  const size = Number(value);
+  return Number.isSafeInteger(size) ? size : null;
+}
 
 export type R2ObjectSummary = {
   key: string;
@@ -219,6 +227,7 @@ export async function putObjectTo(config: R2Config, params: PutObjectParams) {
     // Buffer/typed array adalah BodyInit yang valid saat runtime; tipe DOM
     // membatasi ArrayBufferView ke ArrayBuffer (bukan SharedArrayBuffer).
     body: params.body as BodyInit,
+    signal: createBackupOperationSignal(30 * 60_000),
   });
 
   if (!response.ok) {
@@ -227,24 +236,31 @@ export async function putObjectTo(config: R2Config, params: PutObjectParams) {
   return response;
 }
 
-export async function getObjectFrom(config: R2Config, key: string) {
+export async function getObjectFrom(config: R2Config, key: string, signal?: AbortSignal, prefixBytes?: number) {
   const client = createR2Client(config);
-  const response = await client.fetch(buildObjectUrl(config, key), { method: 'GET' });
+  const response = await client.fetch(buildObjectUrl(config, key), {
+    method: 'GET',
+    headers: prefixBytes ? { Range: `bytes=0-${prefixBytes - 1}` } : undefined,
+    signal: signal ?? createBackupOperationSignal(30 * 60_000),
+  });
   if (!response.ok || !response.body) {
     throw new Error(`Objek tidak dapat diambil (${response.status}).`);
   }
   return response;
 }
 
-export async function headObjectFrom(config: R2Config, key: string): Promise<R2ObjectHead | null> {
+export async function headObjectFrom(config: R2Config, key: string, signal?: AbortSignal): Promise<R2ObjectHead | null> {
   const client = createR2Client(config);
-  const response = await client.fetch(buildObjectUrl(config, key), { method: 'HEAD' });
+  const response = await client.fetch(buildObjectUrl(config, key), {
+    method: 'HEAD',
+    signal: signal ?? createBackupOperationSignal(60_000),
+  });
   if (response.status === 404) return null;
   if (!response.ok) {
     throw new Error(`Metadata objek tidak dapat dibaca (${response.status}).`);
   }
   return {
-    size: Number(response.headers.get('content-length') ?? 0),
+    size: parseR2ContentLength(response.headers.get('content-length')),
     etag: response.headers.get('etag'),
     lastModified: response.headers.get('last-modified'),
     contentType: response.headers.get('content-type'),
@@ -254,15 +270,145 @@ export async function headObjectFrom(config: R2Config, key: string): Promise<R2O
 
 export async function deleteObjectFrom(config: R2Config, key: string) {
   const client = createR2Client(config);
-  const response = await client.fetch(buildObjectUrl(config, key), { method: 'DELETE' });
+  const response = await client.fetch(buildObjectUrl(config, key), {
+    method: 'DELETE',
+    signal: createBackupOperationSignal(60_000),
+  });
   if (!response.ok && response.status !== 404) {
     throw new Error(`Gagal menghapus objek (${response.status}).`);
   }
 }
 
+const MULTIPART_PART_SIZE = 8 * 1024 * 1024;
+
+function readXmlTag(xml: string, tag: string) {
+  return readTag(xml, tag);
+}
+
+/**
+ * Upload a file without loading it fully into memory. Small objects use a
+ * single PUT; larger objects use S3 multipart upload with abort-on-failure.
+ * This is the canonical upload path for backup artifacts.
+ */
+export async function putFileTo(
+  config: R2Config,
+  params: {
+    key: string;
+    filePath: string;
+    contentType?: string;
+    headers?: Record<string, string>;
+  },
+): Promise<{ size: number; etag: string | null }> {
+  const info = await stat(params.filePath);
+  const client = createR2Client(config);
+  const baseUrl = buildObjectUrl(config, params.key);
+
+  if (info.size <= MULTIPART_PART_SIZE) {
+    const response = await putObjectTo(config, {
+      key: params.key,
+      body: await readFile(params.filePath),
+      contentType: params.contentType,
+      headers: params.headers,
+    });
+    return { size: info.size, etag: response.headers.get('etag') };
+  }
+
+  const createUrl = new URL(baseUrl);
+  createUrl.searchParams.set('uploads', '');
+  const createResponse = await client.fetch(createUrl.toString(), {
+    method: 'POST',
+    headers: { ...(params.headers ?? {}), ...(params.contentType ? { 'content-type': params.contentType } : {}) },
+    signal: createBackupOperationSignal(60_000),
+  });
+  if (!createResponse.ok) {
+    throw new Error(`Gagal memulai multipart upload (${createResponse.status}).`);
+  }
+  const uploadId = readXmlTag(await createResponse.text(), 'UploadId');
+  if (!uploadId) throw new Error('Multipart upload tidak mengembalikan UploadId.');
+
+  const handle = await open(params.filePath, 'r');
+  const parts: { partNumber: number; etag: string }[] = [];
+  try {
+    let partNumber = 1;
+    let position = 0;
+    while (position < info.size) {
+      const length = Math.min(MULTIPART_PART_SIZE, info.size - position);
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, position);
+      if (bytesRead !== length) throw new Error('File backup berubah saat diunggah.');
+      const partUrl = new URL(baseUrl);
+      partUrl.searchParams.set('partNumber', String(partNumber));
+      partUrl.searchParams.set('uploadId', uploadId);
+      const partResponse = await client.fetch(partUrl.toString(), {
+        method: 'PUT',
+        body: buffer,
+        signal: createBackupOperationSignal(30 * 60_000),
+      });
+      if (!partResponse.ok) {
+        throw new Error(`Gagal mengunggah bagian ${partNumber} (${partResponse.status}).`);
+      }
+      const etag = partResponse.headers.get('etag');
+      if (!etag) throw new Error(`Bagian ${partNumber} tidak mengembalikan ETag.`);
+      parts.push({ partNumber, etag });
+      partNumber += 1;
+      position += length;
+    }
+
+    const completeUrl = new URL(baseUrl);
+    completeUrl.searchParams.set('uploadId', uploadId);
+    const completeBody = `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUpload>${parts
+      .map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${part.etag}</ETag></Part>`)
+      .join('')}</CompleteMultipartUpload>`;
+    const completeResponse = await client.fetch(completeUrl.toString(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/xml' },
+      body: completeBody,
+      signal: createBackupOperationSignal(60_000),
+    });
+    if (!completeResponse.ok) {
+      throw new Error(`Gagal menyelesaikan multipart upload (${completeResponse.status}).`);
+    }
+    const etag = readXmlTag(await completeResponse.text(), 'ETag');
+    return { size: info.size, etag };
+  } catch (error) {
+    try {
+      const abortUrl = new URL(baseUrl);
+      abortUrl.searchParams.set('uploadId', uploadId);
+      await client.fetch(abortUrl.toString(), {
+        method: 'DELETE',
+        signal: createBackupOperationSignal(30_000),
+      });
+    } catch {
+      // Best-effort abort; the bucket lifecycle rule must still clean up.
+    }
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Short-lived presigned GET. Callers must never persist or log the URL. */
+export async function createPresignedGetUrl(config: R2Config, key: string, expiresSeconds: number) {
+  const safeSeconds = Math.max(10, Math.min(900, Math.trunc(expiresSeconds)));
+  const client = createR2Client(config);
+  const url = new URL(buildObjectUrl(config, key));
+  url.searchParams.set('X-Amz-Expires', String(safeSeconds));
+  const signed = await client.sign(url.toString(), {
+    method: 'GET',
+    aws: { signQuery: true },
+  });
+  return { url: signed.url, expiresSeconds: safeSeconds };
+}
+
+export class R2ListError extends Error {
+  constructor(readonly status: number) {
+    super(`Daftar objek tidak dapat dibaca (${status}).`);
+  }
+}
+
 export async function listObjectsFrom(
   config: R2Config,
-  params?: { prefix?: string; continuationToken?: string; maxKeys?: number },
+  params?: { prefix?: string; continuationToken?: string; maxKeys?: number; signal?: AbortSignal; redirect?: RequestRedirect },
 ): Promise<R2ListPage> {
   const client = createR2Client(config);
   const url = new URL(`${config.endpoint}/${encodeURIComponent(config.bucket)}`);
@@ -273,9 +419,13 @@ export async function listObjectsFrom(
     url.searchParams.set('continuation-token', params.continuationToken);
   }
 
-  const response = await client.fetch(url.toString(), { method: 'GET' });
+  const response = await client.fetch(url.toString(), {
+    method: 'GET',
+    redirect: params?.redirect,
+    signal: params?.signal ?? createBackupOperationSignal(5 * 60_000),
+  });
   if (!response.ok) {
-    throw new Error(`Daftar objek tidak dapat dibaca (${response.status}).`);
+    throw new R2ListError(response.status);
   }
   return parseListObjectsXml(await response.text());
 }

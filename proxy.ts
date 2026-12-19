@@ -15,6 +15,12 @@ import {
   decideMaintenance,
   getMaintenanceFlags,
   isMaintenanceExemptPath,
+  isAllowedDuringRecoveryFreeze,
+  getRecoveryFreezeState,
+  isRecoveryWriteFrozen,
+  recoveryFreezeResponse,
+  getRecoveryQuarantineGate,
+  isAllowedDuringRecoveryQuarantine,
 } from '@/lib/maintenance';
 
 /**
@@ -80,6 +86,33 @@ export async function proxy(request: NextRequest) {
   const host = request.headers.get('host') ?? '';
   const pathname = request.nextUrl.pathname;
 
+  if (['GET', 'HEAD'].includes(request.method) && (pathname === '/favicon.ico' || pathname.startsWith('/images/'))) {
+    return NextResponse.next();
+  }
+  const freezeState = await getRecoveryFreezeState();
+  const quarantineState = await getRecoveryQuarantineGate();
+  const quarantined = quarantineState.status === 'ACTIVE' || quarantineState.status === 'UNAVAILABLE';
+  if (quarantined && !isAllowedDuringRecoveryQuarantine(pathname, request.method)) {
+    if (['GET', 'HEAD'].includes(request.method) && !pathname.startsWith('/api/')) {
+      return NextResponse.redirect(new URL('/maintenance', request.url), 307);
+    }
+    return recoveryFreezeResponse();
+  }
+  const recoveryFrozen = isRecoveryWriteFrozen() || freezeState.status === 'ACTIVE';
+  if (freezeState.status === 'UNAVAILABLE' &&
+      !(['GET', 'HEAD'].includes(request.method) && ['/maintenance', '/login', '/api/auth/get-session', '/api/health'].includes(pathname))) {
+    if (['GET', 'HEAD'].includes(request.method) && !pathname.startsWith('/api/')) {
+      return NextResponse.redirect(new URL('/maintenance', request.url), 307);
+    }
+    return recoveryFreezeResponse();
+  }
+  if (recoveryFrozen && !isAllowedDuringRecoveryFreeze(pathname, request.method)) {
+    if (['GET', 'HEAD'].includes(request.method) && !pathname.startsWith('/api/')) {
+      return NextResponse.redirect(new URL('/maintenance', request.url), 307);
+    }
+    return recoveryFreezeResponse();
+  }
+
   // Aset PDF.js Generic Viewer (`/pdfjs/**`) adalah dokumen terpisah dengan
   // kebutuhan CSP sendiri: module script tanpa nonce + WASM. Beri header CSP
   // khusus viewer, bukan CSP aplikasi (yang berbasis nonce & strict-dynamic).
@@ -99,10 +132,9 @@ export async function proxy(request: NextRequest) {
     return new NextResponse('Not Found', { status: 404 });
   }
 
-  const flags = await getMaintenanceFlags();
-  const decision = decideMaintenance({ flags });
+  const decision = recoveryFrozen ? null : decideMaintenance({ flags: await getMaintenanceFlags() });
 
-  if (decision.mode === 'maintenance' && !isMaintenanceExemptPath(pathname)) {
+  if (decision?.mode === 'maintenance' && !isMaintenanceExemptPath(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = '/maintenance';
     url.search = '';
@@ -129,5 +161,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|images).*)'],
+  matcher: ['/((?!_next/static/|_next/image$).*)'],
 };

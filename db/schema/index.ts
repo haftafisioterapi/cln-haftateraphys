@@ -16,3 +16,4 @@ export * from './therapy-progress';
 export * from './audit-logs';
 export * from './app-settings';
 export * from './rate-limit';
+export * from './backup';
