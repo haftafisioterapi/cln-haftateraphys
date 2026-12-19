@@ -271,7 +271,7 @@ export function BackupHistoryPanel({
           <div className="min-w-0 space-y-1.5">
             <Label htmlFor="backup-from">Tanggal mulai</Label>
             <DatePicker
-              triggerId="backup-from"
+              id="backup-from"
               value={dates.from}
               maxDate={dates.to || undefined}
               placeholder="Pilih tanggal"
@@ -282,7 +282,7 @@ export function BackupHistoryPanel({
           <div className="min-w-0 space-y-1.5">
             <Label htmlFor="backup-to">Tanggal akhir</Label>
             <DatePicker
-              triggerId="backup-to"
+              id="backup-to"
               value={dates.to}
               minDate={dates.from || undefined}
               placeholder="Pilih tanggal"
