@@ -214,9 +214,10 @@ describe('worker queue guards', () => {
   it('can scope the cloud backup worker to backup, verify, and retention operations', async () => {
     query.mockResolvedValueOnce({ rows: [] });
     expect(await claimNextJob('actions-worker', 300, ['BACKUP', 'VERIFY', 'RETENTION'])).toBeNull();
-    const [statement, bindings] = query.mock.calls.find(([candidate]) =>
-      candidate.includes('select "backup_jobs"."id"')) ?? ['', []];
-    expect(statement).toContain('"operation" in');
+    const call = query.mock.calls.find(([candidate]) => candidate.includes('from "backup_jobs"'));
+    expect(call).toBeDefined();
+    const [statement, bindings] = call ?? ['', []];
+    expect(statement).toContain('"backup_jobs"."operation" in');
     expect(bindings).toEqual(expect.arrayContaining(['BACKUP', 'VERIFY', 'RETENTION']));
   });
 

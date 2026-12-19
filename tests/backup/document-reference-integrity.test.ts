@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const query = vi.hoisted(() => vi.fn());
-vi.mock('@neondatabase/serverless', () => ({ neon: () => query }));
+vi.mock('@neondatabase/serverless', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@neondatabase/serverless')>()),
+  neon: () => query,
+}));
 
 import { inspectRestoredDocumentReferences, resolveRestoredDocumentMimeType } from '@/lib/backup/restore';
 
