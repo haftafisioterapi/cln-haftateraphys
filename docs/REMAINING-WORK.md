@@ -216,6 +216,12 @@ pekerjaan lanjutan.
       run sebelumnya tidak diulang. Perubahan ini belum dijalankan di runner
       cloud. Targeted lint, TypeScript, 38 regression tests, dan
       `git diff --check` lulus.
+- [ ] Untuk satu execution yang baru di-ACC owner pada 2026-12-21, workflow
+      diagnostic memastikan `/usr/lib/postgresql/18/bin/psql` tersedia. Bila
+      runner belum memilikinya, step ephemeral memasang `postgresql-client-18`
+      dari repositori resmi PGDG, lalu menolak client bukan major 18. Belum
+      dijalankan; jangan menganggap instalasi atau comparison ini lulus sebelum
+      run manual tersebut selesai.
 - [ ] Root cause runner masih belum dapat dibuktikan: stderr asli dari
       `50751108671` tidak disimpan (sesuai sanitasi), sehingga tidak bisa
       diklasifikasikan lagi setelah run. Direct system-client comparison juga

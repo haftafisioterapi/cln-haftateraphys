@@ -400,9 +400,9 @@ async function runDirectDatabaseDiagnostic() {
   const appIdentityMatches = application?.connection === true && application.database === EXPECTED_DATABASE && application.role === EXPECTED_ROLE;
   const bundledIdentityMatches = Boolean(bundledPsql?.identity?.querySucceeded && bundledPsql.identity.databaseMatches && bundledPsql.identity.roleMatches);
   const systemIdentityMatches = Boolean(systemPsql?.identity?.querySucceeded && systemPsql.identity.databaseMatches && systemPsql.identity.roleMatches);
-  const schemaOnly = bundledIdentityMatches && appIdentityMatches && applicationUrl
+  const schemaOnly = bundledIdentityMatches && systemIdentityMatches && appIdentityMatches && applicationUrl
     ? await verifyPgDumpSchemaOnly(applicationUrl)
-    : { valid: false, diagnostic: null, skipped: 'Bundled psql dan application connection belum sama-sama lulus expected identity.' };
+    : { valid: false, diagnostic: null, skipped: 'Bundled/system psql dan application helper belum sama-sama lulus expected identity.' };
 
   const report = {
     mode: 'diagnostic-only',
