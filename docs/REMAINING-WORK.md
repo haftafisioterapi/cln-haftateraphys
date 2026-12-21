@@ -144,9 +144,18 @@ pekerjaan lanjutan.
       parameter URI yang ditolak, dan TLS/sertifikat. Regression test terarah
       `tests/backup/security.test.ts` lulus (34 test), bersama lint, typecheck,
       `git diff --check`, serta GitHub CI (typecheck, unit tests, build, lint).
-      Perubahan belum dijalankan pada worker cloud karena run terakhir memakai
-      source `832b6fc` dan menghasilkan diagnostic generik. Worker tetap
-      `disabled_manually`; belum ada bukti cloud untuk kategori transport baru.
+- [ ] Controlled run `50728406945` memakai `develop@e7a5cdc` (HEAD yang memuat
+      diagnostic patch; CI lulus). Worker diaktifkan hanya untuk dispatch manual
+      dan langsung dijeda; tidak ada cron run tambahan. Verifier tetap memberi
+      `DIRECT_DATABASE_CONNECTION` FAIL dengan diagnostic generik meskipun
+      kategori transport, URI, TLS, channel binding, dan autentikasi telah
+      ditambahkan. Run berhenti sebelum scheduler/queue worker. Pemeriksaan
+      database sesudah run menunjukkan `ESBLBM` masih `QUEUED` (`attempt=0`,
+      `retryCount=0`), `MT82HH` masih `CANCELLED`, dan satu backup job aktif.
+      Worker `disabled_manually`; `pg_dump` aktual, enkripsi arsip, upload,
+      manifest/signature/checksum, provenance, heartbeat, dan COMPLETED/VERIFIED
+      belum tercapai. Diagnostic stderr runner tetap belum cukup spesifik;
+      jangan dispatch tambahan tanpa persetujuan owner.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
