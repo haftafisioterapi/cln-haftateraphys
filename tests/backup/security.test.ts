@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection, safePgDumpErrorSummary } from '@/lib/backup/postgres';
+import { assertIsolatedRestoreTarget, buildPostgresConnectionEnvironment, describeDatabaseTarget, parsePostgresConnection, safePgDumpErrorSummary } from '@/lib/backup/postgres';
 import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
 import { PERMISSIONS } from '@/lib/permissions/constants';
@@ -33,6 +33,25 @@ describe('postgres connection handling', () => {
   it('escapes pgpass separators', () => {
     const parsed = parsePostgresConnection('postgresql://user:p%3Aass%5Cword@localhost:5432/db');
     expect(parsed.pgpassLine).toContain('p\\:ass\\\\word');
+  });
+
+  it('preserves TLS and channel binding while using only the protected password file', () => {
+    const parsed = parsePostgresConnection(
+      'postgresql://user:p%40ss%3Aword@localhost:5432/db?sslmode=verify-full&channel_binding=require',
+    );
+    const env = buildPostgresConnectionEnvironment(parsed, '/private/pgpass');
+    const safeUrl = new URL(parsed.sanitizedUrl);
+
+    expect(parsed.password).toBe('p@ss:word');
+    expect(parsed.pgpassLine).toContain('p@ss\\:word');
+    expect(safeUrl.searchParams.get('sslmode')).toBe('verify-full');
+    expect(safeUrl.searchParams.get('channel_binding')).toBe('require');
+    expect(env).toMatchObject({
+      PGPASSFILE: '/private/pgpass',
+      PGSSLMODE: 'verify-full',
+      PGCHANNELBINDING: 'require',
+    });
+    expect(env).not.toHaveProperty('PGPASSWORD');
   });
 
   it('refuses a test restore target that equals the application database', () => {

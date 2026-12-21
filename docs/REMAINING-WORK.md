@@ -187,6 +187,40 @@ pekerjaan lanjutan.
       akar masalah** (mis. autentikasi/negosiasi libpq belum dapat dipisahkan).
       Diagnostic-only run tidak memanggil scheduler atau membaca/meng-claim
       queue. Jangan jalankan diagnostic cloud berikutnya tanpa ACC baru.
+- [x] Follow-up source audit (tanpa cloud dispatch): `2d9fa66` berisi evidence
+      terdahulu saja. Source pada `7a16d34` memanggil `resolvePostgresExecutable`
+      untuk direct `psql` dan helper aplikasi, jadi keduanya memakai binary
+      bundled yang sama; hasil run `50751108671` belum membandingkan system
+      client independen. Paket terkunci `@equin/pg-client-linux-x64@18.7.1`
+      menyatakan libpq statically linked. Pemeriksaan ELF lokal terhadap file
+      paket Linux mencatat dynamic dependencies `libm.so.6` dan `libc.so.6`,
+      tanpa `libpq.so`, `libssl.so` atau `libcrypto.so`; jadi `found=false` /
+      `not-dynamically-resolved` bukan bukti shared libpq yang hilang. Client
+      MacPorts lokal `psql 18.7` memakai `libpq.5.dylib` dan OpenSSL 3 dinamis,
+      tetapi perbedaan OS membuatnya bukan pembanding runtime Linux.
+- [x] Koneksi direct masih membawa `sslmode` dan `channel_binding` dalam URI
+      sanitized yang diberikan ke libpq; tidak adanya `PGCHANNELBINDING` pada
+      environment sebelumnya tidak membuktikan parameter terbuang. Source kini
+      juga memetakan query `channel_binding` ke `PGCHANNELBINDING` secara
+      eksplisit, menghapus `PGPASSWORD` kosong dan memakai `PGPASSFILE` saja.
+      Test mengunci TLS/channel binding, percent-decoding dan quoting password
+      pgpass, serta tidak adanya `PGPASSWORD`. Perbaikan ini menghilangkan
+      ambiguitas config, tetapi belum membuktikan penyebab exit 2 sebelumnya.
+- [x] Diagnostic source kini menjalankan bundled `psql`, client system
+      `psql` yang berbeda bila tersedia dan major-compatible, serta helper
+      aplikasi sebagai jalur terpisah. Tidak ada pembuatan resource atau
+      dependency. Diagnostic dipisah ke workflow manual
+      `.github/workflows/direct-database-diagnostic.yml`; `.github/workflows/ci.yml`
+      selalu menjalankan quality gate normal pada push/PR tanpa diagnostic job
+      atau kondisi skip. DNS/TCP/TLS probes dihapus dari diagnostic agar PASS
+      run sebelumnya tidak diulang. Perubahan ini belum dijalankan di runner
+      cloud. Targeted lint, TypeScript, 38 regression tests, dan
+      `git diff --check` lulus.
+- [ ] Root cause runner masih belum dapat dibuktikan: stderr asli dari
+      `50751108671` tidak disimpan (sesuai sanitasi), sehingga tidak bisa
+      diklasifikasikan lagi setelah run. Direct system-client comparison juga
+      belum dijalankan. Tidak ada diagnostic cloud tambahan dalam perubahan ini;
+      worker operasional tetap disabled dan backup acceptance tetap tertunda.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,

@@ -5,12 +5,9 @@
 import { loadBackupEnvironment } from './load-env';
 import { neon } from '@neondatabase/serverless';
 import { spawn } from 'node:child_process';
-import { lookup } from 'node:dns/promises';
-import { access, constants, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createConnection } from 'node:net';
-import { basename, delimiter, isAbsolute, join } from 'node:path';
+import { access, constants, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { connect as tlsConnect } from 'node:tls';
 import { listObjectsFrom } from '@/lib/storage/r2';
 import {
   getBackupConfigStatus,
@@ -174,7 +171,7 @@ function escapePgpass(value: string): string {
   return value.replace(/([\\:])/g, '\\$1');
 }
 
-async function runNativePsqlIdentity(databaseUrl: string): Promise<NativePsqlDiagnostic> {
+async function runNativePsqlIdentity(databaseUrl: string, executable: string): Promise<NativePsqlDiagnostic> {
   let connection: NativeConnection;
   try {
     connection = parseNativeConnection(databaseUrl);
@@ -191,12 +188,12 @@ async function runNativePsqlIdentity(databaseUrl: string): Promise<NativePsqlDia
     const env: Record<string, string> = {
       ...processEnvironmentBase(),
       PGPASSFILE: pgpassPath,
-      PGPASSWORD: '',
       PGHOST: connection.host,
       PGPORT: connection.port,
       PGDATABASE: connection.database,
       PGUSER: connection.user,
       PGSSLMODE: connection.sslmode,
+      ...(connection.channelBinding ? { PGCHANNELBINDING: connection.channelBinding } : {}),
       PGCONNECT_TIMEOUT: '20',
       PGCLIENTENCODING: 'UTF8',
       PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
@@ -219,8 +216,8 @@ async function runNativePsqlIdentity(databaseUrl: string): Promise<NativePsqlDia
     }
     return {
       process: {
-        executable: basename(resolvePostgresExecutable('psql')),
-        executableAbsolute: isAbsolute(resolvePostgresExecutable('psql')),
+        executable: basename(executable),
+        executableAbsolute: isAbsolute(executable),
         ...evidence,
         environmentKeys: Object.keys(env).sort(),
       },
@@ -232,97 +229,78 @@ async function runNativePsqlIdentity(databaseUrl: string): Promise<NativePsqlDia
   }
 }
 
-function probeTcp(host: string, port: number, timeoutMs = 5_000): Promise<{ connected: boolean; errorCode: string | null }> {
-  return new Promise((resolve) => {
-    const socket = createConnection({ host, port: Number(port) });
-    let settled = false;
-    const finish = (connected: boolean, errorCode: string | null) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve({ connected, errorCode });
-    };
-    socket.setTimeout(timeoutMs, () => finish(false, 'ETIMEDOUT'));
-    socket.once('connect', () => finish(true, null));
-    socket.once('error', (error) => finish(false, safeSpawnCode(error)));
-  });
-}
-
-function probePostgresTls(host: string, port: number, timeoutMs = 7_000): Promise<{
-  sslRequestAccepted: boolean | null;
-  authorized: boolean;
-  protocol: string | null;
-  errorCode: string | null;
-}> {
-  return new Promise((resolve) => {
-    const socket = createConnection({ host, port: Number(port) });
-    let secureSocket: ReturnType<typeof tlsConnect> | null = null;
-    let settled = false;
-    let sslRequestAccepted: boolean | null = null;
-    const timer = setTimeout(() => finish(false, null, 'ETIMEDOUT'), timeoutMs);
-    timer.unref();
-    const finish = (authorized: boolean, protocol: string | null, errorCode: string | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      secureSocket?.destroy();
-      socket.destroy();
-      resolve({ sslRequestAccepted, authorized, protocol, errorCode });
-    };
-    socket.once('error', (error) => finish(false, null, safeSpawnCode(error)));
-    socket.once('connect', () => {
-      // PostgreSQL SSLRequest: length 8 followed by protocol code 80877103.
-      socket.write(Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]));
-    });
-    socket.once('data', (chunk: Buffer) => {
-      sslRequestAccepted = chunk[0] === 0x53;
-      if (!sslRequestAccepted) {
-        finish(false, null, chunk[0] === 0x4e ? 'TLS_NOT_SUPPORTED' : 'INVALID_SSL_RESPONSE');
-        return;
-      }
-      socket.pause();
-      if (chunk.length > 1) socket.unshift(chunk.subarray(1));
-      secureSocket = tlsConnect({ socket, servername: host, rejectUnauthorized: true });
-      secureSocket.once('secureConnect', () => finish(secureSocket?.authorized ?? false, secureSocket?.getProtocol() ?? null, null));
-      secureSocket.once('error', (error) => finish(false, null, safeSpawnCode(error)));
-    });
-  });
-}
-
-async function inspectNetwork(host: string, port: string) {
-  let addresses: Array<{ address: string; family: number }> = [];
-  let dnsErrorCode: string | null = null;
-  try {
-    addresses = await lookup(host, { all: true, verbatim: true });
-  } catch (error) {
-    dnsErrorCode = safeSpawnCode(error);
-  }
-  const tcp = await probeTcp(host, Number(port));
-  const tls = await probePostgresTls(host, Number(port));
-  return {
-    dns: { resolved: addresses.length > 0, addressCount: addresses.length,
-      ipv4Count: addresses.filter((address) => address.family === 4).length,
-      ipv6Count: addresses.filter((address) => address.family === 6).length, errorCode: dnsErrorCode },
-    tcp: { ...tcp, port: Number(port) },
-    tls,
-  };
-}
-
 async function inspectLibpq(psqlExecutable: string) {
+  let packageDeclaresStaticLibpq = false;
+  try {
+    const packageJsonPath = join(dirname(dirname(dirname(psqlExecutable))), 'package.json');
+    const metadata: unknown = JSON.parse(await readFile(packageJsonPath, 'utf8'));
+    packageDeclaresStaticLibpq = typeof metadata === 'object' && metadata !== null && 'description' in metadata &&
+      typeof metadata.description === 'string' && /libpq statically linked/i.test(metadata.description);
+  } catch {
+    packageDeclaresStaticLibpq = false;
+  }
   const ldd = await captureProcess('ldd', [psqlExecutable], processEnvironmentBase(), 5_000);
-  if (ldd.spawnErrorCode || ldd.exitCode !== 0) return { found: false, version: null, probe: 'ldd-unavailable' };
-  const libraryPath = ldd.stdout.match(/^\s*libpq\.so(?:\.[\d.]+)?\s+=>\s+(\/[^\s]+)/m)?.[1];
-  if (!libraryPath || libraryPath === 'not') return { found: false, version: null, probe: 'not-dynamically-resolved' };
+  if (ldd.spawnErrorCode || ldd.exitCode !== 0) {
+    return { found: false, version: null, linkage: packageDeclaresStaticLibpq ? 'static-per-package-metadata' : 'unverified',
+      opensslDynamicDependencies: [], probe: 'ldd-unavailable' };
+  }
+  const libraryMatch = ldd.stdout.match(/^\s*libpq\.so(?:\.[\d.]+)?\s+=>\s+([^\s]+)/m);
+  const libraryPath = libraryMatch?.[1];
+  const opensslDynamicDependencies = [...new Set(
+    ldd.stdout.match(/^\s*lib(?:ssl|crypto)\.so(?:\.[\d.]+)?/gm)?.map((line) => line.trim()) ?? [],
+  )].sort();
+  if (libraryPath === 'not') {
+    return { found: false, version: null, linkage: 'missing-shared-libpq',
+      opensslDynamicDependencies, probe: 'ldd-missing-shared-libpq' };
+  }
+  if (!libraryPath) {
+    return { found: false, version: null,
+      linkage: packageDeclaresStaticLibpq ? 'static-per-package-metadata' : 'no-shared-libpq-detected',
+      opensslDynamicDependencies, probe: 'ldd-no-shared-libpq' };
+  }
   const python = await captureProcess('python3', [
     '-c', 'import ctypes,sys; print(ctypes.CDLL(sys.argv[1]).PQlibVersion())', libraryPath,
   ], processEnvironmentBase(), 5_000);
   const numericVersion = python.exitCode === 0 ? Number(python.stdout.trim()) : NaN;
   return {
     found: true,
+    linkage: 'shared',
     version: Number.isInteger(numericVersion) && numericVersion > 0
       ? `${Math.floor(numericVersion / 10000)}.${numericVersion % 10000}` : null,
+    opensslDynamicDependencies,
     probe: python.exitCode === 0 ? 'PQlibVersion' : 'version-probe-unavailable',
   };
+}
+
+async function resolveSystemPsql(bundledExecutable: string): Promise<string | null> {
+  const bundledPath = isAbsolute(bundledExecutable) ? bundledExecutable : null;
+  let bundledRealPath: string | null = null;
+  if (bundledPath) {
+    try {
+      bundledRealPath = await realpath(bundledPath);
+    } catch {
+      bundledRealPath = null;
+    }
+  }
+  for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+    const candidate = join(directory, 'psql');
+    try {
+      await access(candidate, constants.X_OK);
+      const candidateRealPath = await realpath(candidate);
+      if (bundledRealPath && candidateRealPath === bundledRealPath) continue;
+      return candidate;
+    } catch {
+      // Continue searching PATH without revealing candidate paths.
+    }
+  }
+  return null;
+}
+
+async function inspectClientVersion(executable: string | null): Promise<string | null> {
+  if (!executable) return null;
+  const result = await captureProcess(executable, ['--version'], processEnvironmentBase(), 5_000);
+  if (result.spawnErrorCode || result.exitCode !== 0) return null;
+  return result.stdout.match(/\(PostgreSQL\)\s+([0-9]+(?:\.[0-9]+){1,2})/)?.[1] ?? null;
 }
 
 async function runDirectDatabaseDiagnostic() {
@@ -404,13 +382,27 @@ async function runDirectDatabaseDiagnostic() {
       nativeConnection = null;
     }
   }
-  const network = nativeConnection ? await inspectNetwork(nativeConnection.host, nativeConnection.port) : null;
-  const native = rawUrl ? await runNativePsqlIdentity(rawUrl) : null;
+  const bundledPsqlPath = psqlExecutable.resolved ? resolvePostgresExecutable('psql') : null;
+  const systemPsqlPath = bundledPsqlPath ? await resolveSystemPsql(bundledPsqlPath) : null;
+  const [bundledPsql, systemPsqlVersion] = rawUrl
+    ? await Promise.all([
+      bundledPsqlPath ? runNativePsqlIdentity(rawUrl, bundledPsqlPath) : Promise.resolve(null),
+      inspectClientVersion(systemPsqlPath),
+    ])
+    : [null, null];
+  const bundledMajorVersion = psqlVersion?.match(/PostgreSQL\)\s+([0-9]+)/)?.[1] ?? null;
+  const systemMajorVersion = systemPsqlVersion?.split('.')[0] ?? null;
+  const systemPsqlCompatible = systemPsqlPath !== null && bundledMajorVersion !== null && systemMajorVersion === bundledMajorVersion;
+  const systemPsql = rawUrl && systemPsqlPath && systemPsqlCompatible
+    ? await runNativePsqlIdentity(rawUrl, systemPsqlPath)
+    : null;
   const application = applicationUrl ? await verifyPgDumpReadiness(applicationUrl) : null;
   const appIdentityMatches = application?.connection === true && application.database === EXPECTED_DATABASE && application.role === EXPECTED_ROLE;
-  const schemaOnly = native?.identity?.querySucceeded && native.identity.databaseMatches && native.identity.roleMatches && appIdentityMatches && applicationUrl
+  const bundledIdentityMatches = Boolean(bundledPsql?.identity?.querySucceeded && bundledPsql.identity.databaseMatches && bundledPsql.identity.roleMatches);
+  const systemIdentityMatches = Boolean(systemPsql?.identity?.querySucceeded && systemPsql.identity.databaseMatches && systemPsql.identity.roleMatches);
+  const schemaOnly = bundledIdentityMatches && appIdentityMatches && applicationUrl
     ? await verifyPgDumpSchemaOnly(applicationUrl)
-    : { valid: false, diagnostic: null, skipped: 'Native dan application connection belum sama-sama lulus expected identity.' };
+    : { valid: false, diagnostic: null, skipped: 'Bundled psql dan application connection belum sama-sama lulus expected identity.' };
 
   const report = {
     mode: 'diagnostic-only',
@@ -427,13 +419,20 @@ async function runDirectDatabaseDiagnostic() {
       platform: process.platform,
       architecture: process.arch,
       psql: { ...psqlExecutable, version: psqlVersion },
+      systemPsql: {
+        resolved: systemPsqlPath !== null,
+        compatibleWithBundledMajor: systemPsqlCompatible,
+        sameExecutableAsBundled: systemPsqlPath !== null && bundledPsqlPath !== null &&
+          (!isAbsolute(bundledPsqlPath) || await realpath(systemPsqlPath).then((path) => path === bundledPsqlPath).catch(() => false)),
+        version: systemPsqlVersion,
+      },
       pgDump: { ...pgDumpExecutable, version: pgDumpVersion },
       pgRestore: { ...pgRestoreExecutable, version: pgRestoreVersion },
       libpq,
     },
     urlStructure: format,
-    network,
-    nativePsql: native,
+    bundledPsqlDirect: bundledPsql,
+    systemPsqlDirect: systemPsql,
     applicationHelper: application ? {
       connection: application.connection,
       identityMatches: appIdentityMatches,
@@ -445,14 +444,17 @@ async function runDirectDatabaseDiagnostic() {
       diagnostic: application.diagnostic,
     } : null,
     comparison: {
-      nativeQuerySucceeded: native?.identity?.querySucceeded ?? false,
+      bundledQuerySucceeded: bundledPsql?.identity?.querySucceeded ?? false,
+      systemPsqlAvailable: systemPsqlPath !== null,
+      systemQuerySucceeded: systemPsql?.identity?.querySucceeded ?? false,
       applicationQuerySucceeded: application?.connection ?? false,
-      bothMatchExpectedIdentity: Boolean(native?.identity?.databaseMatches && native.identity.roleMatches && appIdentityMatches),
+      bundledAndSystemMatchExpectedIdentity: bundledIdentityMatches && systemIdentityMatches,
+      allResolvedClientsMatchExpectedIdentity: bundledIdentityMatches && systemIdentityMatches && appIdentityMatches,
     },
     schemaOnly,
   };
   console.log(JSON.stringify(report));
-  if (!rawUrl || !format?.accepted || !native?.identity?.querySucceeded || !native.identity.databaseMatches || !native.identity.roleMatches || !application?.connection || !schemaOnly.valid) {
+  if (!rawUrl || !format?.accepted || !systemPsqlCompatible || !bundledIdentityMatches || !systemIdentityMatches || !appIdentityMatches || !schemaOnly.valid) {
     process.exitCode = 2;
   }
 }

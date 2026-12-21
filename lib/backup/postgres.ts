@@ -20,6 +20,7 @@ type ParsedConnection = {
   port: string;
   database: string;
   sslmode: string | null;
+  channelBinding: string | null;
   sanitizedUrl: string;
   pgpassLine: string;
 };
@@ -63,6 +64,7 @@ export function parsePostgresConnection(databaseUrl: string): ParsedConnection {
   const port = parsed.port || '5432';
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   const sslmode = parsed.searchParams.get('sslmode');
+  const channelBinding = parsed.searchParams.get('channel_binding');
 
   if ([user, password, host, database].some((value) => /[\r\n\0]/.test(value))) {
     throw new Error('URL database memiliki karakter kontrol.');
@@ -83,8 +85,26 @@ export function parsePostgresConnection(databaseUrl: string): ParsedConnection {
     port,
     database,
     sslmode,
+    channelBinding,
     sanitizedUrl: sanitized.toString(),
     pgpassLine: `${escapePgpass(host)}:${escapePgpass(port)}:${escapePgpass(database)}:${escapePgpass(user)}:${escapePgpass(password)}`,
+  };
+}
+
+export function buildPostgresConnectionEnvironment(
+  parsed: ParsedConnection,
+  pgpassPath: string,
+): Record<string, string> {
+  return {
+    PGPASSFILE: pgpassPath,
+    PGHOST: parsed.host,
+    PGPORT: parsed.port,
+    PGDATABASE: parsed.database,
+    PGUSER: parsed.user,
+    PGSSLMODE: parsed.sslmode ?? 'require',
+    ...(parsed.channelBinding ? { PGCHANNELBINDING: parsed.channelBinding } : {}),
+    PGCONNECT_TIMEOUT: '30',
+    PGCLIENTENCODING: 'UTF8',
   };
 }
 
@@ -279,18 +299,7 @@ async function withPgpass<T>(databaseUrl: string, run: (env: Record<string, stri
   const pgpassPath = join(directory, 'pgpass');
   try {
     await writeFile(pgpassPath, `${parsed.pgpassLine}\n`, { mode: 0o600 });
-    return await run({
-      PGPASSFILE: pgpassPath,
-      PGPASSWORD: '',
-      PGHOST: parsed.host,
-      PGPORT: parsed.port,
-      PGDATABASE: parsed.database,
-      PGUSER: parsed.user,
-      PGSSLMODE: parsed.sslmode ?? 'require',
-      // Avoid interactive password prompt and locale-dependent output.
-      PGCONNECT_TIMEOUT: '30',
-      PGCLIENTENCODING: 'UTF8',
-    });
+    return await run(buildPostgresConnectionEnvironment(parsed, pgpassPath));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
