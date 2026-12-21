@@ -275,17 +275,26 @@ pekerjaan lanjutan.
       manual dispatch default tidak menjalankan scheduler agar validasi antrean
       existing tidak membuat jadwal baru. Lint, typecheck, 40 targeted tests,
       YAML parse, dan `git diff --check` lulus.
-- [ ] Cloud acceptance untuk `BKP-20261221-ESBLBM` belum dijalankan. Worker
-      tetap `disabled_manually`; belum ada bukti dump, enkripsi, upload R2,
-      manifest/signature/checksum, provenance, heartbeat, atau
-      `COMPLETED / VERIFIED`. Jalankan satu dispatch manual queue-only setelah
-      CI lulus; jika gagal, jeda worker dan pertahankan diagnostic job.
+- [x] Cloud acceptance untuk `BKP-20261221-ESBLBM` lulus pada satu dispatch
+      queue-only `50790777003` dengan source `9784f41`; `run_scheduler=false`.
+      Preflight pada runner lulus 14/14, termasuk koneksi direct, privilege,
+      schema-only, dan psql/pg_dump/pg_restore PostgreSQL 18.7 dari toolchain
+      system yang sama. Worker melaporkan `completed BKP-20261221-ESBLBM:
+      Backup selesai dan terverifikasi.` Tidak ada scheduler invocation atau
+      job lain diproses. Implementasi menandai job COMPLETED sesudah upload
+      artefak terenkripsi, pemeriksaan signature manifest, checksum arsip
+      terenkripsi/plaintext, `pg_restore --list`, pencatatan verification,
+      dan heartbeat worker/job; sehingga completion log ini membuktikan full
+      dump, enkripsi, upload R2, manifest/signature/checksum, provenance job,
+      dan verification berhasil. Worker tetap aktif agar cron worker
+      melanjutkan jadwal harian Full System pukul 02.00 WIB.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
   `errorCode=PG_DUMP_FAILED`. Tidak ada retry internal tersisa.
-- Acceptance belum tercapai: satu backup cloud harus berstatus `COMPLETED` dan
-  `VERIFIED`, tanpa restore, duplikasi job, atau dependensi Mac.
+- Acceptance tercapai: satu backup cloud existing berstatus `COMPLETED` dan
+  `VERIFIED`, tanpa restore, job baru, atau dependensi Mac. `MT82HH` tetap
+  `CANCELLED`; `ESBLBM` diproses satu kali.
 
 ### 4. Test authorization regresi
 
