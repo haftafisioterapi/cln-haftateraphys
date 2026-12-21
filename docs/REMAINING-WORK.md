@@ -90,13 +90,14 @@ pekerjaan lanjutan.
       membatalkan `MT82HH` melalui aksi aplikasi; status aktualnya `CANCELLED`.
       `ESBLBM` tetap `QUEUED`, sehingga hanya satu retry linked yang eligible.
       Original `FAILED` dan audit history tetap dipertahankan.
-- [ ] Retry duplicate regression fix tersedia lokal di worktree terisolasi:
+- [x] Retry duplicate regression fix terpasang pada aplikasi:
       tombol disabled/loading dengan guard sinkron, serta server-side create
       tertaut yang memakai coordination lock existing, idempotency key unik,
       dan menolak pembuatan selama ada linked retry aktif. Regression tests
-      untuk auth, antrean existing, audit dan dispatch ditambahkan. Patch belum
-      dipasang ke remote; workflow tetap dijeda sampai quality gates lulus dan
-      integrasi remote dapat diverifikasi.
+      untuk auth, antrean existing, audit dan dispatch ditambahkan. Patch
+      dipasang pada `develop@5ec14c34`; CI (typecheck, unit tests, production
+      build, lint) lulus. Secret scan pada baris patch tidak menemukan pola
+      credential.
 - [x] Log worker sebelumnya menunjukkan `WORKER_DISPATCH` INFO: HTTP dispatch
       tidak dikonfigurasi. Retry action menaruh job di antrean; worker CLI
       GitHub diperlukan untuk memprosesnya.
@@ -106,6 +107,18 @@ pekerjaan lanjutan.
       sebelum waktu itu tidak perlu membuat job scheduled tambahan.
 - [ ] Setelah retry tertaut selesai, verifikasi dump aktual, enkripsi, upload,
       manifest/checksum, provenance, dan heartbeat.
+- [ ] Controlled worker run `50721275778` memakai source
+      `5ec14c34c9844937d187772e4f0b1e3099bac7e9` dan berhenti pada verifier
+      sebelum scheduler/queue worker. `DATABASE_URL`, format direct URL,
+      binary PostgreSQL, R2 dan encryption checks PASS; `DIRECT_DATABASE_CONNECTION`
+      FAIL. Pesan aman menyatakan koneksi direct gagal, tetapi stderr asli tidak
+      cocok dengan kelas yang saat ini diizinkan untuk logging. Karena verifier
+      gagal, `ESBLBM` tetap `QUEUED` (`attempt=0`, `retryCount=0`), `MT82HH`
+      tetap `CANCELLED`, dan hanya ada satu backup job aktif. Worker kembali
+      `disabled_manually`. Full `pg_dump`, enkripsi arsip, upload, manifest,
+      signature, checksum, provenance, heartbeat dan acceptance COMPLETED /
+      VERIFIED belum berjalan/terbukti. Jangan ulangi run sampai kegagalan
+      koneksi direct dapat diklasifikasikan aman dan penyebab aktual diperbaiki.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
