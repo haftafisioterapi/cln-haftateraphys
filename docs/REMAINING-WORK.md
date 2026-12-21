@@ -213,20 +213,35 @@ pekerjaan lanjutan.
       `.github/workflows/direct-database-diagnostic.yml`; `.github/workflows/ci.yml`
       selalu menjalankan quality gate normal pada push/PR tanpa diagnostic job
       atau kondisi skip. DNS/TCP/TLS probes dihapus dari diagnostic agar PASS
-      run sebelumnya tidak diulang. Perubahan ini belum dijalankan di runner
-      cloud. Targeted lint, TypeScript, 38 regression tests, dan
+      run sebelumnya tidak diulang. Workflow manual tidak ikut dijalankan oleh
+      CI reguler. Targeted lint, TypeScript, 38 regression tests, dan
       `git diff --check` lulus.
-- [ ] Untuk satu execution yang baru di-ACC owner pada 2026-12-21, workflow
-      diagnostic memastikan `/usr/lib/postgresql/18/bin/psql` tersedia. Bila
-      runner belum memilikinya, step ephemeral memasang `postgresql-client-18`
-      dari repositori resmi PGDG, lalu menolak client bukan major 18. Belum
-      dijalankan; jangan menganggap instalasi atau comparison ini lulus sebelum
-      run manual tersebut selesai.
-- [ ] Root cause runner masih belum dapat dibuktikan: stderr asli dari
-      `50751108671` tidak disimpan (sesuai sanitasi), sehingga tidak bisa
-      diklasifikasikan lagi setelah run. Direct system-client comparison juga
-      belum dijalankan. Tidak ada diagnostic cloud tambahan dalam perubahan ini;
-      worker operasional tetap disabled dan backup acceptance tetap tertunda.
+- [x] ACC independent-client diagnostic 2026-12-21 dijalankan satu kali sebagai
+      run `50755455215` pada `develop@5ef7a1c`. Workflow memastikan system
+      PostgreSQL client tersedia pada `/usr/lib/postgresql/18/bin/psql`. Binary
+      sudah tersedia, sehingga step install PGDG ephemeral tidak dijalankan;
+      fallback resminya adalah `postgresql-client-18`. Runtime menunjukkan
+      system psql `18.7`, berbeda dari bundled psql `18.7`. DNS/TCP/TLS tidak
+      dijalankan ulang. Secret tidak diubah.
+- [ ] Hasil perbandingan: bundled direct psql, system direct psql, dan
+      application helper semuanya gagal pada koneksi dengan `exitCode=2`, tanpa
+      signal, spawn error, atau SQLSTATE. Environment ketiganya menunjukkan
+      `PGPASSFILE` dan `PGCHANNELBINDING`; `PGPASSWORD` tidak ada. Struktur URL
+      direct valid, unpooled, parameter `sslmode=require` dan
+      `channel_binding=require` terdeteksi, serta endpoint/database/role dalam
+      konfigurasi cocok secara sintaktis dengan `DATABASE_URL`. Query identity
+      belum berhasil, sehingga identitas aktual PostgreSQL belum terverifikasi.
+      Karena ketiga client independen gagal sama, evidence mengarahkan ke
+      konfigurasi koneksi bersama; ia tidak membedakan password/passfile,
+      autentikasi, atau parameter libpq.
+- [ ] Safe classifier masih tidak mengenali pesan stderr aktual; raw stderr
+      tidak dicetak maupun disimpan dan SQLSTATE tidak tersedia. Schema-only
+      dilewati karena koneksi tidak lulus. Diagnostic melaporkan
+      `operationalWorkerInvoked=false`, `schedulerInvoked=false`, dan
+      `backupQueueReadOrClaimed=false`. Worker tetap `disabled_manually`;
+      `ESBLBM` tetap queued dan `MT82HH` cancelled. Tidak ada dispatch kedua,
+      backup, perubahan secret, atau acceptance operasional. Akar spesifik
+      tetap belum terbukti.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
