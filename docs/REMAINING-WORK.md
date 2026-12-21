@@ -83,15 +83,20 @@ pekerjaan lanjutan.
       terpisah, privilege read-only, schema-only preflight, dan diagnostic
       kategori yang tidak pernah mencatat stderr mentah. Schema-only tidak
       menyatakan full data dump lulus.
-- [ ] Jalankan satu retry tertaut melalui retry action aplikasi existing.
-      Retry internal job asli sudah exhausted. Aksi existing: login sebagai
-      `SUPER_ADMIN` dengan permission `backup:retry`, buka
-      `/dashboard/backup-recovery?tab=history`, cari row
-      `BKP-20261220-A5XNMW`, buka menu `Aksi untuk BKP-20261220-A5XNMW`, lalu
-      pilih `Ulangi backup`. `retryBackupAction` menyimpan satu job baru dengan
-      metadata `retryOfJobId`/`retryOfReference` dan audit `backup.retried`;
-      history FAILED job asli tetap ada. Sesi operator tidak tersedia pada
-      sesi agent ini. Jangan membuat retry record lewat SQL.
+- [x] Owner membuat dua retry melalui aplikasi. Pemeriksaan metadata database
+      read-only menunjukkan `BKP-20261221-ESBLBM` (09:58 WIB) dan
+      `BKP-20261221-MT82HH` (09:59 WIB) keduanya tertaut melalui
+      `retryOfJobId`/`retryOfReference` ke `BKP-20261220-A5XNMW`. Owner
+      membatalkan `MT82HH` melalui aksi aplikasi; status aktualnya `CANCELLED`.
+      `ESBLBM` tetap `QUEUED`, sehingga hanya satu retry linked yang eligible.
+      Original `FAILED` dan audit history tetap dipertahankan.
+- [ ] Retry duplicate regression fix tersedia lokal di worktree terisolasi:
+      tombol disabled/loading dengan guard sinkron, serta server-side create
+      tertaut yang memakai coordination lock existing, idempotency key unik,
+      dan menolak pembuatan selama ada linked retry aktif. Regression tests
+      untuk auth, antrean existing, audit dan dispatch ditambahkan. Patch belum
+      dipasang ke remote; workflow tetap dijeda sampai quality gates lulus dan
+      integrasi remote dapat diverifikasi.
 - [x] Log worker sebelumnya menunjukkan `WORKER_DISPATCH` INFO: HTTP dispatch
       tidak dikonfigurasi. Retry action menaruh job di antrean; worker CLI
       GitHub diperlukan untuk memprosesnya.

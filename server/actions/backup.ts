@@ -29,7 +29,7 @@ import { getRecoverySourcePrerequisite, inspectRecoverySource } from '@/lib/back
 import { RECOVERY_SOURCE_LABEL } from '@/lib/backup/readiness';
 import { sanitizeBackupError } from '@/lib/backup/errors';
 import { dispatchBackupWorker } from '@/lib/backup/dispatch';
-import { createBackupJob, getBackupJob, requestCancel } from '@/lib/backup/jobs';
+import { createBackupJob, createLinkedBackupRetry, getBackupJob, requestCancel } from '@/lib/backup/jobs';
 import { recoveryCoordinationLock, recoveryFreezeInactive, recoveryQuarantineInactive } from '@/lib/backup/recovery-coordination';
 import { removeUnreferencedBackup } from '@/lib/backup/storage';
 import { getBackupJobDetail, getBackupHistory } from '@/server/queries/backup';
@@ -185,7 +185,7 @@ export async function cancelBackupAction(
 
 export async function retryBackupAction(
   input: unknown,
-): Promise<BackupActionResult<{ jobId: string; reference: string }>> {
+): Promise<BackupActionResult<{ jobId: string; reference: string; created: boolean; alreadyQueued: boolean }>> {
   const parsed = retryBackupSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: 'Data retry tidak valid.' };
   try {
@@ -198,27 +198,30 @@ export async function retryBackupAction(
     }
     if (source.deletedAt) return { ok: false, error: 'Backup sudah dihapus.' };
 
-    const { job } = await createBackupJob({
-      type: source.type,
-      trigger: 'MANUAL',
+    const retry = await createLinkedBackupRetry({
+      source,
       requestedBy: session.user.id,
       idempotencyKey: parsed.data.idempotencyKey,
-      notes: source.notes,
-      metadata: { retryOfJobId: source.id, retryOfReference: source.reference },
-      maxRetries: source.maxRetries,
     });
-    await createAuditLog({
-      action: 'backup.retried',
-      targetType: 'backup',
-      targetId: job.id,
-      userId: session.user.id,
-      meta: { reference: job.reference, retryOf: source.reference },
-    });
-    after(async () => {
-      await dispatchBackupWorker(job.id);
-    });
+    if (retry.created) {
+      await createAuditLog({
+        action: 'backup.retried',
+        targetType: 'backup',
+        targetId: retry.job.id,
+        userId: session.user.id,
+        meta: { reference: retry.job.reference, retryOf: source.reference },
+      });
+      after(async () => {
+        await dispatchBackupWorker(retry.job.id);
+      });
+    }
     revalidatePath(BACKUP_PATH);
-    return { ok: true, data: { jobId: job.id, reference: job.reference } };
+    return { ok: true, data: {
+      jobId: retry.job.id,
+      reference: retry.job.reference,
+      created: retry.created,
+      alreadyQueued: retry.alreadyQueued,
+    } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Retry gagal.' };
   }

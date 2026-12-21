@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Download,
@@ -106,6 +106,7 @@ export function BackupHistoryPanel({
   const [deleteTarget, setDeleteTarget] = useState<HistoryJob | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const retryInFlightRef = useRef(new Set<string>());
 
   const dates = validateBackupHistoryDates(searchParams.get('from') ?? '', searchParams.get('to') ?? '');
   const selects = [
@@ -173,16 +174,30 @@ export function BackupHistoryPanel({
   }
 
   function handleRetry(job: HistoryJob) {
+    if (retryInFlightRef.current.has(job.id)) return;
+    retryInFlightRef.current.add(job.id);
     setBusyAction(job.id);
     startTransition(async () => {
-      const result = await retryBackupAction({ jobId: job.id, idempotencyKey: crypto.randomUUID() });
-      setBusyAction(null);
-      if (!result.ok) {
-        showToast('error', result.error);
-        return;
+      try {
+        const result = await retryBackupAction({ jobId: job.id, idempotencyKey: crypto.randomUUID() });
+        if (!result.ok) {
+          showToast('error', result.error);
+          return;
+        }
+        if (result.data.alreadyQueued) {
+          showToast('info', `Retry ${result.data.reference} sudah berada dalam antrean; tidak ada job baru dibuat.`);
+        } else if (!result.data.created) {
+          showToast('info', `Permintaan retry ${result.data.reference} sudah tercatat; tidak ada job baru dibuat.`);
+        } else {
+          showToast('success', `Backup ${result.data.reference} diantrekan ulang.`);
+        }
+        refresh();
+      } catch {
+        showToast('error', 'Retry tidak dapat dikonfirmasi. Muat ulang riwayat sebelum mencoba kembali.');
+      } finally {
+        retryInFlightRef.current.delete(job.id);
+        setBusyAction((current) => current === job.id ? null : current);
       }
-      showToast('success', `Backup ${result.data.reference} diantrekan ulang.`);
-      refresh();
     });
   }
 
@@ -602,8 +617,9 @@ function JobActions({
           </DropdownMenuItem>
         ) : null}
         {canRetry ? (
-          <DropdownMenuItem onClick={onRetry}>
-            <RotateCcw className="h-4 w-4" /> Ulangi backup
+          <DropdownMenuItem onClick={onRetry} disabled={busy} aria-busy={busy}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />}
+            {busy ? 'Mengantrekan retry…' : 'Ulangi backup'}
           </DropdownMenuItem>
         ) : null}
         {canCancelNow ? (

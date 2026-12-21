@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   role: 'ADMIN' as 'ADMIN' | 'SUPER_ADMIN' | 'USER',
   sessionCreatedAt: new Date(),
   createBackupJob: vi.fn(),
+  createLinkedBackupRetry: vi.fn(),
   audit: vi.fn(),
   consumeRateLimit: vi.fn(async () => ({ allowed: true, count: 1, limit: 10, retryAfterSeconds: 0 })),
   getBackupJob: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/lib/ip', () => ({ getIpAddress: vi.fn(async () => null) }));
 vi.mock('@/lib/security/rate-limit', () => ({ consumeRateLimit: mocks.consumeRateLimit }));
 vi.mock('@/lib/backup/jobs', () => ({
   createBackupJob: mocks.createBackupJob,
+  createLinkedBackupRetry: mocks.createLinkedBackupRetry,
   getBackupJob: mocks.getBackupJob,
   requestCancel: mocks.requestCancel,
 }));
@@ -69,7 +71,7 @@ vi.mock('@/server/queries/backup', () => ({
 }));
 vi.mock('@/db', () => ({ getDb: vi.fn(() => ({ execute: mocks.execute, batch: (statements: unknown[]) => Promise.all(statements) })) }));
 
-import { decideRestoreAction, revokeRestoreApprovalAction, cancelBackupAction, downloadBackupAction, requestBackupAction, toggleScheduleAction } from '@/server/actions/backup';
+import { decideRestoreAction, revokeRestoreApprovalAction, cancelBackupAction, downloadBackupAction, requestBackupAction, retryBackupAction, toggleScheduleAction } from '@/server/actions/backup';
 
 const validInput = {
   type: 'DATABASE' as const,
@@ -82,6 +84,7 @@ beforeEach(() => {
   mocks.role = 'ADMIN';
   mocks.sessionCreatedAt = new Date();
   mocks.createBackupJob.mockReset();
+  mocks.createLinkedBackupRetry.mockReset();
   mocks.audit.mockReset();
   mocks.getBackupJob.mockReset();
   mocks.requestCancel.mockReset();
@@ -185,6 +188,52 @@ describe('backup server actions authorization', () => {
     expect(await requestBackupAction(validInput)).toMatchObject({ ok: true, data: { reference: 'BKP-FIXTURE' } });
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('denies ADMIN before reading or creating a linked retry', async () => {
+    const result = await retryBackupAction({ jobId: '223e4567-e89b-42d3-a456-426614174000', idempotencyKey: validInput.idempotencyKey });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/izin/i) });
+    expect(mocks.getBackupJob).not.toHaveBeenCalled();
+    expect(mocks.createLinkedBackupRetry).not.toHaveBeenCalled();
+  });
+
+  it('returns an active linked retry without auditing or dispatching another job', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    const source = {
+      id: '223e4567-e89b-42d3-a456-426614174000', reference: 'BKP-ORIGINAL', type: 'FULL_SYSTEM',
+      operation: 'BACKUP', status: 'FAILED', deletedAt: null, notes: null, maxRetries: 3,
+    };
+    mocks.getBackupJob.mockResolvedValue(source);
+    mocks.createLinkedBackupRetry.mockResolvedValue({
+      created: false,
+      alreadyQueued: true,
+      job: { id: '323e4567-e89b-42d3-a456-426614174000', reference: 'BKP-RETRY-FIRST', status: 'QUEUED' },
+    });
+
+    expect(await retryBackupAction({ jobId: source.id, idempotencyKey: validInput.idempotencyKey }))
+      .toMatchObject({ ok: true, data: { reference: 'BKP-RETRY-FIRST', created: false, alreadyQueued: true } });
+    expect(mocks.createLinkedBackupRetry).toHaveBeenCalledTimes(1);
+    expect(mocks.after).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it('audits and dispatches only a newly created linked retry', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    const source = {
+      id: '223e4567-e89b-42d3-a456-426614174000', reference: 'BKP-ORIGINAL', type: 'FULL_SYSTEM',
+      operation: 'BACKUP', status: 'FAILED', deletedAt: null, notes: null, maxRetries: 3,
+    };
+    mocks.getBackupJob.mockResolvedValue(source);
+    mocks.createLinkedBackupRetry.mockResolvedValue({
+      created: true,
+      alreadyQueued: false,
+      job: { id: '323e4567-e89b-42d3-a456-426614174000', reference: 'BKP-RETRY-FIRST', status: 'QUEUED' },
+    });
+
+    expect(await retryBackupAction({ jobId: source.id, idempotencyKey: validInput.idempotencyKey }))
+      .toMatchObject({ ok: true, data: { reference: 'BKP-RETRY-FIRST', created: true, alreadyQueued: false } });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'backup.retried' }));
+    expect(mocks.after).toHaveBeenCalledTimes(1);
   });
 
   it('denies cancellation before accessing the queue for non-superadmins', async () => {
