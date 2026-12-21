@@ -154,8 +154,8 @@ pekerjaan lanjutan.
       `retryCount=0`), `MT82HH` masih `CANCELLED`, dan satu backup job aktif.
       Worker `disabled_manually`; `pg_dump` aktual, enkripsi arsip, upload,
       manifest/signature/checksum, provenance, heartbeat, dan COMPLETED/VERIFIED
-      belum tercapai. Diagnostic stderr runner tetap belum cukup spesifik;
-      jangan dispatch tambahan tanpa persetujuan owner.
+      belum tercapai. Diagnostic stderr runner tetap belum cukup spesifik pada
+      run historis tersebut.
 - [ ] Root-cause diagnostic-only follow-up (2026-12-21): source audit pada
       `backup-worker.yml`, CI environment mapping, `verify-config.ts`,
       `getDirectDatabaseUrl()`, `verifyPgDumpReadiness()` dan `runCommand()`
@@ -170,16 +170,23 @@ pekerjaan lanjutan.
       direct yang sudah ada lulus pada kedua jalur dan schema-only. Bukti lokal
       belum menentukan perilaku runner Linux. Quality gates terarah lulus
       (ESLint, TypeScript, 37 regression tests, `git diff --check`).
-- [ ] Satu diagnostic-only cloud dispatch belum dapat dijalankan. `git
-      ls-remote` resmi berhasil dan remote `develop` tetap
-      `3f4001c1597f19b7acfa69c2d06941b2f41433a8`, tetapi `gh auth status`
-      melaporkan token lokal tidak valid. Konektor GitHub yang tersedia dapat
-      membaca repo/status, namun tidak menyediakan dispatch workflow. Patch
-      diagnostic belum dipush dan belum ada evidence cloud baru; jangan
-      mengklaim akar masalah ditemukan. Job dan worker tidak disentuh:
-      `ESBLBM` tetap `QUEUED` (attempt/retryCount 0), `MT82HH` tetap
-      `CANCELLED`, operational worker tetap disabled. Akar masalah masih
-      terblokir pada perbandingan native/helper di runner yang sama.
+- [x] Diagnostic-only patch dipush setelah sesi GitHub
+      CLI existing pulih: `develop@7a16d34762962c6333a2022dcef4235aff2c4da4`.
+      CI push lulus. Hafta Backup Worker terverifikasi `disabled_manually`.
+      Satu dispatch diagnostic-only `50751108671` berjalan hanya job
+      `Read-only direct PostgreSQL diagnostic`; job quality dilewati. Report
+      aman dari runner Linux x64: psql/pg_dump/pg_restore 18.7 dari bundle,
+      URL direct unpooled dan struktur valid, expected database/role/endpoint
+      cocok dengan URL operasional, DNS 6 alamat (3 IPv4/3 IPv6), TCP 5432
+      lulus, SSLRequest diterima dan TLSv1.3 terotorisasi. Native `psql` dan
+      helper aplikasi sama-sama gagal sebelum query identity: exit code 2,
+      signal/spawn error/SQLSTATE tidak ada. Schema-only dilewati. Safe
+      classifier tidak mengenali stderr aktual, yang tidak disimpan dan tidak
+      dicetak. Hasil ini menolak indikasi DNS/TCP/TLS dasar dan source helper
+      versus native sebagai perbedaan yang terbukti, tetapi **belum membuktikan
+      akar masalah** (mis. autentikasi/negosiasi libpq belum dapat dipisahkan).
+      Diagnostic-only run tidak memanggil scheduler atau membaca/meng-claim
+      queue. Jangan jalankan diagnostic cloud berikutnya tanpa ACC baru.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
