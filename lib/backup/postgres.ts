@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isLocalRecoveryE2ERuntime } from '@/lib/security/local-recovery-e2e';
 import { getBackupOperationTimeout } from './execution-budget';
@@ -36,6 +36,10 @@ function resolveCommand(command: string): string {
   } catch {
     throw new Error('PostgreSQL client tools Linux x64 tidak ikut dipaketkan pada worker.');
   }
+}
+
+export function resolvePostgresExecutable(command: 'pg_dump' | 'pg_restore' | 'psql'): string {
+  return resolveCommand(command);
 }
 
 function escapePgpass(value: string): string {
@@ -165,12 +169,29 @@ type CommandResult = {
   stdout: string;
   stderr: string;
   code: number;
+  signal: NodeJS.Signals | null;
+};
+
+export type PostgresProcessEvidence = {
+  executable: string;
+  executableAbsolute: boolean;
+  stage: 'completed' | 'spawn' | 'timeout' | 'output-limit';
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  spawnErrorCode: string | null;
+  sqlState: string | null;
+  safeMessage: string | null;
+  environmentKeys: string[];
 };
 
 export async function runCommand(
   command: string,
   args: string[],
-  options: { env?: Record<string, string | undefined>; timeoutMs?: number } = {},
+  options: {
+    env?: Record<string, string | undefined>;
+    timeoutMs?: number;
+    onProcess?: (evidence: Omit<PostgresProcessEvidence, 'environmentKeys'>) => void;
+  } = {},
 ): Promise<CommandResult> {
   const executable = resolveCommand(command);
   return new Promise((resolve, reject) => {
@@ -213,16 +234,41 @@ export async function runCommand(
       settled = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      options.onProcess?.({
+        executable: basename(executable),
+        executableAbsolute: isAbsolute(executable),
+        stage: 'spawn', exitCode: null, signal: null,
+        spawnErrorCode: 'code' in error && typeof error.code === 'string' ? error.code : 'SPAWN_ERROR',
+        sqlState: null, safeMessage: 'Executable PostgreSQL tidak dapat dijalankan.',
+      });
       reject(error);
     });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      const processSignal = signal as NodeJS.Signals | null;
+      const exitCode = code;
+      const stage = timedOut ? 'timeout' : stdoutTruncated ? 'output-limit' : 'completed';
+      const sqlState = stderr.match(/\bSQL state:\s*([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ??
+        stderr.match(/\bSQLSTATE[=: ]+([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ?? null;
+      const safeMessage = timedOut ? 'PostgreSQL subprocess melewati batas waktu.'
+        : stdoutTruncated ? 'Output PostgreSQL melebihi batas aman.'
+        : exitCode === 0 ? null : safePgDumpErrorSummary(stderr);
+      options.onProcess?.({
+        executable: basename(executable),
+        executableAbsolute: isAbsolute(executable),
+        stage,
+        exitCode,
+        signal: processSignal,
+        spawnErrorCode: null,
+        sqlState,
+        safeMessage,
+      });
       if (timedOut) return reject(new Error(`${command} melebihi batas waktu.`));
       if (stdoutTruncated) return reject(new Error(`Output ${command} melebihi batas.`));
-      resolve({ stdout: Buffer.concat(stdout).toString('utf8'), stderr, code: code ?? 1 });
+      resolve({ stdout: Buffer.concat(stdout).toString('utf8'), stderr, code: code ?? 1, signal: processSignal });
     });
   });
 }
@@ -269,6 +315,7 @@ export type PgDumpReadiness = {
   missingSequences: number | null;
   rlsTables: number | null;
   diagnostic: string | null;
+  process: PostgresProcessEvidence | null;
 };
 
 /** Read-only direct connection and permission preflight; schema-only is not a full data dump. */
@@ -292,25 +339,50 @@ SELECT current_database() || E'\\t' || current_user || E'\\t' ||
      AND NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user));
 ROLLBACK;`;
   let checked: CommandResult;
+  const processEvidenceHolder: { value: PostgresProcessEvidence | null } = { value: null };
+  let environmentKeys: string[] = [];
   try {
-    checked = await withPgpass(databaseUrl, (env) => runCommand('psql', [
+    checked = await withPgpass(databaseUrl, (env) => {
+      environmentKeys = Object.keys(env).sort();
+      return runCommand('psql', [
       '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
+      '--set=VERBOSITY=verbose',
       `--dbname=${safeUrl}`, '-c', query,
-    ], { env: { ...env, PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on' }, timeoutMs: 20_000 }));
-  } catch {
+      ], {
+        env: { ...env, PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on' },
+        timeoutMs: 20_000,
+        onProcess: (evidence) => {
+          processEvidenceHolder.value = {
+            ...evidence,
+            environmentKeys: [
+              ...environmentKeys,
+              ...['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL', 'TZ', 'NODE_ENV'].filter((key) => process.env[key] !== undefined),
+              'PGOPTIONS',
+            ].sort(),
+          };
+        },
+      });
+    });
+  } catch (error) {
+    const processEvidence = processEvidenceHolder.value;
     return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
-      missingSequences: null, rlsTables: null, diagnostic: 'Koneksi direct PostgreSQL atau pemeriksaan read-only gagal.' };
+      missingSequences: null, rlsTables: null,
+      diagnostic: processEvidence?.safeMessage ?? 'Koneksi direct PostgreSQL atau pemeriksaan read-only gagal sebelum hasil subprocess tersedia.',
+      process: processEvidence };
   }
+  const processEvidence = processEvidenceHolder.value;
   if (checked.code !== 0) {
     return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
       missingSequences: null, rlsTables: null,
-      diagnostic: `Koneksi direct PostgreSQL gagal. ${safePgDumpErrorSummary(checked.stderr)}` };
+      diagnostic: `Koneksi direct PostgreSQL gagal. ${processEvidence?.safeMessage ?? safePgDumpErrorSummary(checked.stderr)}`,
+      process: processEvidence };
   }
   const [database, role, missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText] = checked.stdout.trim().split('\t');
   const counts = [missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText];
   if (database !== parsed.database || !role || counts.some((value) => !/^\d+$/.test(value))) {
     return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
-      missingSequences: null, rlsTables: null, diagnostic: 'Identitas atau hasil privilege direct PostgreSQL tidak valid.' };
+      missingSequences: null, rlsTables: null, diagnostic: 'Identitas atau hasil privilege direct PostgreSQL tidak valid.',
+      process: processEvidence };
   }
   const missingSchemas = Number(missingSchemasText);
   const missingTables = Number(missingTablesText);
@@ -324,9 +396,9 @@ ROLLBACK;`;
       rlsTables ? 'RLS mencegah pembacaan penuh' : null,
     ].filter((value): value is string => Boolean(value));
     return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables,
-      diagnostic: `Privilege preflight gagal: ${reasons.join('; ')}.` };
+      diagnostic: `Privilege preflight gagal: ${reasons.join('; ')}.`, process: processEvidence };
   }
-  return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables, diagnostic: null };
+  return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables, diagnostic: null, process: processEvidence };
 }
 
 /** Run only after the direct endpoint identity matches the live application identity. */

@@ -4,6 +4,13 @@
  */
 import { loadBackupEnvironment } from './load-env';
 import { neon } from '@neondatabase/serverless';
+import { spawn } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
+import { access, constants, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createConnection } from 'node:net';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { connect as tlsConnect } from 'node:tls';
 import { listObjectsFrom } from '@/lib/storage/r2';
 import {
   getBackupConfigStatus,
@@ -14,9 +21,441 @@ import {
   getProductionRecoveryPolicy,
 } from '@/lib/backup/config';
 import { RECOVERY_SOURCE_LABEL, TEST_RESTORE_TARGET_LABEL } from '@/lib/backup/readiness';
-import { getPostgresClientVersion, verifyPgDumpReadiness, verifyPgDumpSchemaOnly } from '@/lib/backup/postgres';
+import {
+  getPostgresClientVersion,
+  parsePostgresConnection,
+  resolvePostgresExecutable,
+  safePgDumpErrorSummary,
+  verifyPgDumpReadiness,
+  verifyPgDumpSchemaOnly,
+  type PostgresProcessEvidence,
+} from '@/lib/backup/postgres';
 
 type Check = { id: string; status: 'PASS' | 'FAIL' | 'BLOCKED' | 'INFO'; detail: string; testTarget?: boolean };
+
+type CapturedProcess = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  spawnErrorCode: string | null;
+  timedOut: boolean;
+  outputLimited: boolean;
+};
+
+type NativeConnection = {
+  safeUrl: URL;
+  host: string;
+  port: string;
+  database: string;
+  user: string;
+  password: string;
+  sslmode: string;
+  channelBinding: string | null;
+};
+
+type NativePsqlDiagnostic = {
+  process: Record<string, unknown>;
+  identity: { querySucceeded: boolean; databaseMatches: boolean; roleMatches: boolean } | null;
+  env: { pgpassFileCreated: boolean; pgpassMode: number | null; explicitPasswordEnvironmentPresent: boolean } | null;
+};
+
+const EXPECTED_DATABASE = 'hafta-fisioterapi-db';
+const EXPECTED_ROLE = 'neondb_owner';
+
+function processEnvironmentBase(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of ['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL', 'TZ', 'NODE_ENV']) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
+function safeSpawnCode(error: unknown): string {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return 'SPAWN_ERROR';
+  const code = error.code;
+  return typeof code === 'string' && /^[A-Z0-9_]{2,32}$/.test(code) ? code : 'SPAWN_ERROR';
+}
+
+function captureProcess(command: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<CapturedProcess> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+
+    let stdout = '';
+    let stderr = '';
+    let outputLimited = false;
+    let timedOut = false;
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 2_000);
+      killTimer.unref();
+    }, timeoutMs);
+    timer.unref();
+
+    const finish = (result: CapturedProcess) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      resolve(result);
+    };
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (stdout.length + chunk.length > 8_192) outputLimited = true;
+      if (!outputLimited) stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-8_000);
+    });
+    child.on('error', (error) => finish({
+      stdout: '', stderr: '', exitCode: null, signal: null, spawnErrorCode: safeSpawnCode(error), timedOut, outputLimited,
+    }));
+    child.on('close', (exitCode, signal) => finish({
+      stdout, stderr, exitCode, signal: signal as NodeJS.Signals | null, spawnErrorCode: null, timedOut, outputLimited,
+    }));
+  });
+}
+
+function sqlStateFrom(stderr: string): string | null {
+  return stderr.match(/\bSQL state:\s*([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ??
+    stderr.match(/\bSQLSTATE[=: ]+([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ?? null;
+}
+
+function summarizeProcess(result: CapturedProcess, stderr: string): Omit<PostgresProcessEvidence, 'environmentKeys' | 'executable' | 'executableAbsolute'> {
+  const stage: PostgresProcessEvidence['stage'] = result.spawnErrorCode ? 'spawn'
+    : result.timedOut ? 'timeout'
+    : result.outputLimited ? 'output-limit'
+    : 'completed';
+  const safeMessage = result.spawnErrorCode ? 'Executable PostgreSQL tidak dapat dijalankan.'
+    : result.timedOut ? 'PostgreSQL subprocess melewati batas waktu.'
+    : result.outputLimited ? 'Output PostgreSQL melebihi batas aman.'
+    : result.exitCode === 0 ? null : safePgDumpErrorSummary(stderr);
+  return {
+    stage,
+    exitCode: result.exitCode,
+    signal: result.signal,
+    spawnErrorCode: result.spawnErrorCode,
+    sqlState: sqlStateFrom(stderr),
+    safeMessage,
+  };
+}
+
+function parseNativeConnection(databaseUrl: string): NativeConnection {
+  const parsed = new URL(databaseUrl);
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error('INVALID_PROTOCOL');
+  if (['host', 'hostaddr', 'port', 'dbname', 'user', 'password', 'service', 'servicefile']
+    .some((key) => parsed.searchParams.has(key))) throw new Error('DISALLOWED_URI_PARAMETER');
+  if (parsed.searchParams.getAll('sslmode').length > 1) throw new Error('DUPLICATE_TLS_PARAMETER');
+  const user = decodeURIComponent(parsed.username);
+  const password = decodeURIComponent(parsed.password);
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+  if (!parsed.hostname || !user || !password || !database || /[\r\n\0]/.test(`${user}${password}${database}`)) {
+    throw new Error('INVALID_CONNECTION_STRUCTURE');
+  }
+  const safeUrl = new URL(parsed.toString());
+  safeUrl.password = '';
+  return {
+    safeUrl,
+    host: parsed.hostname,
+    port: parsed.port || '5432',
+    database,
+    user,
+    password,
+    sslmode: parsed.searchParams.get('sslmode') ?? 'require',
+    channelBinding: parsed.searchParams.get('channel_binding'),
+  };
+}
+
+function escapePgpass(value: string): string {
+  return value.replace(/([\\:])/g, '\\$1');
+}
+
+async function runNativePsqlIdentity(databaseUrl: string): Promise<NativePsqlDiagnostic> {
+  let connection: NativeConnection;
+  try {
+    connection = parseNativeConnection(databaseUrl);
+  } catch {
+    return { process: { stage: 'parse', safeMessage: 'URL direct tidak dapat diparse oleh parser native.' }, identity: null, env: null };
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), 'hafta-direct-diagnostic-'));
+  const pgpassPath = join(directory, 'pgpass');
+  try {
+    await writeFile(pgpassPath,
+      `${escapePgpass(connection.host)}:${escapePgpass(connection.port)}:${escapePgpass(connection.database)}:${escapePgpass(connection.user)}:${escapePgpass(connection.password)}\n`,
+      { mode: 0o600 });
+    const env: Record<string, string> = {
+      ...processEnvironmentBase(),
+      PGPASSFILE: pgpassPath,
+      PGPASSWORD: '',
+      PGHOST: connection.host,
+      PGPORT: connection.port,
+      PGDATABASE: connection.database,
+      PGUSER: connection.user,
+      PGSSLMODE: connection.sslmode,
+      PGCONNECT_TIMEOUT: '20',
+      PGCLIENTENCODING: 'UTF8',
+      PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
+    };
+    const query = "BEGIN READ ONLY; SELECT current_database() || E'\\t' || current_user; ROLLBACK;";
+    const result = await captureProcess(resolvePostgresExecutable('psql'), [
+      '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only',
+      '--set=ON_ERROR_STOP=1', '--set=VERBOSITY=verbose', `--dbname=${connection.safeUrl}`, '-c', query,
+    ], env, 25_000);
+    const evidence = summarizeProcess(result, result.stderr);
+    const values = result.exitCode === 0 ? result.stdout.trim().split('\t') : [];
+    const databaseMatches = values[0] === EXPECTED_DATABASE;
+    const roleMatches = values[1] === EXPECTED_ROLE;
+    let pgpassMode: number | null = null;
+    try {
+      const { mode } = await import('node:fs/promises').then(({ stat }) => stat(pgpassPath));
+      pgpassMode = mode & 0o777;
+    } catch {
+      pgpassMode = null;
+    }
+    return {
+      process: {
+        executable: basename(resolvePostgresExecutable('psql')),
+        executableAbsolute: isAbsolute(resolvePostgresExecutable('psql')),
+        ...evidence,
+        environmentKeys: Object.keys(env).sort(),
+      },
+      identity: { querySucceeded: result.exitCode === 0, databaseMatches, roleMatches },
+      env: { pgpassFileCreated: pgpassMode !== null, pgpassMode, explicitPasswordEnvironmentPresent: 'PGPASSWORD' in env },
+    };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+function probeTcp(host: string, port: number, timeoutMs = 5_000): Promise<{ connected: boolean; errorCode: string | null }> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host, port: Number(port) });
+    let settled = false;
+    const finish = (connected: boolean, errorCode: string | null) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ connected, errorCode });
+    };
+    socket.setTimeout(timeoutMs, () => finish(false, 'ETIMEDOUT'));
+    socket.once('connect', () => finish(true, null));
+    socket.once('error', (error) => finish(false, safeSpawnCode(error)));
+  });
+}
+
+function probePostgresTls(host: string, port: number, timeoutMs = 7_000): Promise<{
+  sslRequestAccepted: boolean | null;
+  authorized: boolean;
+  protocol: string | null;
+  errorCode: string | null;
+}> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host, port: Number(port) });
+    let secureSocket: ReturnType<typeof tlsConnect> | null = null;
+    let settled = false;
+    let sslRequestAccepted: boolean | null = null;
+    const timer = setTimeout(() => finish(false, null, 'ETIMEDOUT'), timeoutMs);
+    timer.unref();
+    const finish = (authorized: boolean, protocol: string | null, errorCode: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      secureSocket?.destroy();
+      socket.destroy();
+      resolve({ sslRequestAccepted, authorized, protocol, errorCode });
+    };
+    socket.once('error', (error) => finish(false, null, safeSpawnCode(error)));
+    socket.once('connect', () => {
+      // PostgreSQL SSLRequest: length 8 followed by protocol code 80877103.
+      socket.write(Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]));
+    });
+    socket.once('data', (chunk: Buffer) => {
+      sslRequestAccepted = chunk[0] === 0x53;
+      if (!sslRequestAccepted) {
+        finish(false, null, chunk[0] === 0x4e ? 'TLS_NOT_SUPPORTED' : 'INVALID_SSL_RESPONSE');
+        return;
+      }
+      socket.pause();
+      if (chunk.length > 1) socket.unshift(chunk.subarray(1));
+      secureSocket = tlsConnect({ socket, servername: host, rejectUnauthorized: true });
+      secureSocket.once('secureConnect', () => finish(secureSocket?.authorized ?? false, secureSocket?.getProtocol() ?? null, null));
+      secureSocket.once('error', (error) => finish(false, null, safeSpawnCode(error)));
+    });
+  });
+}
+
+async function inspectNetwork(host: string, port: string) {
+  let addresses: Array<{ address: string; family: number }> = [];
+  let dnsErrorCode: string | null = null;
+  try {
+    addresses = await lookup(host, { all: true, verbatim: true });
+  } catch (error) {
+    dnsErrorCode = safeSpawnCode(error);
+  }
+  const tcp = await probeTcp(host, Number(port));
+  const tls = await probePostgresTls(host, Number(port));
+  return {
+    dns: { resolved: addresses.length > 0, addressCount: addresses.length,
+      ipv4Count: addresses.filter((address) => address.family === 4).length,
+      ipv6Count: addresses.filter((address) => address.family === 6).length, errorCode: dnsErrorCode },
+    tcp: { ...tcp, port: Number(port) },
+    tls,
+  };
+}
+
+async function inspectLibpq(psqlExecutable: string) {
+  const ldd = await captureProcess('ldd', [psqlExecutable], processEnvironmentBase(), 5_000);
+  if (ldd.spawnErrorCode || ldd.exitCode !== 0) return { found: false, version: null, probe: 'ldd-unavailable' };
+  const libraryPath = ldd.stdout.match(/^\s*libpq\.so(?:\.[\d.]+)?\s+=>\s+(\/[^\s]+)/m)?.[1];
+  if (!libraryPath || libraryPath === 'not') return { found: false, version: null, probe: 'not-dynamically-resolved' };
+  const python = await captureProcess('python3', [
+    '-c', 'import ctypes,sys; print(ctypes.CDLL(sys.argv[1]).PQlibVersion())', libraryPath,
+  ], processEnvironmentBase(), 5_000);
+  const numericVersion = python.exitCode === 0 ? Number(python.stdout.trim()) : NaN;
+  return {
+    found: true,
+    version: Number.isInteger(numericVersion) && numericVersion > 0
+      ? `${Math.floor(numericVersion / 10000)}.${numericVersion % 10000}` : null,
+    probe: python.exitCode === 0 ? 'PQlibVersion' : 'version-probe-unavailable',
+  };
+}
+
+async function runDirectDatabaseDiagnostic() {
+  const rawUrl = process.env.DIRECT_DATABASE_URL;
+  const applicationUrl = getDirectDatabaseUrl();
+  const format = (() => {
+    if (!rawUrl) return null;
+    if (!applicationUrl) return {
+      accepted: false,
+      boundaryWhitespace: rawUrl !== rawUrl.trim(),
+      controlCharacters: /[\r\n\0]/.test(rawUrl),
+    };
+    try {
+      const parsed = parsePostgresConnection(applicationUrl);
+      const url = new URL(applicationUrl);
+      const operationalUrl = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null;
+      return {
+        accepted: true,
+        unpooled: !parsed.host.split('.')[0].endsWith('-pooler'),
+        boundaryWhitespace: rawUrl !== rawUrl.trim(),
+        controlCharacters: /[\r\n\0]/.test(rawUrl),
+        usernamePresent: Boolean(parsed.user),
+        passwordPresent: Boolean(parsed.password),
+        sslmode: parsed.sslmode,
+        channelBinding: url.searchParams.get('channel_binding'),
+        queryParameterNames: [...url.searchParams.keys()].sort(),
+        databaseMatchesOperational: operationalUrl ? decodeURIComponent(url.pathname.slice(1)) === decodeURIComponent(operationalUrl.pathname.slice(1)) : null,
+        roleMatchesOperational: operationalUrl ? decodeURIComponent(url.username) === decodeURIComponent(operationalUrl.username) : null,
+        endpointMatchesOperational: operationalUrl ? url.hostname.replace(/-pooler(?=\.)/, '') === operationalUrl.hostname.replace(/-pooler(?=\.)/, '') : null,
+      };
+    } catch {
+      return { accepted: false };
+    }
+  })();
+
+  const executableInfo = async (command: 'psql' | 'pg_dump' | 'pg_restore') => {
+    try {
+      const executable = resolvePostgresExecutable(command);
+      const candidates = isAbsolute(executable)
+        ? [executable]
+        : (process.env.PATH ?? '').split(delimiter).map((directory) => join(directory, executable));
+      let pathFound: string | null = null;
+      for (const candidate of candidates) {
+        try {
+          await access(candidate, constants.X_OK);
+          pathFound = candidate;
+          break;
+        } catch {
+          // Continue searching PATH without exposing candidate paths.
+        }
+      }
+      if (!pathFound) return { resolved: false, errorCode: 'ENOENT' };
+      return {
+        resolved: true,
+        absolute: isAbsolute(pathFound),
+        basename: basename(pathFound),
+        resolution: pathFound.includes('@equin/pg-client-linux-x64') ? 'bundled-linux-x64' : 'PATH',
+      };
+    } catch (error) {
+      return { resolved: false, errorCode: safeSpawnCode(error) };
+    }
+  };
+  const [psqlExecutable, pgDumpExecutable, pgRestoreExecutable, psqlVersion, pgDumpVersion, pgRestoreVersion] = await Promise.all([
+    executableInfo('psql'), executableInfo('pg_dump'), executableInfo('pg_restore'),
+    getPostgresClientVersion('psql'), getPostgresClientVersion('pg_dump'), getPostgresClientVersion('pg_restore'),
+  ]);
+  const resolvedPsql = psqlExecutable.resolved && process.platform === 'linux' ? resolvePostgresExecutable('psql') : null;
+  const libpq = resolvedPsql ? await inspectLibpq(resolvedPsql) : {
+    found: false,
+    version: null,
+    probe: process.platform === 'linux' ? 'psql-unresolved' : 'not-probed-non-linux',
+  };
+
+  let nativeConnection: NativeConnection | null = null;
+  if (rawUrl) {
+    try {
+      nativeConnection = parseNativeConnection(rawUrl);
+    } catch {
+      nativeConnection = null;
+    }
+  }
+  const network = nativeConnection ? await inspectNetwork(nativeConnection.host, nativeConnection.port) : null;
+  const native = rawUrl ? await runNativePsqlIdentity(rawUrl) : null;
+  const application = applicationUrl ? await verifyPgDumpReadiness(applicationUrl) : null;
+  const appIdentityMatches = application?.connection === true && application.database === EXPECTED_DATABASE && application.role === EXPECTED_ROLE;
+  const schemaOnly = native?.identity?.querySucceeded && native.identity.databaseMatches && native.identity.roleMatches && appIdentityMatches && applicationUrl
+    ? await verifyPgDumpSchemaOnly(applicationUrl)
+    : { valid: false, diagnostic: null, skipped: 'Native dan application connection belum sama-sama lulus expected identity.' };
+
+  const report = {
+    mode: 'diagnostic-only',
+    operationalWorkerInvoked: false,
+    schedulerInvoked: false,
+    backupQueueReadOrClaimed: false,
+    secrets: {
+      databaseUrlPresent: Boolean(process.env.DATABASE_URL),
+      directDatabaseUrlPresent: Boolean(rawUrl),
+      workflowMapping: 'HAFTA_DIRECT_DATABASE_URL -> DIRECT_DATABASE_URL',
+      valuesPrinted: false,
+    },
+    runtime: {
+      platform: process.platform,
+      architecture: process.arch,
+      psql: { ...psqlExecutable, version: psqlVersion },
+      pgDump: { ...pgDumpExecutable, version: pgDumpVersion },
+      pgRestore: { ...pgRestoreExecutable, version: pgRestoreVersion },
+      libpq,
+    },
+    urlStructure: format,
+    network,
+    nativePsql: native,
+    applicationHelper: application ? {
+      connection: application.connection,
+      identityMatches: appIdentityMatches,
+      missingSchemas: application.missingSchemas,
+      missingTables: application.missingTables,
+      missingSequences: application.missingSequences,
+      rlsTables: application.rlsTables,
+      process: application.process,
+      diagnostic: application.diagnostic,
+    } : null,
+    comparison: {
+      nativeQuerySucceeded: native?.identity?.querySucceeded ?? false,
+      applicationQuerySucceeded: application?.connection ?? false,
+      bothMatchExpectedIdentity: Boolean(native?.identity?.databaseMatches && native.identity.roleMatches && appIdentityMatches),
+    },
+    schemaOnly,
+  };
+  console.log(JSON.stringify(report));
+  if (!rawUrl || !format?.accepted || !native?.identity?.querySucceeded || !native.identity.databaseMatches || !native.identity.roleMatches || !application?.connection || !schemaOnly.valid) {
+    process.exitCode = 2;
+  }
+}
 
 async function verifyOperationalDatabase(): Promise<{ database: string; role: string; host: string } | null> {
   const value = process.env.DATABASE_URL;
@@ -39,6 +478,10 @@ async function verifyOperationalDatabase(): Promise<{ database: string; role: st
 
 async function main() {
   loadBackupEnvironment();
+  if (process.argv.includes('--direct-db-diagnostic')) {
+    await runDirectDatabaseDiagnostic();
+    return;
+  }
   const checks: Check[] = [];
   const status = getBackupConfigStatus();
   const directUrl = getDirectDatabaseUrl();

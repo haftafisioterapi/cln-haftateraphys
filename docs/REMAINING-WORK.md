@@ -156,6 +156,30 @@ pekerjaan lanjutan.
       manifest/signature/checksum, provenance, heartbeat, dan COMPLETED/VERIFIED
       belum tercapai. Diagnostic stderr runner tetap belum cukup spesifik;
       jangan dispatch tambahan tanpa persetujuan owner.
+- [ ] Root-cause diagnostic-only follow-up (2026-12-21): source audit pada
+      `backup-worker.yml`, CI environment mapping, `verify-config.ts`,
+      `getDirectDatabaseUrl()`, `verifyPgDumpReadiness()` dan `runCommand()`
+      mengonfirmasi worker memetakan secret `HAFTA_DIRECT_DATABASE_URL` ke
+      `DIRECT_DATABASE_URL` pada verifier dan subprocess menerima environment
+      eksplisit melalui `postgresProcessEnv()`. CLI dipanggil dengan `spawn`
+      dan argumen terpisah (tanpa shell), stderr ditangkap terbatas di memori,
+      lalu classifier mengembalikan pesan tetap dari allowlist. Tidak ditemukan
+      bukti source untuk quoting atau secret mapping yang keliru. Worktree
+      diagnostik terisolasi menambahkan perbandingan runtime, DNS/TCP/TLS,
+      native `psql`, helper aplikasi, dan schema-only; uji lokal memakai URL
+      direct yang sudah ada lulus pada kedua jalur dan schema-only. Bukti lokal
+      belum menentukan perilaku runner Linux. Quality gates terarah lulus
+      (ESLint, TypeScript, 37 regression tests, `git diff --check`).
+- [ ] Satu diagnostic-only cloud dispatch belum dapat dijalankan. `git
+      ls-remote` resmi berhasil dan remote `develop` tetap
+      `3f4001c1597f19b7acfa69c2d06941b2f41433a8`, tetapi `gh auth status`
+      melaporkan token lokal tidak valid. Konektor GitHub yang tersedia dapat
+      membaca repo/status, namun tidak menyediakan dispatch workflow. Patch
+      diagnostic belum dipush dan belum ada evidence cloud baru; jangan
+      mengklaim akar masalah ditemukan. Job dan worker tidak disentuh:
+      `ESBLBM` tetap `QUEUED` (attempt/retryCount 0), `MT82HH` tetap
+      `CANCELLED`, operational worker tetap disabled. Akar masalah masih
+      terblokir pada perbandingan native/helper di runner yang sama.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
