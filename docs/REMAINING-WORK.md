@@ -242,6 +242,29 @@ pekerjaan lanjutan.
       `ESBLBM` tetap queued dan `MT82HH` cancelled. Tidak ada dispatch kedua,
       backup, perubahan secret, atau acceptance operasional. Akar spesifik
       tetap belum terbukti.
+- [x] Perbandingan empat jalur terbaru dijalankan satu kali pada
+      `develop@8aaa006`, run `50787936719`. System `psql 18.7` dan bundled
+      `psql 18.7` berbeda executable. Jalur A (system psql, URI secret asli),
+      B (system psql, variabel libpq minimal), dan C (system psql, PGPASSFILE
+      dari parser aplikasi) semuanya menjalankan query read-only dan cocok
+      dengan database `hafta-fisioterapi-db` serta role `neondb_owner`.
+      C membuat PGPASSFILE mode `0600`; B memakai PGPASSWORD hanya pada env
+      subprocess. URL tetap unpooled dengan `sslmode=require` dan
+      `channel_binding=require`. DNS/TCP/TLS tidak diulang.
+- [ ] Jalur D, `verifyPgDumpReadiness`, gagal pada exit 2; tidak ada signal,
+      spawn error, atau SQLSTATE. Sanitizer mencatat stderr 81 byte, satu baris
+      kelas `CLIENT`, tanpa teks mentah. Bukti ini mengisolasi masalah ke
+      eksekusi helper aplikasi setelah tiga jalur native sukses, tetapi belum
+      membuktikan apakah penyebabnya URI helper yang disanitasi/argumennya
+      atau query privilege helper. D menjalankan query berbeda yang lebih
+      luas daripada query identitas A–C. Karena stderr aktual tidak tersimpan,
+      pesan spesifik tidak dapat dipulihkan dari run ini.
+- [x] Diagnostic tetap read-only: `operationalWorkerInvoked=false`,
+      `schedulerInvoked=false`, `backupQueueReadOrClaimed=false`. Schema-only
+      dilewati karena jalur D gagal. Worker terverifikasi
+      `disabled_manually`; run ini tidak mengubah antrean, sehingga
+      `ESBLBM` tetap queued dan `MT82HH` tetap cancelled. Tidak ada run
+      diagnostic tambahan, perubahan secret, backup, atau restore.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
