@@ -84,9 +84,21 @@ pekerjaan lanjutan.
       kategori yang tidak pernah mencatat stderr mentah. Schema-only tidak
       menyatakan full data dump lulus.
 - [ ] Jalankan satu retry tertaut melalui retry action aplikasi existing.
-      Retry internal job asli sudah exhausted; aksi aplikasi memerlukan sesi
-      operator berizin yang tidak tersedia pada sesi agent ini. Jangan membuat
-      retry record lewat SQL atau menjalankan scheduler untuk tujuan ini.
+      Retry internal job asli sudah exhausted. Aksi existing: login sebagai
+      `SUPER_ADMIN` dengan permission `backup:retry`, buka
+      `/dashboard/backup-recovery?tab=history`, cari row
+      `BKP-20261220-A5XNMW`, buka menu `Aksi untuk BKP-20261220-A5XNMW`, lalu
+      pilih `Ulangi backup`. `retryBackupAction` menyimpan satu job baru dengan
+      metadata `retryOfJobId`/`retryOfReference` dan audit `backup.retried`;
+      history FAILED job asli tetap ada. Sesi operator tidak tersedia pada
+      sesi agent ini. Jangan membuat retry record lewat SQL.
+- [x] Log worker sebelumnya menunjukkan `WORKER_DISPATCH` INFO: HTTP dispatch
+      tidak dikonfigurasi. Retry action menaruh job di antrean; worker CLI
+      GitHub diperlukan untuk memprosesnya.
+- [x] Metadata jadwal read-only pada 2026-12-21 02:51 UTC menunjukkan Full
+      System aktif berikutnya 2026-12-21 19:00 UTC (2026-12-22 02:00 WIB).
+      Saat pemeriksaan belum due; schedule lain disabled. Aktivasi terkontrol
+      sebelum waktu itu tidak perlu membuat job scheduled tambahan.
 - [ ] Setelah retry tertaut selesai, verifikasi dump aktual, enkripsi, upload,
       manifest/checksum, provenance, dan heartbeat.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
