@@ -124,6 +124,21 @@ pekerjaan lanjutan.
       VERIFIED belum berjalan/terbukti. Jangan ulangi run sampai kegagalan
       koneksi direct mendapat diagnostic aman yang dapat ditindaklanjuti dan
       penyebab aktual diperbaiki.
+- [ ] Diagnosis lanjutan: satu-satunya sumber lokal yang ditemukan adalah
+      `.env:DIRECT_URL`; formatnya valid tetapi host memakai pooler. Nilai
+      secret lama GitHub tidak dapat dibaca kembali dan endpoint audit organisasi
+      tidak tersedia, jadi sumber persis nilai secret sebelum sync tidak dapat
+      dibuktikan. Kandidat unpooled diturunkan dari sumber lokal dengan menghapus
+      suffix host `-pooler`, tanpa mengubah user/password/parameter. Pemeriksaan
+      privat dengan `psql 18.7` lulus untuk koneksi direct, database
+      `hafta-fisioterapi-db`, role `neondb_owner`, TLS `require`, channel binding
+      `require`, privilege (`0` schema/table/sequence/RLS kurang), dan
+      schema-only dump. Hanya secret Environment `HAFTA_DIRECT_DATABASE_URL`
+      disinkronkan dari kandidat teruji (`updated_at` `2026-12-21 04:13:37 UTC`).
+      Run `50726595540` setelah sync tetap gagal pada `DIRECT_DATABASE_CONNECTION`
+      dengan diagnostic aman generik. Jadi koneksi/proses lokal tervalidasi,
+      tetapi akar kegagalan khusus runner belum teridentifikasi; jangan dispatch
+      lagi tanpa bukti baru.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
