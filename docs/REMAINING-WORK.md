@@ -107,18 +107,23 @@ pekerjaan lanjutan.
       sebelum waktu itu tidak perlu membuat job scheduled tambahan.
 - [ ] Setelah retry tertaut selesai, verifikasi dump aktual, enkripsi, upload,
       manifest/checksum, provenance, dan heartbeat.
-- [ ] Controlled worker run `50721275778` memakai source
-      `5ec14c34c9844937d187772e4f0b1e3099bac7e9` dan berhenti pada verifier
-      sebelum scheduler/queue worker. `DATABASE_URL`, format direct URL,
-      binary PostgreSQL, R2 dan encryption checks PASS; `DIRECT_DATABASE_CONNECTION`
-      FAIL. Pesan aman menyatakan koneksi direct gagal, tetapi stderr asli tidak
-      cocok dengan kelas yang saat ini diizinkan untuk logging. Karena verifier
-      gagal, `ESBLBM` tetap `QUEUED` (`attempt=0`, `retryCount=0`), `MT82HH`
-      tetap `CANCELLED`, dan hanya ada satu backup job aktif. Worker kembali
+- [ ] Controlled run `50721275778` (`5ec14c34`) berhenti di verifier sebelum
+      scheduler/queue worker. Owner lalu memperbarui secret
+      `HAFTA_DIRECT_DATABASE_URL`; metadata GitHub mengonfirmasi `updated_at`
+      `2026-12-21 03:42:19 UTC` tanpa membaca nilainya. Satu controlled run
+      berikutnya `50723092017` memakai source `14b76a92`, dimulai `03:43:14 UTC`,
+      dan mendapat hasil yang sama: `DATABASE_URL`, format direct URL, binary
+      PostgreSQL, R2 dan encryption checks PASS; `DIRECT_DATABASE_CONNECTION`
+      FAIL dengan kelas aman yang belum teridentifikasi. Koneksi direct tetap
+      mengembalikan exit nonzero, dan stderr mentah tidak dicatat. Kedua run
+      berhenti sebelum scheduler/queue worker. Pemeriksaan database sesudahnya
+      menunjukkan `ESBLBM` tetap `QUEUED` (`attempt=0`, `retryCount=0`),
+      `MT82HH` tetap `CANCELLED`, dan satu backup job aktif. Worker kembali
       `disabled_manually`. Full `pg_dump`, enkripsi arsip, upload, manifest,
       signature, checksum, provenance, heartbeat dan acceptance COMPLETED /
       VERIFIED belum berjalan/terbukti. Jangan ulangi run sampai kegagalan
-      koneksi direct dapat diklasifikasikan aman dan penyebab aktual diperbaiki.
+      koneksi direct mendapat diagnostic aman yang dapat ditindaklanjuti dan
+      penyebab aktual diperbaiki.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
