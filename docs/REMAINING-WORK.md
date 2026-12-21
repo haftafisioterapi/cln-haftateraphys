@@ -79,17 +79,22 @@ pekerjaan lanjutan.
       worker. Nilai secret tidak dibaca atau dicetak.
 - [ ] Penyebab PostgreSQL yang sebenarnya belum dapat dibuktikan dari log
       historis: worker hanya menyimpan pesan generic dan membuang stderr.
-- [x] Hotfix siap di worktree sementara dari `develop@56dfc56`: preflight
-      koneksi/privilege read-only, `pg_dump --schema-only`, dan diagnostic
-      error yang disanitasi. Belum diterapkan pada branch remote.
-- [ ] Tunggu satu retry job existing setelah hotfix diterapkan; verifikasi
-      dump, enkripsi, upload, manifest/checksum, provenance, dan heartbeat.
+- [x] Hotfix terpasang di `develop@4cbed6cc`: validasi format/koneksi/identitas
+      terpisah, privilege read-only, schema-only preflight, dan diagnostic
+      kategori yang tidak pernah mencatat stderr mentah. Schema-only tidak
+      menyatakan full data dump lulus.
+- [ ] Jalankan satu retry tertaut melalui retry action aplikasi existing.
+      Retry internal job asli sudah exhausted; aksi aplikasi memerlukan sesi
+      operator berizin yang tidak tersedia pada sesi agent ini. Jangan membuat
+      retry record lewat SQL atau menjalankan scheduler untuk tujuan ini.
+- [ ] Setelah retry tertaut selesai, verifikasi dump aktual, enkripsi, upload,
+      manifest/checksum, provenance, dan heartbeat.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
   `errorCode=PG_DUMP_FAILED`. Tidak ada retry internal tersisa.
-- Acceptance: satu backup cloud berstatus `COMPLETED` dan `VERIFIED`, tanpa
-  restore, duplikasi job, atau dependensi Mac.
+- Acceptance belum tercapai: satu backup cloud harus berstatus `COMPLETED` dan
+  `VERIFIED`, tanpa restore, duplikasi job, atau dependensi Mac.
 
 ### 4. Test authorization regresi
 
