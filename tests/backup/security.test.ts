@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection } from '@/lib/backup/postgres';
+import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection, safePgDumpErrorSummary } from '@/lib/backup/postgres';
 import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
 import { PERMISSIONS } from '@/lib/permissions/constants';
@@ -85,6 +85,21 @@ describe('postgres connection handling', () => {
         'postgresql://user:pass@ep-test-456.eu-central-1.aws.neon.tech/hafta_test?sslmode=require',
       ),
     ).toThrow(/dinonaktifkan/);
+  });
+});
+
+describe('safe pg_dump diagnostics', () => {
+  it('classifies permission failures without retaining relation identifiers', () => {
+    const summary = safePgDumpErrorSummary('pg_dump: error: query failed: ERROR: permission denied for table patient_records');
+    expect(summary).toContain('SELECT');
+    expect(summary).not.toContain('patient_records');
+  });
+
+  it('does not expose direct connection details from authentication failures', () => {
+    const summary = safePgDumpErrorSummary('FATAL: password authentication failed for user "neondb_owner" at postgres://user:secret@host/db');
+    expect(summary).toContain('Autentikasi database ditolak');
+    expect(summary).not.toContain('secret');
+    expect(summary).not.toContain('neondb_owner');
   });
 });
 

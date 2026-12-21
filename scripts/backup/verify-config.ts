@@ -3,6 +3,7 @@
  * Never prints credentials, connection strings, or object contents.
  */
 import { loadBackupEnvironment } from './load-env';
+import { neon } from '@neondatabase/serverless';
 import { listObjectsFrom } from '@/lib/storage/r2';
 import {
   getBackupConfigStatus,
@@ -13,9 +14,28 @@ import {
   getProductionRecoveryPolicy,
 } from '@/lib/backup/config';
 import { RECOVERY_SOURCE_LABEL, TEST_RESTORE_TARGET_LABEL } from '@/lib/backup/readiness';
-import { getPostgresClientVersion } from '@/lib/backup/postgres';
+import { getPostgresClientVersion, verifyPgDumpReadiness, verifyPgDumpSchemaOnly } from '@/lib/backup/postgres';
 
 type Check = { id: string; status: 'PASS' | 'FAIL' | 'BLOCKED' | 'INFO'; detail: string; testTarget?: boolean };
+
+async function verifyOperationalDatabase(): Promise<{ database: string; role: string; host: string } | null> {
+  const value = process.env.DATABASE_URL;
+  if (!value || value !== value.trim() || /[\r\n"']/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname.endsWith('.neon.tech') ||
+        !url.username || !url.password || url.searchParams.get('sslmode') !== 'require') return null;
+    const sql = neon(value, { readOnly: true, fetchOptions: { signal: AbortSignal.timeout(8_000) } });
+    const rows = await sql`select current_database() as database, current_user as role`;
+    const database = rows[0]?.database;
+    const role = rows[0]?.role;
+    if (database !== 'hafta-fisioterapi-db' || role !== 'neondb_owner') return null;
+    return { database, role, host: url.hostname.toLowerCase().replace(/-pooler(?=\.)/, '') };
+  } catch {
+    // Driver errors may contain endpoint or credential details.
+    return null;
+  }
+}
 
 async function main() {
   loadBackupEnvironment();
@@ -36,18 +56,61 @@ async function main() {
       return null;
     }
   })();
+  const operationalDatabase = await verifyOperationalDatabase();
 
   checks.push({
     id: 'DATABASE_URL',
-    status: status.databaseConfigured ? 'PASS' : 'FAIL',
-    detail: status.databaseConfigured ? 'Database aplikasi dikonfigurasi.' : 'DATABASE_URL kosong.',
+    status: status.databaseConfigured && operationalDatabase ? 'PASS' : 'FAIL',
+    detail: !status.databaseConfigured ? 'DATABASE_URL kosong.'
+      : operationalDatabase ? 'Koneksi read-only dan identitas database operasional Hafta cocok.'
+      : 'Koneksi read-only gagal atau identitas database/role bukan sumber operasional Hafta.',
   });
   checks.push({
-    id: 'DIRECT_URL',
-    status: status.directDatabaseConfigured ? 'PASS' : 'BLOCKED',
+    id: 'DIRECT_URL_FORMAT',
+    status: directUrl ? 'PASS' : 'FAIL',
     detail: directUrl
-      ? 'Format URL langsung valid. Koneksi dan izin pg_dump belum diuji.'
-      : 'URL langsung kosong atau tidak valid. Gunakan DIRECT_URL dengan endpoint unpooled dan TLS.',
+      ? 'Format PostgreSQL valid; endpoint direct/unpooled dan mode TLS dapat dipakai.'
+      : 'URL kosong/tidak valid, endpoint pooler, atau mode TLS tidak didukung.',
+  });
+  const directReadiness = directUrl ? await verifyPgDumpReadiness(directUrl) : null;
+  checks.push({
+    id: 'DIRECT_DATABASE_CONNECTION',
+    status: directReadiness?.connection ? 'PASS' : directUrl ? 'FAIL' : 'BLOCKED',
+    detail: directReadiness?.connection ? 'Koneksi langsung dengan TLS dan query read-only berhasil.'
+      : directReadiness?.diagnostic ?? 'Tidak dijalankan karena URL direct tidak valid.',
+  });
+  const directHost = directUrl ? new URL(directUrl).hostname.toLowerCase().replace(/-pooler(?=\.)/, '') : null;
+  const identityMatches = Boolean(directReadiness?.connection && operationalDatabase &&
+    directReadiness.database === operationalDatabase.database && directReadiness.role === operationalDatabase.role &&
+    directHost === operationalDatabase.host);
+  checks.push({
+    id: 'DATABASE_IDENTITY',
+    status: identityMatches ? 'PASS' : directReadiness?.connection && operationalDatabase ? 'FAIL' : 'BLOCKED',
+    detail: identityMatches ? 'Database, role, dan endpoint direct cocok dengan sumber aplikasi.'
+      : directReadiness?.connection && operationalDatabase ? 'Identitas direct database tidak cocok dengan DATABASE_URL operasional Hafta.'
+      : 'Identitas belum dibandingkan karena koneksi aplikasi atau direct belum lulus.',
+  });
+  const privilegesValid = Boolean(identityMatches && directReadiness?.missingSchemas === 0 &&
+    directReadiness.missingTables === 0 && directReadiness.missingSequences === 0 && directReadiness.rlsTables === 0);
+  checks.push({
+    id: 'BACKUP_PRIVILEGE_PREFLIGHT',
+    status: privilegesValid ? 'PASS' : identityMatches ? 'FAIL' : 'BLOCKED',
+    detail: privilegesValid ? 'USAGE schema, SELECT table/sequence, dan pemeriksaan RLS lulus; ini belum membuktikan full data dump.'
+      : directReadiness?.diagnostic ?? 'Pemeriksaan privilege belum dijalankan.',
+  });
+  const schemaReadiness = directUrl && identityMatches && privilegesValid
+    ? await verifyPgDumpSchemaOnly(directUrl)
+    : null;
+  checks.push({
+    id: 'PG_DUMP_SCHEMA_ONLY',
+    status: schemaReadiness?.valid ? 'PASS' : schemaReadiness ? 'FAIL' : 'BLOCKED',
+    detail: schemaReadiness?.valid ? 'pg_dump schema-only aktual lulus; kemampuan membaca seluruh data belum dibuktikan.'
+      : schemaReadiness?.diagnostic ?? 'Schema-only preflight belum dijalankan.',
+  });
+  checks.push({
+    id: 'PG_DUMP_FULL_DATA',
+    status: 'INFO',
+    detail: 'Belum terbukti oleh preflight. Hanya backup aktual COMPLETED/VERIFIED yang membuktikan full data dump.',
   });
   checks.push({
     id: 'BACKUP_R2',

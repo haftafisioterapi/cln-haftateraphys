@@ -135,6 +135,27 @@ function safeRestoreErrorSummary(stderr: string) {
     .slice(0, 240);
 }
 
+/** Keep only actionable PostgreSQL failure classes; omit relation names and connection details. */
+export function safePgDumpErrorSummary(stderr: string): string {
+  const text = stderr.toLowerCase();
+  if (/password authentication failed|authentication failed/.test(text)) return 'Autentikasi database ditolak; periksa pemetaan koneksi direct endpoint.';
+  if (/no pg_hba\.conf entry|ssl connection is required|ssl off|server does not support ssl/.test(text)) return 'Negosiasi TLS atau kebijakan koneksi PostgreSQL ditolak.';
+  if (/channel.binding|channel binding/.test(text)) return 'Negosiasi channel binding PostgreSQL gagal; periksa kompatibilitas klien dan server.';
+  if (/could not translate host name|name or service not known|temporary failure in name resolution/.test(text)) return 'Hostname direct endpoint tidak dapat di-resolve dari runner.';
+  if (/connection refused|could not connect to server|timeout expired|connection timed out/.test(text)) return 'Koneksi ke direct endpoint gagal atau timeout.';
+  if (/database .* does not exist/.test(text)) return 'Nama database pada direct endpoint tidak ditemukan.';
+  if (/role .* does not exist/.test(text)) return 'Role pada direct endpoint tidak ditemukan.';
+  if (/too many clients|remaining connection slots are reserved/.test(text)) return 'Database menolak koneksi karena batas koneksi tercapai.';
+  if (/permission denied for schema/.test(text)) return 'Role backup tidak memiliki USAGE pada satu atau lebih schema.';
+  if (/permission denied for sequence/.test(text)) return 'Role backup tidak memiliki SELECT pada satu atau lebih sequence.';
+  if (/permission denied for table|permission denied for relation/.test(text)) return 'Role backup tidak memiliki SELECT pada satu atau lebih table/relation.';
+  if (/row-level security|row security policy/.test(text)) return 'RLS mencegah pg_dump membaca seluruh data; role backup perlu kemampuan bypass RLS.';
+  if (/must be member of role|permission denied to/.test(text)) return 'Privilege PostgreSQL untuk metadata backup tidak mencukupi.';
+  if (/no space left on device|disk quota exceeded|could not write to output file/.test(text)) return 'Penyimpanan sementara worker kehabisan ruang atau tidak dapat ditulis.';
+  if (/error while loading shared libraries|cannot open shared object file|exec format error/.test(text)) return 'Runtime binary PostgreSQL pada runner tidak dapat dimuat.';
+  return 'Kegagalan PostgreSQL tidak dapat diklasifikasikan dengan aman; stderr mentah tidak dicatat.';
+}
+
 type CommandResult = {
   stdout: string;
   stderr: string;
@@ -234,6 +255,97 @@ export async function getPostgresClientVersion(tool: 'pg_dump' | 'pg_restore' | 
   }
 }
 
+export type PgDumpReadiness = {
+  connection: boolean;
+  database: string | null;
+  role: string | null;
+  missingSchemas: number | null;
+  missingTables: number | null;
+  missingSequences: number | null;
+  rlsTables: number | null;
+  diagnostic: string | null;
+};
+
+/** Read-only direct connection and permission preflight; schema-only is not a full data dump. */
+export async function verifyPgDumpReadiness(databaseUrl: string): Promise<PgDumpReadiness> {
+  const parsed = parsePostgresConnection(databaseUrl);
+  const safeUrl = new URL(connectionUrlWithoutPassword(databaseUrl));
+  const query = `BEGIN READ ONLY;
+SELECT current_database() || E'\\t' || current_user || E'\\t' ||
+  (SELECT count(*) FROM pg_namespace n WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+   AND n.nspname NOT LIKE 'pg_toast%' AND NOT has_schema_privilege(current_user,n.oid,'USAGE')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind IN ('r','p','m','f') AND NOT has_table_privilege(current_user,c.oid,'SELECT')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind='S' AND NOT has_sequence_privilege(current_user,c.oid,'SELECT')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind IN ('r','p') AND c.relrowsecurity
+     AND (c.relforcerowsecurity OR c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user))
+     AND NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user));
+ROLLBACK;`;
+  let checked: CommandResult;
+  try {
+    checked = await withPgpass(databaseUrl, (env) => runCommand('psql', [
+      '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
+      `--dbname=${safeUrl}`, '-c', query,
+    ], { env: { ...env, PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on' }, timeoutMs: 20_000 }));
+  } catch {
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null, diagnostic: 'Koneksi direct PostgreSQL atau pemeriksaan read-only gagal.' };
+  }
+  if (checked.code !== 0) {
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null,
+      diagnostic: `Koneksi direct PostgreSQL gagal. ${safePgDumpErrorSummary(checked.stderr)}` };
+  }
+  const [database, role, missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText] = checked.stdout.trim().split('\t');
+  const counts = [missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText];
+  if (database !== parsed.database || !role || counts.some((value) => !/^\d+$/.test(value))) {
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null, diagnostic: 'Identitas atau hasil privilege direct PostgreSQL tidak valid.' };
+  }
+  const missingSchemas = Number(missingSchemasText);
+  const missingTables = Number(missingTablesText);
+  const missingSequences = Number(missingSequencesText);
+  const rlsTables = Number(rlsTablesText);
+  if (missingSchemas || missingTables || missingSequences || rlsTables) {
+    const reasons = [
+      missingSchemas ? 'USAGE schema kurang' : null,
+      missingTables ? 'SELECT table/materialized view/foreign table kurang' : null,
+      missingSequences ? 'SELECT sequence kurang' : null,
+      rlsTables ? 'RLS mencegah pembacaan penuh' : null,
+    ].filter((value): value is string => Boolean(value));
+    return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables,
+      diagnostic: `Privilege preflight gagal: ${reasons.join('; ')}.` };
+  }
+  return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables, diagnostic: null };
+}
+
+/** Run only after the direct endpoint identity matches the live application identity. */
+export async function verifyPgDumpSchemaOnly(databaseUrl: string): Promise<{ valid: boolean; diagnostic: string | null }> {
+  const safeUrl = new URL(connectionUrlWithoutPassword(databaseUrl));
+  const directory = await mkdtemp(join(tmpdir(), 'hafta-pgdump-preflight-'));
+  try {
+    const outputPath = join(directory, 'schema.dump');
+    let dump: CommandResult;
+    try {
+      dump = await withPgpass(databaseUrl, (env) => runCommand('pg_dump', [
+        '--schema-only', '--no-owner', '--no-privileges', '--no-tablespaces', '--no-password', '--lock-wait-timeout=10000',
+        `--file=${outputPath}`, `--dbname=${safeUrl}`,
+      ], { env, timeoutMs: 60_000 }));
+    } catch {
+      return { valid: false, diagnostic: 'Schema-only pg_dump gagal dijalankan oleh worker.' };
+    }
+    if (dump.code !== 0) return { valid: false, diagnostic: `Schema-only pg_dump gagal. ${safePgDumpErrorSummary(dump.stderr)}` };
+    return { valid: true, diagnostic: null };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 export async function dumpDatabase(params: {
   databaseUrl: string;
   outputPath: string;
@@ -261,7 +373,7 @@ export async function dumpDatabase(params: {
   );
 
   if (result.code !== 0) {
-    throw new Error(`pg_dump gagal (exit ${result.code}). Periksa koneksi dan izin role backup.`);
+    throw new Error(`pg_dump gagal (exit ${result.code}). ${safePgDumpErrorSummary(result.stderr)}`);
   }
   return { stderrTail: result.stderr.slice(-1_000), version };
 }

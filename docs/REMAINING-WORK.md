@@ -1,7 +1,7 @@
 ---
 title: Hafta Fisioterapi — Remaining Work & Release Blockers
 version: 1.0.0
-last_updated: 2026-11-16
+last_updated: 2026-12-21
 status: active-backlog
 source: artifacts/qa/qa-report-hafta-2026-11-16.pdf
 ---
@@ -67,6 +67,29 @@ pekerjaan lanjutan.
 - [ ] Tetapkan retensi/arsip rekam medis bersama pemilik klinik.
 - [ ] Tetapkan incident owner dan target recovery.
 - Acceptance: prosedur restore terbukti, bukan hanya diasumsikan.
+
+#### Cloud pg_dump failure — 2026-12-21
+
+- [ ] Run 50667959485, 50671533952, dan 50676396495 gagal pada job
+      `BKP-20261220-A5XNMW` ketika `pg_dump` keluar dengan status 1.
+- [x] Workflow Hafta Backup Worker dijeda sementara; workflow CI lain dan
+      jadwal backup operasional tidak diubah.
+- [x] Remote workflow memetakan GitHub Environment Secret
+      `HAFTA_DIRECT_DATABASE_URL` ke `DIRECT_DATABASE_URL` pada verifier dan
+      worker. Nilai secret tidak dibaca atau dicetak.
+- [ ] Penyebab PostgreSQL yang sebenarnya belum dapat dibuktikan dari log
+      historis: worker hanya menyimpan pesan generic dan membuang stderr.
+- [x] Hotfix siap di worktree sementara dari `develop@56dfc56`: preflight
+      koneksi/privilege read-only, `pg_dump --schema-only`, dan diagnostic
+      error yang disanitasi. Belum diterapkan pada branch remote.
+- [ ] Tunggu satu retry job existing setelah hotfix diterapkan; verifikasi
+      dump, enkripsi, upload, manifest/checksum, provenance, dan heartbeat.
+- Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
+  backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
+  terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
+  `errorCode=PG_DUMP_FAILED`. Tidak ada retry internal tersisa.
+- Acceptance: satu backup cloud berstatus `COMPLETED` dan `VERIFIED`, tanpa
+  restore, duplikasi job, atau dependensi Mac.
 
 ### 4. Test authorization regresi
 
