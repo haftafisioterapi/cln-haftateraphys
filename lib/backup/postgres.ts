@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { accessSync, constants as fsConstants } from 'node:fs';
 import { mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isLocalRecoveryE2ERuntime } from '@/lib/security/local-recovery-e2e';
 import { getBackupOperationTimeout } from './execution-budget';
@@ -28,9 +29,82 @@ type ParsedConnection = {
 const PGPASS_ESCAPE = /([\\:])/g;
 const require = createRequire(join(process.cwd(), 'package.json'));
 const POSTGRES_TOOLS = new Set(['pg_dump', 'pg_restore', 'psql']);
+type PostgresTool = 'pg_dump' | 'pg_restore' | 'psql';
+type PostgresToolchain = Record<PostgresTool, string>;
+let cachedSystemToolchain: PostgresToolchain | null | undefined;
+
+function clientVersion(versionOutput: string): string | null {
+  return versionOutput.match(/\(PostgreSQL\)\s+([0-9]+(?:\.[0-9]+){1,2})/)?.[1] ?? null;
+}
+
+export function selectCompatiblePostgresToolchain(
+  candidates: Record<PostgresTool, string | null>,
+  versions: Record<PostgresTool, string | null>,
+  expectedMajor: string,
+): PostgresToolchain | null {
+  const psql = candidates.psql;
+  const pgDump = candidates.pg_dump;
+  const pgRestore = candidates.pg_restore;
+  const psqlVersion = clientVersion(versions.psql ?? '');
+  const pgDumpVersion = clientVersion(versions.pg_dump ?? '');
+  const pgRestoreVersion = clientVersion(versions.pg_restore ?? '');
+  if (!psql || !pgDump || !pgRestore || !psqlVersion || !pgDumpVersion || !pgRestoreVersion ||
+      psqlVersion.split('.')[0] !== expectedMajor ||
+      pgDumpVersion !== psqlVersion || pgRestoreVersion !== psqlVersion ||
+      dirname(psql) !== dirname(pgDump) || dirname(psql) !== dirname(pgRestore)) {
+    return null;
+  }
+  return { psql, pg_dump: pgDump, pg_restore: pgRestore };
+}
+
+function systemPostgresToolchain(): PostgresToolchain | null {
+  if (cachedSystemToolchain !== undefined) return cachedSystemToolchain;
+  cachedSystemToolchain = null;
+  if (process.platform !== 'linux' || process.arch !== 'x64') return null;
+
+  let expectedMajor: string | null = null;
+  try {
+    const packageJson: unknown = require('@equin/pg-client-linux-x64/package.json');
+    if (typeof packageJson === 'object' && packageJson !== null && 'version' in packageJson &&
+        typeof packageJson.version === 'string') expectedMajor = packageJson.version.split('.')[0] ?? null;
+  } catch {
+    return null;
+  }
+  if (!expectedMajor) return null;
+
+  const candidates = {} as Record<PostgresTool, string | null>;
+  const versions = {} as Record<PostgresTool, string | null>;
+  for (const tool of ['psql', 'pg_dump', 'pg_restore'] as const) {
+    candidates[tool] = null;
+    versions[tool] = null;
+    for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+      const candidate = join(directory, tool);
+      try {
+        accessSync(candidate, fsConstants.X_OK);
+        const output = spawnSync(candidate, ['--version'], {
+          encoding: 'utf8',
+          timeout: 5_000,
+          env: { PATH: process.env.PATH, LANG: process.env.LANG ?? 'C', NODE_ENV: process.env.NODE_ENV },
+        });
+        const version = output.status === 0 ? `${output.stdout ?? ''} ${output.stderr ?? ''}`.trim() : '';
+        if (clientVersion(version)?.split('.')[0] === expectedMajor) {
+          candidates[tool] = candidate;
+          versions[tool] = version;
+          break;
+        }
+      } catch {
+        // Continue searching PATH; candidate paths and process output stay private.
+      }
+    }
+  }
+  cachedSystemToolchain = selectCompatiblePostgresToolchain(candidates, versions, expectedMajor);
+  return cachedSystemToolchain;
+}
 
 function resolveCommand(command: string): string {
   if (!POSTGRES_TOOLS.has(command) || process.platform !== 'linux' || process.arch !== 'x64') return command;
+  const systemToolchain = systemPostgresToolchain();
+  if (systemToolchain) return systemToolchain[command as PostgresTool];
   try {
     const packageJson = require.resolve('@equin/pg-client-linux-x64/package.json');
     return join(dirname(packageJson), 'native', 'bin', command);

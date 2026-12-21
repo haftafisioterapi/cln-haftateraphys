@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertIsolatedRestoreTarget, buildPostgresConnectionEnvironment, describeDatabaseTarget, parsePostgresConnection, safePgDumpErrorSummary } from '@/lib/backup/postgres';
+import {
+  assertIsolatedRestoreTarget,
+  buildPostgresConnectionEnvironment,
+  describeDatabaseTarget,
+  parsePostgresConnection,
+  safePgDumpErrorSummary,
+  selectCompatiblePostgresToolchain,
+} from '@/lib/backup/postgres';
 import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
 import { PERMISSIONS } from '@/lib/permissions/constants';
@@ -104,6 +111,30 @@ describe('postgres connection handling', () => {
         'postgresql://user:pass@ep-test-456.eu-central-1.aws.neon.tech/hafta_test?sslmode=require',
       ),
     ).toThrow(/dinonaktifkan/);
+  });
+});
+
+describe('PostgreSQL client toolchain selection', () => {
+  const candidates = {
+    psql: '/usr/lib/postgresql/18/bin/psql',
+    pg_dump: '/usr/lib/postgresql/18/bin/pg_dump',
+    pg_restore: '/usr/lib/postgresql/18/bin/pg_restore',
+  };
+  const versions = {
+    psql: 'psql (PostgreSQL) 18.7',
+    pg_dump: 'pg_dump (PostgreSQL) 18.7',
+    pg_restore: 'pg_restore (PostgreSQL) 18.7',
+  };
+
+  it('selects the complete matching system toolchain as one unit', () => {
+    expect(selectCompatiblePostgresToolchain(candidates, versions, '18')).toEqual(candidates);
+  });
+
+  it('rejects incomplete or mixed-major system toolchains to prevent binary mixing', () => {
+    expect(selectCompatiblePostgresToolchain({ ...candidates, pg_restore: null }, versions, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain(candidates, { ...versions, pg_dump: 'pg_dump (PostgreSQL) 17.6' }, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain(candidates, { ...versions, pg_restore: 'pg_restore (PostgreSQL) 18.6' }, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain({ ...candidates, pg_restore: '/usr/bin/pg_restore' }, versions, '18')).toBeNull();
   });
 });
 

@@ -265,6 +265,21 @@ pekerjaan lanjutan.
       `disabled_manually`; run ini tidak mengubah antrean, sehingga
       `ESBLBM` tetap queued dan `MT82HH` tetap cancelled. Tidak ada run
       diagnostic tambahan, perubahan secret, backup, atau restore.
+- [x] Berdasarkan perbandingan run `50787936719`, helper sebelumnya selalu
+      memilih bundled PostgreSQL 18.7 pada Linux, sedangkan native comparison
+      yang lulus memakai system PostgreSQL 18.7. Resolver kini memilih system
+      `psql`, `pg_dump`, dan `pg_restore` hanya jika ketiganya berasal dari
+      direktori yang sama dan melaporkan versi lengkap yang sama (major 18);
+      bila set tidak tersedia/kompatibel, ketiga tool tetap memakai bundle
+      bersama. Workflow worker menyiapkan client system 18 dan
+      manual dispatch default tidak menjalankan scheduler agar validasi antrean
+      existing tidak membuat jadwal baru. Lint, typecheck, 40 targeted tests,
+      YAML parse, dan `git diff --check` lulus.
+- [ ] Cloud acceptance untuk `BKP-20261221-ESBLBM` belum dijalankan. Worker
+      tetap `disabled_manually`; belum ada bukti dump, enkripsi, upload R2,
+      manifest/signature/checksum, provenance, heartbeat, atau
+      `COMPLETED / VERIFIED`. Jalankan satu dispatch manual queue-only setelah
+      CI lulus; jika gagal, jeda worker dan pertahankan diagnostic job.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
