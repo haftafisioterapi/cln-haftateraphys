@@ -101,6 +101,21 @@ describe('safe pg_dump diagnostics', () => {
     expect(summary).not.toContain('secret');
     expect(summary).not.toContain('neondb_owner');
   });
+
+  it.each([
+    ['psql: error: connection to server failed: Network is unreachable for postgres://user:secret@host/db', 'route jaringan'],
+    ['psql: error: server closed the connection unexpectedly for user "neondb_owner"', 'transport PostgreSQL'],
+    ['psql: error: fe_sendauth: no password supplied for postgres://user:secret@host/db', 'credential file'],
+    ['psql: error: invalid URI query parameter "private-value"', 'connection string'],
+    ['psql: error: certificate verify failed for host "private-host"', 'Handshake TLS'],
+  ])('returns sanitized category for additional connection failures %#', (stderr, expected) => {
+    const summary = safePgDumpErrorSummary(stderr);
+    expect(summary).toContain(expected);
+    expect(summary).not.toContain('secret');
+    expect(summary).not.toContain('neondb_owner');
+    expect(summary).not.toContain('private-value');
+    expect(summary).not.toContain('private-host');
+  });
 });
 
 describe('encryption configuration', () => {

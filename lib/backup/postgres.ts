@@ -138,10 +138,15 @@ function safeRestoreErrorSummary(stderr: string) {
 /** Keep only actionable PostgreSQL failure classes; omit relation names and connection details. */
 export function safePgDumpErrorSummary(stderr: string): string {
   const text = stderr.toLowerCase();
+  if (/no password supplied|password is required|fe_sendauth:/.test(text)) return 'Subprocess PostgreSQL tidak menerima password dari credential file.';
   if (/password authentication failed|authentication failed/.test(text)) return 'Autentikasi database ditolak; periksa pemetaan koneksi direct endpoint.';
+  if (/invalid connection option|invalid uri query parameter|could not parse connection string|missing ["']?=.*connection info string/.test(text)) return 'Parameter connection string ditolak oleh libpq.';
   if (/no pg_hba\.conf entry|ssl connection is required|ssl off|server does not support ssl/.test(text)) return 'Negosiasi TLS atau kebijakan koneksi PostgreSQL ditolak.';
+  if (/certificate verify failed|could not load root certificate|certificate has expired|ssl syscall error/.test(text)) return 'Handshake TLS atau validasi sertifikat PostgreSQL gagal.';
   if (/channel.binding|channel binding/.test(text)) return 'Negosiasi channel binding PostgreSQL gagal; periksa kompatibilitas klien dan server.';
   if (/could not translate host name|name or service not known|temporary failure in name resolution/.test(text)) return 'Hostname direct endpoint tidak dapat di-resolve dari runner.';
+  if (/network is unreachable|no route to host|host is unreachable|network unreachable/.test(text)) return 'Runner tidak memiliki route jaringan ke direct endpoint PostgreSQL.';
+  if (/connection reset by peer|server closed the connection unexpectedly|unexpected eof|ssl syscall error: eof/.test(text)) return 'Koneksi direct endpoint terputus saat transport PostgreSQL.';
   if (/connection refused|could not connect to server|timeout expired|connection timed out/.test(text)) return 'Koneksi ke direct endpoint gagal atau timeout.';
   if (/database .* does not exist/.test(text)) return 'Nama database pada direct endpoint tidak ditemukan.';
   if (/role .* does not exist/.test(text)) return 'Role pada direct endpoint tidak ditemukan.';

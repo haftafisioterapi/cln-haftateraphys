@@ -139,6 +139,12 @@ pekerjaan lanjutan.
       dengan diagnostic aman generik. Jadi koneksi/proses lokal tervalidasi,
       tetapi akar kegagalan khusus runner belum teridentifikasi; jangan dispatch
       lagi tanpa bukti baru.
+- [ ] Diagnostic verifier diperluas secara lokal untuk mengenali route jaringan,
+      transport reset/EOF, password yang tidak diterima dari credential file,
+      parameter URI yang ditolak, dan TLS/sertifikat. Regression test terarah
+      `tests/backup/security.test.ts` lulus (34 test), bersama lint, typecheck,
+      dan `git diff --check`. Perubahan ini belum dipasang atau dijalankan pada
+      worker cloud; workflow tetap `disabled_manually`.
 - Retry existing bounded pada `maxRetries` (default 3) dengan waktu ulang dari
   backoff yang ada. Pemeriksaan read-only database menunjukkan job ini sudah
   terminal: `FAILED`, `retryCount=3`, `maxRetries=3`, `attempt=4`,
