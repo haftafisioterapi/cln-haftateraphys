@@ -201,8 +201,29 @@ export type PostgresProcessEvidence = {
   spawnErrorCode: string | null;
   sqlState: string | null;
   safeMessage: string | null;
+  stderrByteCount: number;
+  stderrTailLineCount: number;
+  stderrTailTruncated: boolean;
+  stderrLineKinds: Array<'CLIENT' | 'SERVER_FATAL' | 'SERVER_ERROR' | 'SERVER_PANIC' | 'OTHER'>;
   environmentKeys: string[];
 };
+
+export function getSafePostgresStderrEvidence(stderr: string, stderrByteCount = Buffer.byteLength(stderr, 'utf8')) {
+  const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lineKinds = new Set<'CLIENT' | 'SERVER_FATAL' | 'SERVER_ERROR' | 'SERVER_PANIC' | 'OTHER'>();
+  for (const line of lines) {
+    if (/^(?:psql|pg_dump|pg_restore):/i.test(line)) lineKinds.add('CLIENT');
+    else if (/\bFATAL:/i.test(line)) lineKinds.add('SERVER_FATAL');
+    else if (/\bPANIC:/i.test(line)) lineKinds.add('SERVER_PANIC');
+    else if (/\bERROR:/i.test(line)) lineKinds.add('SERVER_ERROR');
+    else lineKinds.add('OTHER');
+  }
+  return {
+    stderrByteCount,
+    stderrTailLineCount: lines.length,
+    stderrLineKinds: [...lineKinds].sort(),
+  };
+}
 
 export async function runCommand(
   command: string,
@@ -224,6 +245,8 @@ export async function runCommand(
     let stdoutBytes = 0;
     let stdoutTruncated = false;
     let stderr = '';
+    let stderrBytes = 0;
+    let stderrTruncated = false;
     let settled = false;
     let timedOut = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -247,7 +270,9 @@ export async function runCommand(
     });
     child.stderr.on('data', (chunk: Buffer) => {
       // Keep a bounded tail; never store the whole output in memory.
+      stderrBytes += chunk.length;
       stderr = (stderr + chunk.toString('utf8')).slice(-8_000);
+      if (stderrBytes > 8_000) stderrTruncated = true;
     });
     child.on('error', (error) => {
       if (settled) return;
@@ -260,6 +285,7 @@ export async function runCommand(
         stage: 'spawn', exitCode: null, signal: null,
         spawnErrorCode: 'code' in error && typeof error.code === 'string' ? error.code : 'SPAWN_ERROR',
         sqlState: null, safeMessage: 'Executable PostgreSQL tidak dapat dijalankan.',
+        stderrByteCount: 0, stderrTailLineCount: 0, stderrTailTruncated: false, stderrLineKinds: [],
       });
       reject(error);
     });
@@ -273,6 +299,7 @@ export async function runCommand(
       const stage = timedOut ? 'timeout' : stdoutTruncated ? 'output-limit' : 'completed';
       const sqlState = stderr.match(/\bSQL state:\s*([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ??
         stderr.match(/\bSQLSTATE[=: ]+([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ?? null;
+      const stderrEvidence = getSafePostgresStderrEvidence(stderr, stderrBytes);
       const safeMessage = timedOut ? 'PostgreSQL subprocess melewati batas waktu.'
         : stdoutTruncated ? 'Output PostgreSQL melebihi batas aman.'
         : exitCode === 0 ? null : safePgDumpErrorSummary(stderr);
@@ -285,6 +312,8 @@ export async function runCommand(
         spawnErrorCode: null,
         sqlState,
         safeMessage,
+        ...stderrEvidence,
+        stderrTailTruncated: stderrTruncated,
       });
       if (timedOut) return reject(new Error(`${command} melebihi batas waktu.`));
       if (stdoutTruncated) return reject(new Error(`Output ${command} melebihi batas.`));

@@ -20,6 +20,10 @@ describe('database subprocess timeout', () => {
     expect(holder.value?.safeMessage).not.toContain('private-password');
     expect(holder.value?.safeMessage).not.toContain('private-host');
     expect(holder.value?.safeMessage).not.toContain('neondb_owner');
+    expect(holder.value?.stderrLineKinds).toEqual(['SERVER_FATAL']);
+    expect(holder.value?.stderrByteCount).toBeGreaterThan(0);
+    expect(JSON.stringify(holder.value)).not.toContain('private-password');
+    expect(JSON.stringify(holder.value)).not.toContain('private-host');
   });
 
   it('captures executable resolution failures without exposing paths', async () => {

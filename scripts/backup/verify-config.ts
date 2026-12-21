@@ -19,9 +19,11 @@ import {
 } from '@/lib/backup/config';
 import { RECOVERY_SOURCE_LABEL, TEST_RESTORE_TARGET_LABEL } from '@/lib/backup/readiness';
 import {
+  buildPostgresConnectionEnvironment,
   getPostgresClientVersion,
   parsePostgresConnection,
   resolvePostgresExecutable,
+  getSafePostgresStderrEvidence,
   safePgDumpErrorSummary,
   verifyPgDumpReadiness,
   verifyPgDumpSchemaOnly,
@@ -33,6 +35,8 @@ type Check = { id: string; status: 'PASS' | 'FAIL' | 'BLOCKED' | 'INFO'; detail:
 type CapturedProcess = {
   stdout: string;
   stderr: string;
+  stderrBytes: number;
+  stderrTruncated: boolean;
   exitCode: number | null;
   signal: NodeJS.Signals | null;
   spawnErrorCode: string | null;
@@ -40,22 +44,18 @@ type CapturedProcess = {
   outputLimited: boolean;
 };
 
-type NativeConnection = {
-  safeUrl: URL;
-  host: string;
-  port: string;
-  database: string;
-  user: string;
-  password: string;
-  sslmode: string;
-  channelBinding: string | null;
-};
-
 type NativePsqlDiagnostic = {
   process: Record<string, unknown>;
   identity: { querySucceeded: boolean; databaseMatches: boolean; roleMatches: boolean } | null;
-  env: { pgpassFileCreated: boolean; pgpassMode: number | null; explicitPasswordEnvironmentPresent: boolean } | null;
+  env: {
+    credentialMode: ConnectionCredentialMode;
+    pgpassFileCreated: boolean;
+    pgpassMode: number | null;
+    explicitPasswordEnvironmentPresent: boolean;
+  } | null;
 };
+
+type ConnectionCredentialMode = 'ORIGINAL_URI' | 'LIBPQ_ENV' | 'APPLICATION_PGPASSFILE';
 
 const EXPECTED_DATABASE = 'hafta-fisioterapi-db';
 const EXPECTED_ROLE = 'neondb_owner';
@@ -81,6 +81,8 @@ function captureProcess(command: string, args: string[], env: Record<string, str
 
     let stdout = '';
     let stderr = '';
+    let stderrBytes = 0;
+    let stderrTruncated = false;
     let outputLimited = false;
     let timedOut = false;
     let settled = false;
@@ -106,13 +108,17 @@ function captureProcess(command: string, args: string[], env: Record<string, str
       if (!outputLimited) stdout += chunk.toString('utf8');
     });
     child.stderr.on('data', (chunk: Buffer) => {
+      stderrBytes += chunk.length;
       stderr = (stderr + chunk.toString('utf8')).slice(-8_000);
+      if (stderrBytes > 8_000) stderrTruncated = true;
     });
     child.on('error', (error) => finish({
-      stdout: '', stderr: '', exitCode: null, signal: null, spawnErrorCode: safeSpawnCode(error), timedOut, outputLimited,
+      stdout: '', stderr: '', stderrBytes: 0, stderrTruncated: false,
+      exitCode: null, signal: null, spawnErrorCode: safeSpawnCode(error), timedOut, outputLimited,
     }));
     child.on('close', (exitCode, signal) => finish({
-      stdout, stderr, exitCode, signal: signal as NodeJS.Signals | null, spawnErrorCode: null, timedOut, outputLimited,
+      stdout, stderr, stderrBytes, stderrTruncated,
+      exitCode, signal: signal as NodeJS.Signals | null, spawnErrorCode: null, timedOut, outputLimited,
     }));
   });
 }
@@ -138,92 +144,105 @@ function summarizeProcess(result: CapturedProcess, stderr: string): Omit<Postgre
     spawnErrorCode: result.spawnErrorCode,
     sqlState: sqlStateFrom(stderr),
     safeMessage,
+    ...getSafePostgresStderrEvidence(stderr, result.stderrBytes),
+    stderrTailTruncated: result.stderrTruncated,
   };
 }
 
-function parseNativeConnection(databaseUrl: string): NativeConnection {
-  const parsed = new URL(databaseUrl);
-  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error('INVALID_PROTOCOL');
-  if (['host', 'hostaddr', 'port', 'dbname', 'user', 'password', 'service', 'servicefile']
-    .some((key) => parsed.searchParams.has(key))) throw new Error('DISALLOWED_URI_PARAMETER');
-  if (parsed.searchParams.getAll('sslmode').length > 1) throw new Error('DUPLICATE_TLS_PARAMETER');
-  const user = decodeURIComponent(parsed.username);
-  const password = decodeURIComponent(parsed.password);
-  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
-  if (!parsed.hostname || !user || !password || !database || /[\r\n\0]/.test(`${user}${password}${database}`)) {
-    throw new Error('INVALID_CONNECTION_STRUCTURE');
-  }
-  const safeUrl = new URL(parsed.toString());
-  safeUrl.password = '';
-  return {
-    safeUrl,
-    host: parsed.hostname,
-    port: parsed.port || '5432',
-    database,
-    user,
-    password,
-    sslmode: parsed.searchParams.get('sslmode') ?? 'require',
-    channelBinding: parsed.searchParams.get('channel_binding'),
-  };
-}
+const identityQuery = "BEGIN READ ONLY; SELECT current_database() || E'\\t' || current_user; ROLLBACK;";
 
-function escapePgpass(value: string): string {
-  return value.replace(/([\\:])/g, '\\$1');
-}
-
-async function runNativePsqlIdentity(databaseUrl: string, executable: string): Promise<NativePsqlDiagnostic> {
-  let connection: NativeConnection;
-  try {
-    connection = parseNativeConnection(databaseUrl);
-  } catch {
-    return { process: { stage: 'parse', safeMessage: 'URL direct tidak dapat diparse oleh parser native.' }, identity: null, env: null };
-  }
-
-  const directory = await mkdtemp(join(tmpdir(), 'hafta-direct-diagnostic-'));
-  const pgpassPath = join(directory, 'pgpass');
-  try {
-    await writeFile(pgpassPath,
-      `${escapePgpass(connection.host)}:${escapePgpass(connection.port)}:${escapePgpass(connection.database)}:${escapePgpass(connection.user)}:${escapePgpass(connection.password)}\n`,
-      { mode: 0o600 });
-    const env: Record<string, string> = {
-      ...processEnvironmentBase(),
-      PGPASSFILE: pgpassPath,
-      PGHOST: connection.host,
-      PGPORT: connection.port,
-      PGDATABASE: connection.database,
-      PGUSER: connection.user,
-      PGSSLMODE: connection.sslmode,
-      ...(connection.channelBinding ? { PGCHANNELBINDING: connection.channelBinding } : {}),
-      PGCONNECT_TIMEOUT: '20',
-      PGCLIENTENCODING: 'UTF8',
-      PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
-    };
-    const query = "BEGIN READ ONLY; SELECT current_database() || E'\\t' || current_user; ROLLBACK;";
-    const result = await captureProcess(resolvePostgresExecutable('psql'), [
-      '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only',
-      '--set=ON_ERROR_STOP=1', '--set=VERBOSITY=verbose', `--dbname=${connection.safeUrl}`, '-c', query,
-    ], env, 25_000);
-    const evidence = summarizeProcess(result, result.stderr);
-    const values = result.exitCode === 0 ? result.stdout.trim().split('\t') : [];
-    const databaseMatches = values[0] === EXPECTED_DATABASE;
-    const roleMatches = values[1] === EXPECTED_ROLE;
-    let pgpassMode: number | null = null;
+async function runPsqlIdentity(params: {
+  executable: string;
+  args: string[];
+  env: Record<string, string>;
+  credentialMode: ConnectionCredentialMode;
+  pgpassPath?: string;
+}): Promise<NativePsqlDiagnostic> {
+  const result = await captureProcess(params.executable, params.args, params.env, 25_000);
+  const evidence = summarizeProcess(result, result.stderr);
+  const values = result.exitCode === 0 ? result.stdout.trim().split('\t') : [];
+  let pgpassMode: number | null = null;
+  if (params.pgpassPath) {
     try {
-      const { mode } = await import('node:fs/promises').then(({ stat }) => stat(pgpassPath));
+      const { mode } = await import('node:fs/promises').then(({ stat }) => stat(params.pgpassPath as string));
       pgpassMode = mode & 0o777;
     } catch {
       pgpassMode = null;
     }
-    return {
-      process: {
-        executable: basename(executable),
-        executableAbsolute: isAbsolute(executable),
-        ...evidence,
-        environmentKeys: Object.keys(env).sort(),
-      },
-      identity: { querySucceeded: result.exitCode === 0, databaseMatches, roleMatches },
-      env: { pgpassFileCreated: pgpassMode !== null, pgpassMode, explicitPasswordEnvironmentPresent: 'PGPASSWORD' in env },
+  }
+  return {
+    process: {
+      executable: basename(params.executable),
+      executableAbsolute: isAbsolute(params.executable),
+      ...evidence,
+      environmentKeys: Object.keys(params.env).sort(),
+    },
+    identity: {
+      querySucceeded: result.exitCode === 0,
+      databaseMatches: values[0] === EXPECTED_DATABASE,
+      roleMatches: values[1] === EXPECTED_ROLE,
+    },
+    env: {
+      credentialMode: params.credentialMode,
+      pgpassFileCreated: pgpassMode !== null,
+      pgpassMode,
+      explicitPasswordEnvironmentPresent: 'PGPASSWORD' in params.env,
+    },
+  };
+}
+
+function psqlQueryArguments(databaseUrl?: string): string[] {
+  return [
+    '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only',
+    '--set=ON_ERROR_STOP=1', '--set=VERBOSITY=verbose',
+    ...(databaseUrl ? [`--dbname=${databaseUrl}`] : []),
+    '-c', identityQuery,
+  ];
+}
+
+async function runOriginalUriPsql(databaseUrl: string, executable: string): Promise<NativePsqlDiagnostic> {
+  const env = {
+    ...processEnvironmentBase(),
+    PGCONNECT_TIMEOUT: '20',
+    PGCLIENTENCODING: 'UTF8',
+    PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
+  };
+  // The URI remains inside a child argument and is never echoed by the shell or this process.
+  return runPsqlIdentity({ executable, args: psqlQueryArguments(databaseUrl), env, credentialMode: 'ORIGINAL_URI' });
+}
+
+async function runLibpqEnvironmentPsql(databaseUrl: string, executable: string): Promise<NativePsqlDiagnostic> {
+  const url = new URL(databaseUrl);
+  const env: Record<string, string> = {
+    ...processEnvironmentBase(),
+    PGHOST: url.hostname,
+    PGPORT: url.port || '5432',
+    PGUSER: decodeURIComponent(url.username),
+    PGDATABASE: decodeURIComponent(url.pathname.replace(/^\//, '')),
+    PGPASSWORD: decodeURIComponent(url.password),
+    PGSSLMODE: url.searchParams.get('sslmode') ?? 'require',
+    PGCONNECT_TIMEOUT: '20',
+    PGCLIENTENCODING: 'UTF8',
+    PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
+  };
+  const channelBinding = url.searchParams.get('channel_binding');
+  if (channelBinding) env.PGCHANNELBINDING = channelBinding;
+  return runPsqlIdentity({ executable, args: psqlQueryArguments(), env, credentialMode: 'LIBPQ_ENV' });
+}
+
+async function runApplicationPgpassPsql(databaseUrl: string, executable: string): Promise<NativePsqlDiagnostic> {
+  const parsed = parsePostgresConnection(databaseUrl);
+  const directory = await mkdtemp(join(tmpdir(), 'hafta-direct-diagnostic-'));
+  const pgpassPath = join(directory, 'pgpass');
+  try {
+    await writeFile(pgpassPath, `${parsed.pgpassLine}\n`, { mode: 0o600, flag: 'wx' });
+    const env = {
+      ...processEnvironmentBase(),
+      ...buildPostgresConnectionEnvironment(parsed, pgpassPath),
+      PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on',
     };
+    return await runPsqlIdentity({ executable, args: psqlQueryArguments(), env,
+      credentialMode: 'APPLICATION_PGPASSFILE', pgpassPath });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -374,35 +393,36 @@ async function runDirectDatabaseDiagnostic() {
     probe: process.platform === 'linux' ? 'psql-unresolved' : 'not-probed-non-linux',
   };
 
-  let nativeConnection: NativeConnection | null = null;
-  if (rawUrl) {
-    try {
-      nativeConnection = parseNativeConnection(rawUrl);
-    } catch {
-      nativeConnection = null;
-    }
-  }
   const bundledPsqlPath = psqlExecutable.resolved ? resolvePostgresExecutable('psql') : null;
   const systemPsqlPath = bundledPsqlPath ? await resolveSystemPsql(bundledPsqlPath) : null;
-  const [bundledPsql, systemPsqlVersion] = rawUrl
-    ? await Promise.all([
-      bundledPsqlPath ? runNativePsqlIdentity(rawUrl, bundledPsqlPath) : Promise.resolve(null),
-      inspectClientVersion(systemPsqlPath),
-    ])
-    : [null, null];
+  const systemPsqlVersion = await inspectClientVersion(systemPsqlPath);
   const bundledMajorVersion = psqlVersion?.match(/PostgreSQL\)\s+([0-9]+)/)?.[1] ?? null;
   const systemMajorVersion = systemPsqlVersion?.split('.')[0] ?? null;
   const systemPsqlCompatible = systemPsqlPath !== null && bundledMajorVersion !== null && systemMajorVersion === bundledMajorVersion;
-  const systemPsql = rawUrl && systemPsqlPath && systemPsqlCompatible
-    ? await runNativePsqlIdentity(rawUrl, systemPsqlPath)
-    : null;
+
+  let methodA: NativePsqlDiagnostic | null = null;
+  let methodB: NativePsqlDiagnostic | null = null;
+  let methodC: NativePsqlDiagnostic | null = null;
+  if (rawUrl && systemPsqlPath && systemPsqlCompatible) {
+    methodA = await runOriginalUriPsql(rawUrl, systemPsqlPath);
+    methodB = await runLibpqEnvironmentPsql(rawUrl, systemPsqlPath);
+    try {
+      methodC = await runApplicationPgpassPsql(rawUrl, systemPsqlPath);
+    } catch {
+      methodC = null;
+    }
+  }
   const application = applicationUrl ? await verifyPgDumpReadiness(applicationUrl) : null;
+  const identityMatches = (value: NativePsqlDiagnostic | null) => Boolean(
+    value?.identity?.querySucceeded && value.identity.databaseMatches && value.identity.roleMatches,
+  );
+  const methodAMatches = identityMatches(methodA);
+  const methodBMatches = identityMatches(methodB);
+  const methodCMatches = identityMatches(methodC);
   const appIdentityMatches = application?.connection === true && application.database === EXPECTED_DATABASE && application.role === EXPECTED_ROLE;
-  const bundledIdentityMatches = Boolean(bundledPsql?.identity?.querySucceeded && bundledPsql.identity.databaseMatches && bundledPsql.identity.roleMatches);
-  const systemIdentityMatches = Boolean(systemPsql?.identity?.querySucceeded && systemPsql.identity.databaseMatches && systemPsql.identity.roleMatches);
-  const schemaOnly = bundledIdentityMatches && systemIdentityMatches && appIdentityMatches && applicationUrl
+  const schemaOnly = methodAMatches && methodBMatches && methodCMatches && appIdentityMatches && applicationUrl
     ? await verifyPgDumpSchemaOnly(applicationUrl)
-    : { valid: false, diagnostic: null, skipped: 'Bundled/system psql dan application helper belum sama-sama lulus expected identity.' };
+    : { valid: false, diagnostic: null, skipped: 'Schema-only ditunda hingga metode A–D membuktikan expected identity.' };
 
   const report = {
     mode: 'diagnostic-only',
@@ -431,30 +451,32 @@ async function runDirectDatabaseDiagnostic() {
       libpq,
     },
     urlStructure: format,
-    bundledPsqlDirect: bundledPsql,
-    systemPsqlDirect: systemPsql,
-    applicationHelper: application ? {
-      connection: application.connection,
-      identityMatches: appIdentityMatches,
-      missingSchemas: application.missingSchemas,
-      missingTables: application.missingTables,
-      missingSequences: application.missingSequences,
-      rlsTables: application.rlsTables,
-      process: application.process,
-      diagnostic: application.diagnostic,
-    } : null,
+    methods: {
+      A_originalUriSystemPsql: methodA,
+      B_minimalLibpqEnvironmentSystemPsql: methodB,
+      C_applicationPgpassSystemPsql: methodC,
+      D_applicationHelper: application ? {
+        connection: application.connection,
+        identityMatches: appIdentityMatches,
+        missingSchemas: application.missingSchemas,
+        missingTables: application.missingTables,
+        missingSequences: application.missingSequences,
+        rlsTables: application.rlsTables,
+        process: application.process,
+        diagnostic: application.diagnostic,
+      } : null,
+    },
     comparison: {
-      bundledQuerySucceeded: bundledPsql?.identity?.querySucceeded ?? false,
-      systemPsqlAvailable: systemPsqlPath !== null,
-      systemQuerySucceeded: systemPsql?.identity?.querySucceeded ?? false,
-      applicationQuerySucceeded: application?.connection ?? false,
-      bundledAndSystemMatchExpectedIdentity: bundledIdentityMatches && systemIdentityMatches,
-      allResolvedClientsMatchExpectedIdentity: bundledIdentityMatches && systemIdentityMatches && appIdentityMatches,
+      A_matchesExpectedIdentity: methodAMatches,
+      B_matchesExpectedIdentity: methodBMatches,
+      C_matchesExpectedIdentity: methodCMatches,
+      D_matchesExpectedIdentity: appIdentityMatches,
+      allMethodsMatchExpectedIdentity: methodAMatches && methodBMatches && methodCMatches && appIdentityMatches,
     },
     schemaOnly,
   };
   console.log(JSON.stringify(report));
-  if (!rawUrl || !format?.accepted || !systemPsqlCompatible || !bundledIdentityMatches || !systemIdentityMatches || !appIdentityMatches || !schemaOnly.valid) {
+  if (!rawUrl || !format?.accepted || !systemPsqlCompatible || !methodAMatches || !methodBMatches || !methodCMatches || !appIdentityMatches || !schemaOnly.valid) {
     process.exitCode = 2;
   }
 }
