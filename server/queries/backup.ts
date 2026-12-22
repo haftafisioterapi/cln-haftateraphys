@@ -179,6 +179,7 @@ type StorageStats = {
   objectCount: number | null;
   totalBytes: number | null;
   truncated: boolean;
+  inventoryStatus: 'COMPLETE' | 'TRUNCATED' | 'INCOMPLETE' | 'UNKNOWN';
   detail: string;
   checkedAt: string | null;
 };
@@ -186,8 +187,11 @@ type StorageStats = {
 let storageCache: { at: number; value: StorageStats } | null = null;
 
 async function getBackupStorageHealth(force = false): Promise<StorageStats> {
-  if (!force && storageCache && Date.now() - storageCache.at < 60_000) {
-    return storageCache.value;
+  if (!force && storageCache) {
+    const ttl = storageCache.value.status === 'CONNECTED' || storageCache.value.status === 'NOT_CONFIGURED'
+      ? 60_000
+      : 15_000;
+    if (Date.now() - storageCache.at < ttl) return storageCache.value;
   }
   const config = (() => {
     try {
@@ -203,6 +207,7 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
       objectCount: null,
       totalBytes: null,
       truncated: false,
+      inventoryStatus: 'UNKNOWN',
       detail: 'Bucket backup belum dikonfigurasi.',
       checkedAt: null,
     };
@@ -211,6 +216,8 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
   }
 
   const started = Date.now();
+  let accessLatencyMs: number | null = null;
+  let inventoryStatus: StorageStats['inventoryStatus'] = 'COMPLETE';
   try {
     let token: string | undefined;
     let objectCount = 0;
@@ -220,33 +227,49 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
     const maxPages = 5;
     const signal = AbortSignal.timeout(8_000);
     for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
-      const page = await listObjectsFrom(config, {
-        continuationToken: token,
-        maxKeys: 1_000,
-        signal,
-      });
+      let page: Awaited<ReturnType<typeof listObjectsFrom>>;
+      try {
+        page = await listObjectsFrom(config, {
+          continuationToken: token,
+          maxKeys: 1_000,
+          signal,
+        });
+      } catch (error) {
+        if (pageIndex === 0) throw error;
+        inventoryStatus = 'INCOMPLETE';
+        break;
+      }
+      if (pageIndex === 0) accessLatencyMs = Date.now() - started;
       objectCount += page.objects.length;
       totalBytes += page.objects.reduce((total, object) => total + object.size, 0);
       if (!page.isTruncated) break;
       if (!page.nextContinuationToken || page.nextContinuationToken === token) {
-        throw new Error('Daftar objek tidak dapat dilanjutkan.');
+        inventoryStatus = 'INCOMPLETE';
+        break;
       }
       if (objectCount >= maxObjects || pageIndex === maxPages - 1) {
         truncated = true;
+        inventoryStatus = 'TRUNCATED';
         break;
       }
       token = page.nextContinuationToken;
     }
-    const latencyMs = Date.now() - started;
+    const latencyMs = accessLatencyMs ?? Date.now() - started;
+    const detail = latencyMs > 3_000
+      ? `Bucket dapat diakses, tetapi halaman pertama merespons dalam ${latencyMs} ms (ambang 3.000 ms).`
+      : inventoryStatus === 'INCOMPLETE'
+        ? 'Bucket dapat diakses; pemeriksaan lanjutan inventaris arsip tidak selesai.'
+        : inventoryStatus === 'TRUNCATED'
+          ? `Bucket dapat diakses; inventaris dibatasi ${maxObjects} objek pada pemeriksaan ini.`
+          : 'Bucket dapat diakses; halaman pertama merespons normal.';
     const value: StorageStats = {
       status: latencyMs > 3_000 ? 'DEGRADED' : 'CONNECTED',
       latencyMs,
       objectCount,
       totalBytes,
       truncated,
-      detail: truncated
-        ? `Daftar objek dibatasi ${maxObjects} objek pada pemeriksaan ini.`
-        : 'Bucket backup dapat diakses.',
+      inventoryStatus,
+      detail,
       checkedAt: new Date().toISOString(),
     };
     storageCache = { at: Date.now(), value };
@@ -258,6 +281,7 @@ async function getBackupStorageHealth(force = false): Promise<StorageStats> {
       objectCount: null,
       totalBytes: null,
       truncated: false,
+      inventoryStatus: 'UNKNOWN',
       detail: 'Bucket backup tidak dapat diakses dengan kredensial saat ini.',
       checkedAt: new Date().toISOString(),
     };
@@ -272,6 +296,7 @@ export type BackupOverview = {
   storage: StorageStats;
   lastSuccessful: BackupJobView | null;
   latestCompleted: BackupJobView | null;
+  latestFailureAt: string | null;
   latestVerified: BackupJobView | null;
   latestRecoverableDatabase: BackupJobView | null;
   nextScheduled: {
@@ -282,6 +307,7 @@ export type BackupOverview = {
     enabled: boolean;
     health: string;
   } | null;
+  enabledSchedules: { type: string; frequency: string; hour: number; timezone: string }[];
   readiness: ReadinessResult;
   readinessByType: Record<BackupJobType, ReadinessResult>;
   recoverySourceByType: Record<BackupJobType, { reference: string; code: RecoverySourceCode } | null>;
@@ -346,8 +372,9 @@ export async function getBackupOverview(options?: {
     databaseHealth,
     storageHealth,
     lastCompletedRows,
+    latestFailureRows,
     latestVerifiedRows,
-    nextScheduleRows,
+    enabledScheduleRows,
     workerHeartbeat,
     schedulerHeartbeat,
     totalCount,
@@ -370,13 +397,27 @@ export async function getBackupOverview(options?: {
       .where(and(eq(backupJobs.status, 'COMPLETED'), backupRecord))
       .orderBy(desc(backupJobs.completedAt))
       .limit(1),
+    db
+      .select({ at: sql<Date>`coalesce(${backupJobs.completedAt}, ${backupJobs.updatedAt}, ${backupJobs.createdAt})` })
+      .from(backupJobs)
+      .where(and(eq(backupJobs.status, 'FAILED'), backupRecord))
+      .orderBy(sql`coalesce(${backupJobs.completedAt}, ${backupJobs.updatedAt}, ${backupJobs.createdAt}) desc`)
+      .limit(1),
     verifiedRecords,
     db
-      .select()
+      .select({
+        id: backupSchedules.id,
+        name: backupSchedules.name,
+        type: backupSchedules.type,
+        frequency: backupSchedules.frequency,
+        hour: backupSchedules.hour,
+        timezone: backupSchedules.timezone,
+        nextRunAt: backupSchedules.nextRunAt,
+        enabled: backupSchedules.enabled,
+      })
       .from(backupSchedules)
       .where(eq(backupSchedules.enabled, true))
-      .orderBy(backupSchedules.nextRunAt)
-      .limit(1),
+      .orderBy(backupSchedules.nextRunAt),
     getWorkerHeartbeat(),
     getSchedulerHeartbeat(),
     db.select({ value: count() }).from(backupJobs).where(backupRecord),
@@ -475,14 +516,20 @@ export async function getBackupOverview(options?: {
   ]);
 
   const lastCompleted = lastCompletedRows[0];
+  const latestFailureAt = iso(latestFailureRows[0]?.at);
   const latestCompleted = lastCompleted?.job ?? null;
   const sortedVerified = latestVerifiedRows.flat().sort((a, b) =>
     (b.recoveryPointAt?.getTime() ?? 0) - (a.recoveryPointAt?.getTime() ?? 0));
   const latestVerified = sortedVerified.find((row) => row.type !== 'DOCUMENTS') ?? null;
-  const nextSchedule = nextScheduleRows[0] ?? null;
-  const workerHealthy = Boolean(workerHeartbeat.at && now.getTime() - workerHeartbeat.at.getTime() < 15 * 60_000);
+  const nextSchedule = enabledScheduleRows[0] ?? null;
   const schedulerHealthy = Boolean(
     schedulerHeartbeat && now.getTime() - schedulerHeartbeat.getTime() < 3 * 60 * 60_000,
+  );
+  const activeJobs = activeCount[0]?.value ?? 0;
+  const workerFreshnessMs = activeJobs > 0 ? 15 * 60_000 : 3 * 60 * 60_000;
+  const workerHealthy = Boolean(
+    (workerHeartbeat.at && now.getTime() - workerHeartbeat.at.getTime() < workerFreshnessMs) ||
+    (activeJobs === 0 && schedulerHealthy),
   );
 
   const config = getBackupConfigStatus();
@@ -596,6 +643,7 @@ export async function getBackupOverview(options?: {
     storage: storageHealth,
     lastSuccessful: latestCompletedView,
     latestCompleted: latestCompletedView,
+    latestFailureAt,
     latestVerified: latestVerified ? toJobView(latestVerified) : null,
     latestRecoverableDatabase: latestRecoverableDb
       ? toJobView({ ...latestRecoverableDb.job, recoveryPointAt: latestRecoverableDb.evidence.recoveryPointAt })
@@ -610,6 +658,12 @@ export async function getBackupOverview(options?: {
           health: computeScheduleHealth(nextSchedule.nextRunAt, now, nextSchedule.enabled),
         }
       : null,
+    enabledSchedules: enabledScheduleRows.map((schedule) => ({
+      type: schedule.type,
+      frequency: schedule.frequency,
+      hour: schedule.hour,
+      timezone: schedule.timezone,
+    })),
     readiness,
     readinessByType,
     recoverySourceByType,
@@ -908,6 +962,77 @@ export async function getBackupRestores(limit = 50, pinnedRestoreId?: string | n
     resultSummary: projectRecoveryResultSummary(restore.resultSummary),
     errorMessage: restore.errorMessage,
   }));
+}
+
+export async function getBackupRestoreHistory(filters: {
+  search?: string | null;
+  status?: string | null;
+  kind?: string | null;
+  page?: number;
+  perPage?: number;
+}) {
+  const db = getDb();
+  const requestedUser = alias(users, 'history_requested_user');
+  const approvedUser = alias(users, 'history_approved_user');
+  const restoreStatuses = ['REQUESTED', 'APPROVED', 'REJECTED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'REVOKED'] as const;
+  const rawPageSize = filters.perPage ?? 10;
+  const rawPage = filters.page ?? 1;
+  const pageSize = Number.isFinite(rawPageSize) ? Math.min(50, Math.max(5, Math.trunc(rawPageSize))) : 10;
+  const requestedPage = Number.isFinite(rawPage) ? Math.max(1, Math.trunc(rawPage)) : 1;
+  const conditions = [];
+  if (filters.status && restoreStatuses.includes(filters.status as (typeof restoreStatuses)[number])) {
+    conditions.push(eq(backupRestores.status, filters.status as (typeof restoreStatuses)[number]));
+  }
+  if (filters.kind === 'TEST' || filters.kind === 'PRODUCTION') conditions.push(eq(backupRestores.kind, filters.kind));
+  const search = filters.search?.trim().slice(0, 100);
+  if (search) {
+    const pattern = search.replace(/[\\%_]/g, '\\$&');
+    conditions.push(or(
+      ilike(backupRestores.reference, `%${pattern}%`),
+      ilike(backupJobs.reference, `%${pattern}%`),
+      ilike(requestedUser.name, `%${pattern}%`),
+      ilike(backupRestores.requestReason, `%${pattern}%`),
+      ilike(backupRestores.targetIdentifier, `%${pattern}%`),
+    )!);
+  }
+  const where = conditions.length ? and(...conditions) : undefined;
+  const [totalRows] = await db.select({ value: count() }).from(backupRestores)
+    .innerJoin(backupJobs, eq(backupJobs.id, backupRestores.backupJobId))
+    .leftJoin(requestedUser, eq(requestedUser.id, backupRestores.requestedBy))
+    .where(where);
+  const totalCount = totalRows?.value ?? 0;
+  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  const rows = await db.select({
+    restore: backupRestores,
+    backupReference: backupJobs.reference,
+    backupType: backupJobs.type,
+    backupVerification: backupJobs.verificationStatus,
+    requestedByName: requestedUser.name,
+    approvedByName: approvedUser.name,
+  }).from(backupRestores)
+    .innerJoin(backupJobs, eq(backupJobs.id, backupRestores.backupJobId))
+    .leftJoin(requestedUser, eq(requestedUser.id, backupRestores.requestedBy))
+    .leftJoin(approvedUser, eq(approvedUser.id, backupRestores.approvedBy))
+    .where(where)
+    .orderBy(desc(backupRestores.requestedAt))
+    .limit(pageSize).offset((page - 1) * pageSize);
+  return {
+    items: rows.map(({ restore, backupReference, backupType, backupVerification, requestedByName, approvedByName }) => ({
+      id: restore.id, reference: restore.reference, backupJobId: restore.backupJobId,
+      backupReference, backupType, backupVerification, kind: restore.kind, status: restore.status,
+      requestedByName, requestedById: restore.requestedBy, requestedAt: restore.requestedAt.toISOString(),
+      requestReason: restore.requestReason, approvedByName, approvedById: restore.approvedBy,
+      approvedAt: iso(restore.approvedAt), rejectedAt: iso(restore.rejectedAt), rejectionReason: restore.rejectionReason,
+      targetType: restore.targetType, targetIdentifier: restore.targetIdentifier, startedAt: iso(restore.startedAt),
+      completedAt: iso(restore.completedAt), resultSummary: projectRecoveryResultSummary(restore.resultSummary),
+      errorMessage: restore.errorMessage,
+    })),
+    page, pageCount, totalCount, perPage: pageSize,
+    search: search ?? '',
+    status: filters.status && restoreStatuses.includes(filters.status as (typeof restoreStatuses)[number]) ? filters.status : '',
+    kind: filters.kind === 'TEST' || filters.kind === 'PRODUCTION' ? filters.kind : '',
+  };
 }
 
 /** Explicit safe projection: never expose grant digests, credential stamps, or owner-authorization material. */
