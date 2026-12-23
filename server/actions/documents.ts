@@ -1,6 +1,6 @@
 'use server';
 
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db';
@@ -8,8 +8,8 @@ import { patientAssignments, patientDocuments, patients, therapyProgressRecords 
 import { requireSession } from '@/lib/auth/require-session';
 import { createAuditLog } from '@/lib/audit';
 import { ForbiddenError, hasPermission, PERMISSIONS } from '@/lib/permissions';
-import { isR2Configured, uploadObject } from '@/lib/storage/r2';
-import { DOCUMENT_TYPES, isAllowedDocumentMime, MAX_DOCUMENT_BYTES } from '@/lib/documents';
+import { deleteObject, isR2Configured, uploadObject } from '@/lib/storage/r2';
+import { DOCUMENT_TYPES, hasMatchingDocumentFileType, isAllowedDocumentMime, MAX_DOCUMENT_BYTES } from '@/lib/documents';
 
 export type DocumentActionResult =
   | { ok: true; documentId?: string }
@@ -54,7 +54,6 @@ export async function uploadDocument(formData: FormData): Promise<DocumentAction
   if (!isAllowedDocumentMime(file.type)) {
     return { ok: false, error: 'Format file harus PDF, JPG, PNG, atau WEBP.' };
   }
-
   const db = getDb();
   const [patient] = await db
     .select({ id: patients.id })
@@ -94,12 +93,18 @@ export async function uploadDocument(formData: FormData): Promise<DocumentAction
     }
   }
 
+  const fileBytes = await file.arrayBuffer();
+  if (!hasMatchingDocumentFileType(file.type, file.name, new Uint8Array(fileBytes))) {
+    return { ok: false, error: 'Ekstensi atau isi file tidak sesuai dengan format dokumen.' };
+  }
+
   const extension = MIME_EXTENSION[file.type] ?? 'bin';
   const storageKey = `patients/${patientId}/${randomUUID()}.${extension}`;
-  const buffer = await file.arrayBuffer();
+  // Checksum dipakai untuk verifikasi integritas setelah migrasi bucket.
+  const checksum = createHash('sha256').update(Buffer.from(fileBytes)).digest('hex');
 
   try {
-    await uploadObject({ key: storageKey, body: buffer, contentType: file.type });
+    await uploadObject({ key: storageKey, body: fileBytes, contentType: file.type });
   } catch {
     return { ok: false, error: 'Dokumen gagal diunggah ke penyimpanan.' };
   }
@@ -117,12 +122,15 @@ export async function uploadDocument(formData: FormData): Promise<DocumentAction
         sizeBytes: file.size,
         documentType: documentType as never,
         therapyProgressRecordId: recordId,
+        checksum,
         patientVisible,
         status: 'ACTIVE',
       })
       .returning({ id: patientDocuments.id });
     documentId = created.id;
   } catch {
+    // Jangan tinggalkan objek yatim saat metadata gagal disimpan.
+    await deleteObject(storageKey);
     return { ok: false, error: 'Dokumen gagal disimpan. Silakan coba lagi.' };
   }
 

@@ -24,9 +24,7 @@ function Unit({ value, label }: { value: number; label: string }) {
       <span className="font-mono text-lg font-semibold leading-none tabular-nums text-foreground">
         {String(value).padStart(2, '0')}
       </span>
-      <span className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
+      <span className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
     </span>
   );
 }
@@ -47,8 +45,7 @@ export function MaintenanceCountdown({ until }: { until: string }) {
 
   if (!until) return null;
 
-  const finished =
-    remaining && remaining.days + remaining.hours + remaining.minutes + remaining.seconds === 0;
+  const finished = remaining && remaining.days + remaining.hours + remaining.minutes + remaining.seconds === 0;
 
   return (
     <div className="flex flex-col items-center text-center">
@@ -58,9 +55,7 @@ export function MaintenanceCountdown({ until }: { until: string }) {
       </p>
 
       {finished ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          Silakan tekan Coba kembali beberapa saat lagi.
-        </p>
+        <p className="mt-2 text-sm text-muted-foreground">Silakan tekan Coba kembali beberapa saat lagi.</p>
       ) : (
         <div className="mt-3 flex items-start justify-center gap-3">
           <Unit value={remaining?.days ?? 0} label="Hari" />
@@ -71,7 +66,12 @@ export function MaintenanceCountdown({ until }: { until: string }) {
       )}
 
       <p className="mt-2 text-[11px] text-muted-foreground">
-        {new Date(until).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })} WIB
+        {new Date(until).toLocaleString('id-ID', {
+          dateStyle: 'long',
+          timeStyle: 'short',
+          timeZone: 'Asia/Jakarta',
+        })}{' '}
+        WIB
       </p>
     </div>
   );

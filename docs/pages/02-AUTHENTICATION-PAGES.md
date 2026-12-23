@@ -315,6 +315,10 @@ Recovery codes or recovery process must be designed before enabling MFA producti
 - inline errors + optional form error summary;
 - no placeholder-only labels;
 - accessible password visibility button;
+- password strength indicator hidden until at least one character is typed,
+  hidden again when cleared, with 200ms show/hide transition that respects
+  `prefers-reduced-motion`; it is guidance only, never a substitute for
+  password validation;
 - obvious loading state;
 - prevent duplicate submit;
 - terms links open correctly;

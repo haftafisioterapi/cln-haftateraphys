@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CalendarDays,
   ClipboardList,
+  DatabaseBackup,
   Dumbbell,
   FileText,
   FolderOpen,
@@ -33,6 +34,74 @@ export type DashboardNavGroup = {
   label: string;
   items: DashboardNavigationItem[];
 };
+
+/**
+ * Navigasi Superadmin — information architecture khusus tanggung jawab sistem.
+ *
+ * Superadmin mengelola administrasi sistem, keamanan, pengguna, infrastruktur,
+ * pemeliharaan, dan perlindungan data. Menu operasional klinik (Jadwal,
+ * Pasien, Rekam Medis, Dokumen) sengaja TIDAK ditampilkan di sidebar, tetapi
+ * route dan permission-nya tetap ada untuk role yang membutuhkan.
+ */
+const superadminNavigation: DashboardNavGroup[] = [
+  {
+    label: 'Utama',
+    items: [
+      {
+        label: 'Beranda',
+        href: '/dashboard',
+        icon: LayoutGrid,
+      },
+    ],
+  },
+  {
+    label: 'Administrasi',
+    items: [
+      {
+        label: 'Pengguna',
+        href: '/dashboard/users',
+        icon: Users,
+        requiredPermission: PERMISSIONS.USER_LIST,
+      },
+      {
+        label: 'Log Audit',
+        href: '/dashboard/audit-logs',
+        icon: FileText,
+        requiredPermission: PERMISSIONS.AUDIT_READ,
+      },
+    ],
+  },
+  {
+    label: 'Sistem',
+    items: [
+      {
+        label: 'Pengaturan',
+        href: '/dashboard/settings',
+        icon: Settings,
+        requiredPermission: PERMISSIONS.SETTINGS_MANAGE,
+      },
+      {
+        label: 'Pemeliharaan',
+        href: '/dashboard/maintenance',
+        icon: Wrench,
+        requiredPermission: PERMISSIONS.SETTINGS_MANAGE,
+      },
+      {
+        label: 'Backup & Recovery',
+        href: '/dashboard/backup-recovery',
+        icon: DatabaseBackup,
+        requiredPermission: PERMISSIONS.BACKUP_VIEW,
+      },
+    ],
+  },
+  {
+    label: 'Akun',
+    items: [
+      { label: 'Data Saya', href: '/dashboard/profile', icon: UserRound },
+      { label: 'Perangkat & Sesi', href: '/dashboard/sessions', icon: Monitor },
+    ],
+  },
+];
 
 const staffNavigation: DashboardNavGroup[] = [
   {
@@ -126,6 +195,12 @@ const staffNavigation: DashboardNavGroup[] = [
         href: '/dashboard/maintenance',
         icon: Wrench,
         requiredPermission: PERMISSIONS.SETTINGS_MANAGE,
+      },
+      {
+        label: 'Backup & Recovery',
+        href: '/dashboard/backup-recovery',
+        icon: DatabaseBackup,
+        requiredPermission: PERMISSIONS.BACKUP_VIEW,
       },
     ],
   },
@@ -234,7 +309,7 @@ function filterItem(role: Role, item: DashboardNavigationItem): DashboardNavigat
 }
 
 export function getDashboardNavigation(role: Role): DashboardNavGroup[] {
-  const groups = role === 'USER' ? patientNavigation : staffNavigation;
+  const groups = role === 'USER' ? patientNavigation : role === 'SUPER_ADMIN' ? superadminNavigation : staffNavigation;
 
   const mapped = groups
     .map((group) => ({

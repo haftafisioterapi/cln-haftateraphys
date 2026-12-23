@@ -346,3 +346,41 @@ Before production patient data, define:
 - incident ownership.
 
 Free-tier database limits are acceptable for development, not automatically sufficient for clinical production.
+
+### 10.1 Backup tables (migration `0039`)
+
+- `backup_jobs` — persistent job, idempotency key, lifecycle state, recovery
+  point, checksum, encryption metadata, lease/heartbeat, archive/manifest keys,
+  verification/consistency status, retry/attempt, soft archive (`deleted_at`).
+- `backup_job_events` — append-only lifecycle events per job.
+- `backup_verifications` — integrity verification history (never stores keys).
+- `backup_schedules` — persisted cron-like schedule with timezone
+  `Asia/Jakarta`, next/last execution, disabled by default.
+- `backup_restores` — test/production recovery request, approval, result.
+- Recovery quarantine and reconciliation markers are stored as versioned JSON in
+  `app_settings` (`recovery_quarantine_state`, `recovery_application_restore`,
+  `recovery_application_readiness`, `recovery_reconciliation_state`, and
+  `recovery_side_effects_suppressed`). These
+  operational markers are separate from clinical fingerprints. An external
+  owner-only quarantine file remains authoritative during database replacement;
+  the restored database marker alone cannot release maintenance.
+
+Verification semantics remain separate: artifact checksum/decryption,
+`pg_restore --list`, document object checksums and reference-key coverage,
+MIME round-trip, isolated database/document restore integrity, application
+accessibility, and recovery readiness are distinct evidence. A database-only
+backup has no document verification. Database snapshot export and R2 document
+capture are not one atomic cross-store snapshot; manifest reference coverage
+must not be described as atomic Full System consistency.
+
+Aturan:
+
+- Retention hanya menandai artefak backup (`deleted_at`) dan menghapus objek R2;
+  tidak pernah menghapus `patients`, `patient_documents`, rekam medis, consent,
+  atau audit log.
+- `backup_jobs` tidak menyimpan isi database, password, connection string,
+  signed URL, atau kunci enkripsi.
+- Manifest terenkripsi di bucket backup adalah katalog independen; lihat
+  `scripts/backup/catalog.ts`.
+- Backup default schedules dibuat **nonaktif** dan harus ditinjau sebelum
+  diaktifkan.

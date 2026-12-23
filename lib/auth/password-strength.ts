@@ -10,6 +10,15 @@ export type PasswordStrengthLevel = 0 | 1 | 2;
 
 export type PasswordStrengthTone = 'danger' | 'warning' | 'success';
 
+/**
+ * Indikator kekuatan hanya bermakna setelah ada karakter yang bisa dinilai.
+ * Dipakai sebagai satu-satunya gate tampil/sembunyi indikator (progressive
+ * disclosure): fokus pada field kosong tidak boleh memunculkan feedback merah.
+ */
+export function shouldShowPasswordStrength(enabled: boolean, value: string): boolean {
+  return enabled && value.length > 0;
+}
+
 export interface PasswordStrength {
   /** Skor mentah 0–4. */
   score: number;

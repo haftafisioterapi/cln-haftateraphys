@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { evaluatePasswordStrength, MIN_PASSWORD_LENGTH } from '@/lib/auth/password-strength';
+import {
+  evaluatePasswordStrength,
+  MIN_PASSWORD_LENGTH,
+  shouldShowPasswordStrength,
+} from '@/lib/auth/password-strength';
+
+describe('progressive disclosure indikator kekuatan', () => {
+  it('tersembunyi saat fitur tidak diaktifkan, walau ada nilai', () => {
+    expect(shouldShowPasswordStrength(false, 'abc')).toBe(false);
+  });
+
+  it('tersembunyi saat fitur aktif tetapi password masih kosong', () => {
+    expect(shouldShowPasswordStrength(true, '')).toBe(false);
+  });
+
+  it('tampil saat fitur aktif dan ada minimal satu karakter', () => {
+    expect(shouldShowPasswordStrength(true, 'a')).toBe(true);
+  });
+
+  it('tersembunyi saat fitur tidak aktif dan password kosong', () => {
+    expect(shouldShowPasswordStrength(false, '')).toBe(false);
+  });
+});
+
 
 describe('password strength indicator', () => {
   it('reports an empty password as weak without hints', () => {

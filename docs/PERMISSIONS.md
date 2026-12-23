@@ -89,6 +89,27 @@ Default = DENY.
 - `audit:read`
 - `settings:manage`
 
+### Backup & disaster recovery
+
+- `backup:view`
+- `backup:create`
+- `backup:cancel`
+- `backup:retry`
+- `backup:download`
+- `backup:verify`
+- `backup:schedule:view`
+- `backup:schedule:manage`
+- `backup:retention:manage`
+- `backup:delete`
+- `backup:restore:test`
+- `backup:restore:request` termasuk menarik permintaan produksi sendiri yang masih menunggu persetujuan.
+- `backup:restore:approve`
+- `backup:restore:production`
+- `backup:audit:view`
+
+Semua permission backup hanya diberikan kepada `SUPER_ADMIN`. `ADMIN` dan role lain
+tidak memiliki akses ke artefak, kredensial, atau operasi recovery.
+
 ## 3. Role baseline
 
 Role yang ada di implementasi: `SUPER_ADMIN`, `ADMIN`, `THERAPIST`, `STAFF`, `USER`.
@@ -159,6 +180,21 @@ Legend:
 | permission:manage | Y | N | N | N | N |
 | audit:read | Y | Y | N | N | N |
 | settings:manage | Y | N | N | N | N |
+| backup:view | Y | N | N | N | N |
+| backup:create | Y | N | N | N | N |
+| backup:cancel | Y | N | N | N | N |
+| backup:retry | Y | N | N | N | N |
+| backup:download | Y | N | N | N | N |
+| backup:verify | Y | N | N | N | N |
+| backup:schedule:view | Y | N | N | N | N |
+| backup:schedule:manage | Y | N | N | N | N |
+| backup:retention:manage | Y | N | N | N | N |
+| backup:delete | Y | N | N | N | N |
+| backup:restore:test | Y | N | N | N | N |
+| backup:restore:request | Y | N | N | N | N |
+| backup:restore:approve | Y | N | N | N | N |
+| backup:restore:production | Y | N | N | N | N |
+| backup:audit:view | Y | N | N | N | N |
 
 Catatan:
 

@@ -6,10 +6,24 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getDb } from '@/db';
 import { accounts, sessions, twoFactor as twoFactorTable, users, verifications } from '@/db/schema';
 import { createAuditLog } from '@/lib/audit';
-import { sendEmail, escapeHtml } from '@/lib/email/send-email';
+import { sendEmail } from '@/lib/email/send-email';
+import { renderHaftaEmail } from '@/lib/email/template';
 
 function createAuth() {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const authUrl = process.env.BETTER_AUTH_URL || appUrl;
+  const useLocalOrigin =
+    process.env.NODE_ENV === 'development' &&
+    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/.test(authUrl);
+
   return betterAuth({
+    ...(useLocalOrigin && {
+      baseURL: {
+        allowedHosts: ['localhost', 'localhost:*', '127.0.0.1', '127.0.0.1:*'],
+        protocol: 'http' as const,
+        fallback: authUrl,
+      },
+    }),
     rateLimit: {
       enabled: process.env.NODE_ENV !== 'development',
       window: 60, // 60 detik per window
@@ -31,20 +45,14 @@ function createAuth() {
       requireEmailVerification: false,
       resetPasswordTokenExpiresIn: 60 * 60,
       sendResetPassword: async ({ user, url }) => {
-        const sent = await sendEmail({
-          to: user.email,
-          subject: 'Reset kata sandi Hafta Fisioterapi',
-          html: `
-            <div style="font-family:Arial,sans-serif;line-height:1.6;color:#181700">
-              <h2>Reset kata sandi</h2>
-              <p>Halo ${escapeHtml(user.name || 'Pasien')},</p>
-              <p>Kami menerima permintaan untuk mengatur ulang kata sandi akun Hafta Fisioterapi Anda.</p>
-              <p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#FFD097;color:#181700;text-decoration:none;border-radius:999px;font-weight:700">Atur ulang kata sandi</a></p>
-              <p>Tautan berlaku selama 1 jam. Jika Anda tidak meminta reset, abaikan email ini.</p>
-            </div>
-          `,
-          text: `Halo ${escapeHtml(user.name || 'Pasien')},\n\nAtur ulang kata sandi Anda: ${url}\n\nTautan berlaku 1 jam. Abaikan email ini jika bukan Anda.`,
+        const message = renderHaftaEmail({
+          title: 'Reset kata sandi',
+          greeting: `Halo ${user.name || 'Pasien'},`,
+          paragraphs: ['Kami menerima permintaan untuk mengatur ulang kata sandi akun Hafta Fisioterapi Anda.'],
+          action: { label: 'Atur ulang kata sandi', url },
+          note: 'Tautan berlaku selama 1 jam. Jika Anda tidak meminta reset, abaikan email ini.',
         });
+        const sent = await sendEmail({ to: user.email, subject: 'Reset kata sandi Hafta Fisioterapi', ...message });
 
         await createAuditLog({
           action: 'user.password-reset-requested',
@@ -60,20 +68,14 @@ function createAuth() {
       sendOnSignUp: false,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
-        const sent = await sendEmail({
-          to: user.email,
-          subject: 'Verifikasi email Hafta Fisioterapi',
-          html: `
-            <div style="font-family:Arial,sans-serif;line-height:1.6;color:#181700">
-              <h2>Verifikasi email</h2>
-              <p>Halo ${escapeHtml(user.name || 'Pasien')},</p>
-              <p>Konfirmasi alamat email Anda untuk mengamankan akun Hafta Fisioterapi.</p>
-              <p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#FFD097;color:#181700;text-decoration:none;border-radius:999px;font-weight:700">Verifikasi email</a></p>
-              <p>Tautan berlaku selama 1 jam.</p>
-            </div>
-          `,
-          text: `Halo ${escapeHtml(user.name || 'Pasien')},\n\nVerifikasi email Anda: ${url}\n\nTautan berlaku 1 jam.`,
+        const message = renderHaftaEmail({
+          title: 'Verifikasi email',
+          greeting: `Halo ${user.name || 'Pasien'},`,
+          paragraphs: ['Konfirmasi alamat email Anda untuk mengamankan akun Hafta Fisioterapi.'],
+          action: { label: 'Verifikasi email', url },
+          note: 'Tautan berlaku selama 1 jam.',
         });
+        const sent = await sendEmail({ to: user.email, subject: 'Verifikasi email Hafta Fisioterapi', ...message });
 
         await createAuditLog({
           action: 'user.verification-requested',
@@ -89,7 +91,7 @@ function createAuth() {
     },
     plugins: [
       twoFactor({
-        issuer: 'Hafta Fisioterapi',
+        issuer: 'Hafta',
         skipVerificationOnEnable: false,
       }),
     ],
@@ -141,7 +143,7 @@ function createAuth() {
         },
       },
     },
-    trustedOrigins: [process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'],
+    trustedOrigins: [appUrl],
   });
 }
 

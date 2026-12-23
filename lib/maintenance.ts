@@ -1,6 +1,8 @@
 import { appSettings } from '@/db/schema';
 import { getDb } from '@/db';
+import { sql } from 'drizzle-orm';
 import { withDefaults, type AppSettings } from './settings';
+import { getRecoveryQuarantineState } from '@/lib/backup/recovery-quarantine';
 
 /**
  * Maintenance mode.
@@ -130,4 +132,102 @@ export function maintenanceReasonLabel(reason: MaintenanceDecision['reason']): s
   if (reason === 'active') return 'Pemeliharaan sedang berlangsung.';
   if (reason === 'outside-window') return 'Jadwal pemeliharaan telah berakhir.';
   return 'Sistem beroperasi normal.';
+}
+
+export type RecoveryFreezeRecord = {
+  version: 1;
+  active: boolean;
+  generation: number;
+  requestId: string;
+  incident: string;
+  reason: string;
+  backupId: string;
+  backupReference: string;
+  manifestChecksum: string;
+  target: string;
+  activatedBy: string;
+  activatedAt: string;
+  releasedBy?: string;
+  releasedAt?: string;
+};
+
+export type RecoveryFreezeState =
+  | { status: 'DISABLED'; generation: number; record: RecoveryFreezeRecord | null }
+  | { status: 'ACTIVE'; generation: number; record: RecoveryFreezeRecord }
+  | { status: 'UNAVAILABLE'; generation: null; record: null };
+
+/** Emergency override is one-way: true always freezes, false never clears DB state. */
+export function isRecoveryWriteFrozen() {
+  return process.env.RECOVERY_WRITE_FREEZE?.trim() === 'true';
+}
+
+/** Read the authoritative shared state without a process cache. */
+export async function getRecoveryFreezeState(): Promise<RecoveryFreezeState> {
+  try {
+    const result = await getDb().execute<{ value: string }>(sql`
+      select value from app_settings where key = 'recovery_write_freeze_state' limit 1
+    `);
+    const raw = result.rows[0]?.value;
+    if (raw === undefined) return { status: 'DISABLED', generation: 0, record: null };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { status: 'UNAVAILABLE', generation: null, record: null };
+    const record = parsed as RecoveryFreezeRecord;
+    if (record.version !== 1 || !Number.isSafeInteger(record.generation) || record.generation < 1 ||
+      typeof record.active !== 'boolean' || typeof record.requestId !== 'string' ||
+      typeof record.incident !== 'string' || typeof record.reason !== 'string' ||
+      typeof record.backupId !== 'string' || typeof record.backupReference !== 'string' ||
+      typeof record.manifestChecksum !== 'string' || typeof record.target !== 'string' ||
+      typeof record.activatedBy !== 'string' || typeof record.activatedAt !== 'string') {
+      return { status: 'UNAVAILABLE', generation: null, record: null };
+    }
+    return record.active
+      ? { status: 'ACTIVE', generation: record.generation, record }
+      : { status: 'DISABLED', generation: record.generation, record: null };
+  } catch {
+    return { status: 'UNAVAILABLE', generation: null, record: null };
+  }
+}
+
+/** Writes fail closed if shared freeze state cannot be read. */
+export async function isRecoveryWriteBlocked(): Promise<boolean> {
+  if (isRecoveryWriteFrozen()) return true;
+  const quarantine = await getRecoveryQuarantineState();
+  if (quarantine.status !== 'DISABLED') return true;
+  const state = await getRecoveryFreezeState();
+  return state.status !== 'DISABLED';
+}
+
+export async function getRecoveryQuarantineGate() {
+  return getRecoveryQuarantineState();
+}
+
+/** During application-ready recovery expose only the authenticated recovery console and its read-only auth bootstrap. */
+export function isAllowedDuringRecoveryQuarantine(path: string, method: string) {
+  if (['GET', 'HEAD'].includes(method) && (
+    path === '/dashboard' || path === '/dashboard/backup-recovery' || path.startsWith('/_next/') ||
+    ['/dashboard/patients', '/maintenance', '/login', '/api/auth/get-session', '/api/health'].includes(path) ||
+    /^\/dashboard\/patients\/[0-9a-f-]{36}(?:\/intake)?$/.test(path) ||
+    /^\/api\/documents\/[0-9a-f-]{36}$/.test(path)
+  )) return true;
+  if (method === 'POST' && ['/api/auth/sign-in/email', '/api/auth/two-factor/verify-totp',
+    '/api/backup/recovery-quarantine/validate', '/api/backup/recovery-quarantine/release'].includes(path)) return true;
+  return false;
+}
+
+export function isAllowedDuringRecoveryFreeze(path: string, method: string) {
+  // Expose only the authenticated recovery console needed by the control plane.
+  // Its page and data queries still perform normal server-side authorization.
+  if (method === 'GET' && path === '/dashboard/backup-recovery') return true;
+  if (method === 'POST') {
+    return ['/api/backup/emergency', '/api/backup/recovery-freeze', '/api/backup/worker',
+      '/api/auth/sign-in/email', '/api/auth/two-factor/verify-totp'].includes(path);
+  }
+  return ['GET', 'HEAD'].includes(method) &&
+    ['/maintenance', '/login', '/api/auth/get-session', '/api/health'].includes(path);
+}
+
+export function recoveryFreezeResponse() {
+  return Response.json({ code: 'RECOVERY_WRITE_FREEZE' }, {
+    status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
+  });
 }

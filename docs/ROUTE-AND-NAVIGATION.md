@@ -69,6 +69,8 @@ Content differs by role.
 | `/dashboard/roles`          | `permission:manage` / role governance |
 | `/dashboard/audit-logs`     | `audit:read`                          |
 | `/dashboard/settings`       | `settings:manage`                     |
+| `/dashboard/maintenance`    | `settings:manage`                     |
+| `/dashboard/backup-recovery` | `backup:view` (SUPER_ADMIN hanya)    |
 
 Patient clinical routes remain denied unless explicit clinical permission exists.
 

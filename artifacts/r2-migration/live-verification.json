@@ -1,0 +1,114 @@
+{
+  "checkedAt": "2026-12-11T18:20:41.054Z",
+  "mode": "write",
+  "bucket": "haftafisio-documents",
+  "runId": "1797013235583-e7208b93",
+  "syntheticKeys": [
+    "_system-checks/1797013235583-e7208b93/synthetic-image.png",
+    "_system-checks/1797013235583-e7208b93/synthetic-document.pdf"
+  ],
+  "checks": [
+    {
+      "id": "CONFIG",
+      "name": "Konfigurasi R2 tersedia",
+      "status": "PASS",
+      "detail": "bucket=haftafisio-documents region=auto endpoint=account-derived"
+    },
+    {
+      "id": "CONNECT",
+      "name": "Koneksi + izin baca bucket (ListObjectsV2)",
+      "status": "PASS",
+      "detail": "bucket=haftafisio-documents objekTerbaca=0"
+    },
+    {
+      "id": "PUT-synthetic-image.png",
+      "name": "Upload objek sintetis image/png",
+      "status": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "id": "HEAD-synthetic-image.png",
+      "name": "Verifikasi metadata synthetic-image.png",
+      "status": "PASS",
+      "detail": "size=68 contentType=image/png metadata=ok"
+    },
+    {
+      "id": "GET-synthetic-image.png",
+      "name": "Download + integritas SHA-256 synthetic-image.png",
+      "status": "PASS",
+      "detail": "sha256=5e3d382db4dd…"
+    },
+    {
+      "id": "PUBLIC-synthetic-image.png",
+      "name": "Probe akses publik tanpa signature (synthetic-image.png)",
+      "status": "PASS",
+      "detail": "HTTP 400"
+    },
+    {
+      "id": "PRESIGN-synthetic-image.png",
+      "name": "Presigned URL valid 60 detik (synthetic-image.png)",
+      "status": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "id": "PRESIGN-EXPIRED-synthetic-image.png",
+      "name": "Presigned URL kedaluwarsa ditolak (synthetic-image.png)",
+      "status": "PASS",
+      "detail": "HTTP 403"
+    },
+    {
+      "id": "DELETE-synthetic-image.png",
+      "name": "Delete objek sintetis synthetic-image.png",
+      "status": "PASS",
+      "detail": "objek tidak ditemukan setelah delete"
+    },
+    {
+      "id": "PUT-synthetic-document.pdf",
+      "name": "Upload objek sintetis application/pdf",
+      "status": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "id": "HEAD-synthetic-document.pdf",
+      "name": "Verifikasi metadata synthetic-document.pdf",
+      "status": "PASS",
+      "detail": "size=193 contentType=application/pdf metadata=ok"
+    },
+    {
+      "id": "GET-synthetic-document.pdf",
+      "name": "Download + integritas SHA-256 synthetic-document.pdf",
+      "status": "PASS",
+      "detail": "sha256=794abaa4f6f0…"
+    },
+    {
+      "id": "PUBLIC-synthetic-document.pdf",
+      "name": "Probe akses publik tanpa signature (synthetic-document.pdf)",
+      "status": "PASS",
+      "detail": "HTTP 400"
+    },
+    {
+      "id": "PRESIGN-synthetic-document.pdf",
+      "name": "Presigned URL valid 60 detik (synthetic-document.pdf)",
+      "status": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "id": "PRESIGN-EXPIRED-synthetic-document.pdf",
+      "name": "Presigned URL kedaluwarsa ditolak (synthetic-document.pdf)",
+      "status": "PASS",
+      "detail": "HTTP 403"
+    },
+    {
+      "id": "DELETE-synthetic-document.pdf",
+      "name": "Delete objek sintetis synthetic-document.pdf",
+      "status": "PASS",
+      "detail": "objek tidak ditemukan setelah delete"
+    },
+    {
+      "id": "CORS",
+      "name": "CORS",
+      "status": "N/A",
+      "detail": "Tidak ada request browser langsung ke R2; semua akses lewat server (aws4fetch)."
+    }
+  ]
+}
