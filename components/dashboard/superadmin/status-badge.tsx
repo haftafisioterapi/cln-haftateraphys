@@ -1,4 +1,5 @@
 import { CheckCircle2, CircleAlert, CircleSlash, CircleX, HelpCircle, Wrench } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { presentStatus, type IntegrationStatus, type StatusTone } from '@/lib/observability/status';
 import { severityChipTone, severityPolicy, type AlertSeverity } from '@/lib/observability/alert-policy';
@@ -27,6 +28,21 @@ const STATUS_ICONS: Record<IntegrationStatus, React.ComponentType<{ className?: 
   UNKNOWN: HelpCircle,
 };
 
+function BadgeWithHint({ title, className, children }: {
+  title?: string;
+  className: string;
+  children: React.ReactNode;
+}) {
+  if (!title) return <span className={className}>{children}</span>;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger className={className}>{children}</TooltipTrigger>
+      <TooltipContent>{title}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function StatusBadge({
   status,
   label,
@@ -43,7 +59,7 @@ export function StatusBadge({
   const presentation = presentStatus(status);
   const Icon = STATUS_ICONS[status];
   return (
-    <span
+    <BadgeWithHint
       title={title}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold',
@@ -53,7 +69,7 @@ export function StatusBadge({
     >
       {showIcon ? <Icon className="h-3 w-3" aria-hidden="true" /> : null}
       {label ?? presentation.shortLabel}
-    </span>
+    </BadgeWithHint>
   );
 }
 
@@ -85,7 +101,7 @@ export function MetadataBadge({
   title?: string;
 }) {
   return (
-    <span
+    <BadgeWithHint
       title={title}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
@@ -94,6 +110,6 @@ export function MetadataBadge({
       )}
     >
       {children}
-    </span>
+    </BadgeWithHint>
   );
 }
