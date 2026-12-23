@@ -148,7 +148,7 @@ function toJobView(job: JobRow, requestedByName: string | null = null): BackupJo
   };
 }
 
-async function getDatabaseHealth(): Promise<{ status: HealthStatus; latencyMs: number | null; detail: string }> {
+export async function getDatabaseHealth(): Promise<{ status: HealthStatus; latencyMs: number | null; detail: string }> {
   // Dua sampel: sampel pertama bisa mencakup cold connection (Neon HTTP),
   // sampel kedua menggambarkan latensi hangat yang lebih representatif.
   // Tetap bounded (4 dtk per sampel) dan hanya read-only `select 1`.
@@ -168,8 +168,20 @@ async function getDatabaseHealth(): Promise<{ status: HealthStatus; latencyMs: n
       latencyMs,
       detail: latencyMs > 1_500 ? 'Koneksi database lambat.' : 'Koneksi database berhasil.',
     };
-  } catch {
-    return { status: 'DISCONNECTED', latencyMs: null, detail: 'Koneksi database gagal.' };
+  } catch (error) {
+    const timedOut = error instanceof Error && error.message === 'timeout';
+    const denied = error instanceof Error && [error, error.cause].some(
+      (cause) => typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '42501',
+    );
+    return {
+      status: timedOut || denied ? 'DEGRADED' : 'DISCONNECTED',
+      latencyMs: samples[0] ?? null,
+      detail: timedOut
+        ? 'Pemeriksaan SELECT 1 melewati batas 4 detik.'
+        : denied
+          ? 'Database menolak izin untuk kueri pemeriksaan.'
+          : 'Kueri pemeriksaan koneksi database gagal.',
+    };
   }
 }
 
@@ -398,7 +410,7 @@ export async function getBackupOverview(options?: {
       .orderBy(desc(backupJobs.completedAt))
       .limit(1),
     db
-      .select({ at: sql<Date>`coalesce(${backupJobs.completedAt}, ${backupJobs.updatedAt}, ${backupJobs.createdAt})` })
+      .select({ at: sql`coalesce(${backupJobs.completedAt}, ${backupJobs.updatedAt}, ${backupJobs.createdAt})`.mapWith(backupJobs.createdAt) })
       .from(backupJobs)
       .where(and(eq(backupJobs.status, 'FAILED'), backupRecord))
       .orderBy(sql`coalesce(${backupJobs.completedAt}, ${backupJobs.updatedAt}, ${backupJobs.createdAt}) desc`)

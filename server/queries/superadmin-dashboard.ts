@@ -29,7 +29,7 @@ import {
   type IntegrationStatus,
 } from '@/lib/observability/status';
 import { formatDateTime, jakartaDayKey, shortDayLabel, OBSERVABILITY_TIMEZONE } from '@/lib/observability/format';
-import { getBackupOverview, type BackupOverview } from '@/server/queries/backup';
+import { getDatabaseHealth, getBackupOverview, type BackupOverview } from '@/server/queries/backup';
 import { getDashboardStats } from '@/server/queries/dashboard-stats';
 import { getMaintenanceFlags, decideMaintenance } from '@/lib/maintenance';
 import { listObjectsFrom, readR2ConfigFromEnv } from '@/lib/storage/r2';
@@ -392,6 +392,7 @@ async function loadLastEmailAcceptedAt(): Promise<string | null> {
 }
 
 type IntegrationInput = {
+  database: BackupOverview['database'];
   backup: BackupOverview | null;
   documentStorage: CachedHealth;
   email: CachedHealth;
@@ -406,42 +407,25 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
   const entries: IntegrationHealthEntry[] = [];
 
   // 1. Neon PostgreSQL — bukti: koneksi read-only terukur.
-  if (backup) {
-    entries.push({
-      id: 'neon-postgres',
-      name: 'Neon PostgreSQL',
-      description: 'Database utama: konektivitas dan latensi kueri.',
-      category: 'database',
-      criticality: 'critical',
-      status:
-        backup.database.status === 'CONNECTED'
-          ? 'OPERATIONAL'
-          : backup.database.status === 'DEGRADED'
-            ? 'DEGRADED'
-            : 'OUTAGE',
-      configurationReady: Boolean(backup.config.databaseConfigured),
-      detail: backup.database.detail,
-      latencyMs: backup.database.latencyMs,
-      checkedAt: now.toISOString(),
-      stale: false,
-      action: { label: 'Lihat pemeliharaan', href: ALERT_ACTION_TARGETS.maintenance },
-    });
-  } else {
-    entries.push({
-      id: 'neon-postgres',
-      name: 'Neon PostgreSQL',
-      description: 'Database utama: konektivitas dan latensi kueri.',
-      category: 'database',
-      criticality: 'critical',
-      status: 'UNKNOWN',
-      configurationReady: Boolean(process.env.DATABASE_URL),
-      detail: 'Pemeriksaan konektivitas tidak menghasilkan bukti pada permintaan ini.',
-      latencyMs: null,
-      checkedAt: null,
-      stale: false,
-      action: null,
-    });
-  }
+  entries.push({
+    id: 'neon-postgres',
+    name: 'Neon PostgreSQL',
+    description: 'Database utama: konektivitas dan latensi kueri.',
+    category: 'database',
+    criticality: 'critical',
+    status:
+      input.database.status === 'CONNECTED'
+        ? 'OPERATIONAL'
+        : input.database.status === 'DEGRADED'
+          ? 'DEGRADED'
+          : 'OUTAGE',
+    configurationReady: Boolean(process.env.DATABASE_URL),
+    detail: input.database.detail,
+    latencyMs: input.database.latencyMs,
+    checkedAt: now.toISOString(),
+    stale: false,
+    action: { label: 'Lihat pemeliharaan', href: ALERT_ACTION_TARGETS.maintenance },
+  });
 
   // 2. Cloudflare R2 — bucket dokumen.
   entries.push({
@@ -1279,6 +1263,22 @@ export function buildAttentionAlerts(input: {
   if (input.backup) {
     const backup = input.backup;
 
+    if (backup.rpo.schedulePolicyNote) {
+      alerts.push({
+        id: 'backup.rpo-policy',
+        domain: 'recovery',
+        severity: 'P3',
+        title: 'Tinjau interval backup Full System',
+        description: backup.rpo.schedulePolicyNote,
+        impact: 'Recovery point dapat melewati target RPO sebelum jadwal berikutnya.',
+        service: 'Backup & Recovery',
+        detectedAt: backup.checkedAt,
+        state: 'OPEN',
+        action: { label: 'Lihat jadwal', href: ALERT_ACTION_TARGETS.backupSchedule },
+        evidence: 'Interval jadwal aktif dibandingkan dengan target RPO.',
+      });
+    }
+
     if (!backup.configuration.backupStorageConfigured || !backup.configuration.encryptionConfigured) {
       alerts.push({
         id: 'config.backup-incomplete',
@@ -1444,6 +1444,21 @@ export function buildAttentionAlerts(input: {
   }
 
   if (input.system) {
+    for (const entry of input.system.integrations.filter((item) => item.status === 'UNKNOWN')) {
+      alerts.push({
+        id: `health.unverified.${entry.id}`,
+        domain: 'configuration',
+        severity: 'P3',
+        title: `${entry.name} belum terverifikasi`,
+        description: entry.detail,
+        impact: 'Ketersediaan layanan belum dapat dipastikan dari bukti aplikasi.',
+        service: entry.name,
+        detectedAt: entry.checkedAt,
+        state: 'UNKNOWN',
+        action: entry.action,
+        evidence: entry.detail,
+      });
+    }
     const database = input.system.integrations.find((entry) => entry.id === 'neon-postgres');
     if (database && database.status === 'OUTAGE') {
       alerts.push({
@@ -1660,6 +1675,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
   const lastEmailAcceptedAt = emailEvidenceResult?.ok ? emailEvidenceResult.data : null;
 
   const integrations = buildIntegrations({
+    database: backupOverview?.database ?? await getDatabaseHealth(),
     backup: backupOverview,
     documentStorage,
     email: emailHealth,
@@ -1670,7 +1686,10 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
   });
 
   const status = aggregateIntegrationStatus(
-    integrations.map((entry) => ({ status: entry.status, criticality: entry.criticality })),
+    integrations.map((entry) => ({
+      status: entry.stale && entry.status === 'OPERATIONAL' ? 'UNKNOWN' : entry.status,
+      criticality: entry.criticality,
+    })),
   );
   const system: SystemHealthSummary = {
     state: integrations.length === 0 ? 'unknown' : 'ok',
@@ -1761,7 +1780,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
       };
 
   const alerts = buildAttentionAlerts({
-    backup: capabilities.canViewBackup ? backup : null,
+    backup: backupOverview ? backup : null,
     system,
     security: securityResult.ok ? securityResult.data : null,
     maintenance,
