@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
-import { twoFactor } from 'better-auth/plugins';
+import { emailOTP, twoFactor } from 'better-auth/plugins';
 import { eq } from 'drizzle-orm';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getDb } from '@/db';
@@ -43,53 +43,63 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
-      resetPasswordTokenExpiresIn: 60 * 60,
-      sendResetPassword: async ({ user, url }) => {
-        const message = renderHaftaEmail({
-          title: 'Reset kata sandi',
-          greeting: `Halo ${user.name || 'Pasien'},`,
-          paragraphs: ['Kami menerima permintaan untuk mengatur ulang kata sandi akun Hafta Fisioterapi Anda.'],
-          action: { label: 'Atur ulang kata sandi', url },
-          note: 'Tautan berlaku selama 1 jam. Jika Anda tidak meminta reset, abaikan email ini.',
-        });
-        const sent = await sendEmail({ to: user.email, subject: 'Reset kata sandi Hafta Fisioterapi', ...message });
-
-        await createAuditLog({
-          action: 'user.password-reset-requested',
-          targetType: 'user',
-          targetId: user.id,
-          meta: { emailSent: sent },
-          userId: user.id,
-        });
-      },
     },
     emailVerification: {
-      expiresIn: 60 * 60,
       sendOnSignUp: false,
       autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, url }) => {
-        const message = renderHaftaEmail({
-          title: 'Verifikasi email',
-          greeting: `Halo ${user.name || 'Pasien'},`,
-          paragraphs: ['Konfirmasi alamat email Anda untuk mengamankan akun Hafta Fisioterapi.'],
-          action: { label: 'Verifikasi email', url },
-          note: 'Tautan berlaku selama 1 jam.',
-        });
-        const sent = await sendEmail({ to: user.email, subject: 'Verifikasi email Hafta Fisioterapi', ...message });
-
-        await createAuditLog({
-          action: 'user.verification-requested',
-          targetType: 'user',
-          targetId: user.id,
-          meta: { emailSent: sent },
-          userId: user.id,
-        });
-      },
     },
     username: {
       enabled: true,
     },
     plugins: [
+      emailOTP({
+        otpLength: 6,
+        expiresIn: 5 * 60,
+        allowedAttempts: 3,
+        storeOTP: 'hashed',
+        resendStrategy: 'rotate',
+        rateLimit: { window: 60, max: 3 },
+        overrideDefaultEmailVerification: true,
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          if (type !== 'email-verification' && type !== 'forget-password') {
+            throw new Error('Tipe Email OTP ini tidak diaktifkan.');
+          }
+
+          const [user] = await getDb()
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(eq(users.email, email))
+            .limit(1);
+          const isPasswordReset = type === 'forget-password';
+          const message = renderHaftaEmail({
+            title: isPasswordReset ? 'Kode reset kata sandi' : 'Kode verifikasi email',
+            greeting: `Halo ${user?.name || 'Pengguna Hafta'},`,
+            paragraphs: [isPasswordReset
+              ? 'Gunakan kode berikut untuk mengatur ulang kata sandi akun Hafta Fisioterapi Anda.'
+              : 'Gunakan kode berikut untuk memverifikasi alamat email akun Hafta Fisioterapi Anda.'],
+            code: otp,
+            note: 'Kode berlaku selama 5 menit. Jika Anda tidak meminta kode ini, abaikan email ini.',
+          });
+          const sent = await sendEmail({
+            to: email,
+            subject: isPasswordReset ? 'Kode reset kata sandi Hafta Fisioterapi' : 'Kode verifikasi email Hafta Fisioterapi',
+            template: isPasswordReset
+              ? { name: 'resetPassword', params: { USER_NAME: user?.name || 'Pengguna Hafta', OTP_CODE: otp, EXPIRES_IN: '5 menit' } }
+              : { name: 'verifyEmail', params: { USER_NAME: user?.name || 'Pengguna Hafta', OTP_CODE: otp, EXPIRES_IN: '5 menit' } },
+            fallback: message,
+          });
+
+          if (user) {
+            await createAuditLog({
+              action: isPasswordReset ? 'user.password-reset-requested' : 'user.verification-requested',
+              targetType: 'user',
+              targetId: user.id,
+              meta: { emailSent: sent },
+              userId: user.id,
+            });
+          }
+        },
+      }),
       twoFactor({
         issuer: 'Hafta',
         skipVerificationOnEnable: false,
