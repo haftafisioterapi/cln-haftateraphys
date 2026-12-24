@@ -288,7 +288,12 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
       paragraphs: [message],
       note: 'Pemberitahuan ini bukan konfirmasi bahwa pemulihan atau cutover produksi telah selesai.',
     });
-    if (!await sendEmail({ to: recipient, subject: 'Hafta · insiden pemulihan', ...email })) {
+    if (!await sendEmail({
+      to: recipient,
+      subject: 'Hafta · insiden pemulihan',
+      template: { name: 'recoveryIncident', params: { INCIDENT_MESSAGE: message } },
+      fallback: email,
+    })) {
       return reject('EMERGENCY_NOTIFICATION_UNAVAILABLE', 503);
     }
   }
@@ -517,7 +522,12 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
     paragraphs: [message],
     note: 'Pencatatan otorisasi tidak mengeksekusi atau mengonfirmasi cutover produksi.',
   });
-  const notified = await sendEmail({ to: recipient, subject: 'Hafta · otorisasi pemulihan tercatat', ...email });
+  const notified = await sendEmail({
+    to: recipient,
+    subject: 'Hafta · otorisasi pemulihan tercatat',
+    template: { name: 'recoveryAuthorized', params: { AUTHORIZATION_MESSAGE: message } },
+    fallback: email,
+  });
   return { status: 'AUTHORIZED_MANUAL_CUTOVER_ONLY', reference: request.reference,
     securityNotification: notified ? 'ACCEPTED' : 'MANUAL_NOTIFICATION_REQUIRED' };
 }

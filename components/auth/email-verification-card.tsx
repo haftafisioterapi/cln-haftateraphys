@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { BadgeCheck, Mail, Loader2 } from 'lucide-react';
 import { authClient } from '@/lib/auth/client';
 import { useToast } from '@/components/ui/toast';
+import { OtpInput } from '@/components/ui/otp-input';
 
 export function EmailVerificationCard({
   email,
@@ -13,14 +15,16 @@ export function EmailVerificationCard({
   verified: boolean;
 }) {
   const { showToast } = useToast();
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
 
   function resend() {
     startTransition(async () => {
-      const result = await authClient.sendVerificationEmail({
+      const result = await authClient.emailOtp.sendVerificationOtp({
         email,
-        callbackURL: '/dashboard/profile?tab=keamanan',
+        type: 'email-verification',
       });
 
       if (result?.error) {
@@ -32,7 +36,21 @@ export function EmailVerificationCard({
       }
 
       setSent(true);
-      showToast('success', 'Email verifikasi telah dikirim.');
+      setCode('');
+      showToast('success', 'Kode verifikasi telah dikirim. Kode berlaku selama 5 menit.');
+    });
+  }
+
+  function verify() {
+    if (code.length !== 6) return;
+    startTransition(async () => {
+      const result = await authClient.emailOtp.verifyEmail({ email, otp: code });
+      if (result?.error) {
+        showToast('error', result.error.message ?? 'Kode tidak valid atau sudah kedaluwarsa.');
+        return;
+      }
+      showToast('success', 'Email berhasil diverifikasi.');
+      router.refresh();
     });
   }
 
@@ -63,11 +81,11 @@ export function EmailVerificationCard({
           <button
             type="button"
             onClick={resend}
-            disabled={pending || sent}
+            disabled={pending}
             className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[var(--hafta-300)] px-4 text-[11px] font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            {sent ? 'Email terkirim' : 'Kirim verifikasi'}
+            {sent ? 'Kirim ulang kode' : 'Kirim kode verifikasi'}
           </button>
         ) : (
           <span className="inline-flex h-8 w-fit items-center gap-1 rounded-full border border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)] px-3 text-[10px] font-bold text-[var(--hafta-grn-700)]">
@@ -76,6 +94,21 @@ export function EmailVerificationCard({
           </span>
         )}
       </div>
+      {!verified && sent ? (
+        <div className="mt-5 space-y-4 border-t border-stone-100 pt-4">
+          <p className="text-xs leading-relaxed text-stone-500">Masukkan kode 6 digit dari email. Kode berlaku 5 menit dan hanya dapat digunakan sekali.</p>
+          <OtpInput id="email-verification-code" label="Kode verifikasi" value={code} onChange={setCode} disabled={pending} />
+          <button
+            type="button"
+            onClick={verify}
+            disabled={pending || code.length !== 6}
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] px-4 text-xs font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+          >
+            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            Verifikasi email
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
