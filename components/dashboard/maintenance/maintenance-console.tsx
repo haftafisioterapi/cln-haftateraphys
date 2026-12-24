@@ -14,33 +14,31 @@ import {
   Wrench,
 } from 'lucide-react';
 import { DashboardPageHeader } from '@/components/dashboard/dashboard-page-header';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DatePicker } from '@/components/ui/date-picker';
+import { InfoTooltip } from '@/components/ui/info-tooltip';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
+import { cn } from '@/lib/utils';
+import { isoToJakartaWallClock } from '@/lib/maintenance-time';
 import { saveMaintenanceSettings } from '@/server/actions/maintenance';
 import type { MaintenanceFlags } from '@/lib/maintenance';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 
-function toLocalInput(value: string): string {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const offset = date.getTimezoneOffset();
-  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 16);
-}
-
-export function MaintenanceConsole({
-  initial,
-}: {
-  initial: MaintenanceFlags;
-}) {
+export function MaintenanceConsole({ initial }: { initial: MaintenanceFlags }) {
   const router = useRouter();
   const { showToast } = useToast();
   const [pending, startTransition] = useTransition();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [title, setTitle] = useState(initial.title);
   const [message, setMessage] = useState(initial.message);
-  const [until, setUntil] = useState(toLocalInput(initial.until));
+  // Nilai DatePicker selalu wall-clock Asia/Jakarta; konversi ke ISO UTC
+  // dilakukan server agar tidak bergeser oleh zona waktu browser.
+  const [until, setUntil] = useState(isoToJakartaWallClock(initial.until));
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const willEnable = enabled;
@@ -81,41 +79,46 @@ export function MaintenanceConsole({
       <DashboardPageHeader
         title="Pemeliharaan Situs"
         description="Tutup akses situs untuk pasien dan pengguna lain saat pemeliharaan. Hanya Super Admin yang tetap dapat mengakses dashboard."
-        breadcrumbs={[
-          { label: 'Dashboard', href: '/dashboard' },
-          { label: 'Pemeliharaan' },
-        ]}
+        breadcrumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Pemeliharaan' }]}
         icon={<Wrench className="h-6 w-6" />}
         action={
-          <a
-            href="/maintenance"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-stone-200 bg-white px-4 text-xs font-semibold text-stone-700 transition-colors hover:bg-stone-50"
+          <Button
+            variant="secondary"
+            nativeButton={false}
+            render={<a href="/maintenance" target="_blank" rel="noopener noreferrer" />}
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-4 w-4" aria-hidden="true" />
             Pratinjau halaman
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
         }
       />
 
       <div
-        className={`flex items-start gap-3 rounded-2xl border p-4 ${
+        className={cn(
+          'flex items-start gap-3 rounded-2xl border p-4',
           enabled
-            ? 'border-amber-200 bg-amber-50 text-amber-900'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-        }`}
+            ? 'border-[var(--hafta-200)] bg-[var(--hafta-50)] text-foreground'
+            : 'border-[var(--hafta-grn-100)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)]',
+        )}
         role="status"
       >
         {enabled ? (
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--hafta-org-500)]" aria-hidden="true" />
         ) : (
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--hafta-grn-600)]" aria-hidden="true" />
         )}
         <div>
-          <p className="text-sm font-bold">
+          <p className="flex items-center gap-1 text-sm font-bold">
             {enabled ? 'Mode pemeliharaan aktif' : 'Situs beroperasi normal'}
+            <InfoTooltip
+              label="Penjelasan status pemeliharaan"
+              content={
+                enabled
+                  ? 'Situs sedang ditutup untuk pengguna selain Super Admin. Data dan sesi login tidak dihapus.'
+                  : 'Situs dapat diakses semua pengguna sesuai izin masing-masing.'
+              }
+            />
           </p>
           <p className="mt-1 text-xs leading-relaxed">
             {enabled
@@ -126,132 +129,152 @@ export function MaintenanceConsole({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            requestSave();
-          }}
-          className="space-y-5 rounded-3xl border border-stone-200/80 bg-white p-4 sm:p-5"
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-stone-100 pb-4">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Kontrol akses</h2>
-              <p className="mt-0.5 text-[11px] text-stone-500">
-                Berlaku untuk seluruh halaman publik dan dashboard.
+        <Card className="gap-5 [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              requestSave();
+            }}
+            className="space-y-5 px-(--card-spacing)"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
+              <div>
+                <h2 className="flex items-center gap-1 text-sm font-bold text-foreground">
+                  Kontrol akses
+                  <InfoTooltip
+                    label="Penjelasan kontrol akses"
+                    content="Membatasi akses pengguna selama situs berada dalam mode pemeliharaan."
+                  />
+                </h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Berlaku untuk seluruh halaman publik dan dashboard.
+                </p>
+              </div>
+              <Switch
+                checked={enabled}
+                onCheckedChange={setEnabled}
+                disabled={pending}
+                aria-label="Aktifkan mode pemeliharaan"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="maintenance-title">Judul halaman</Label>
+              <Input
+                id="maintenance-title"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Contoh: Sistem dalam pemeliharaan"
+                maxLength={120}
+                required
+                disabled={pending}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="maintenance-message">Pesan untuk pengguna</Label>
+              <Textarea
+                id="maintenance-message"
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                placeholder="Pesan yang tampil di halaman mode perawatan untuk pengguna"
+                maxLength={600}
+                rows={5}
+                required
+                disabled={pending}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                {message.length}/600 karakter. Jangan memuat data pasien.
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enabled}
-              onClick={() => setEnabled((value) => !value)}
-              className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 ${
-                enabled ? 'bg-amber-500' : 'bg-stone-300'
-              }`}
-              aria-label="Aktifkan mode pemeliharaan"
-            >
-              <span
-                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                  enabled ? 'translate-x-6' : 'translate-x-1'
-                }`}
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor="maintenance-until-trigger">Perkiraan selesai (opsional)</Label>
+                <InfoTooltip
+                  label="Penjelasan perkiraan selesai"
+                  content="Waktu ketika mode pemeliharaan dijadwalkan berakhir secara otomatis, sesuai konfigurasi sistem (WIB)."
+                />
+              </div>
+              {/* Seluruh area kontrol (teks, placeholder, area kosong, ikon) membuka picker. */}
+              <DatePicker
+                id="maintenance-until"
+                triggerId="maintenance-until-trigger"
+                value={until}
+                onChange={(next) => setUntil(next)}
+                withTime
+                disabled={pending}
+                placeholder="Pilih tanggal dan waktu"
               />
-            </button>
-          </div>
+              <p className="text-[11px] text-muted-foreground">
+                Setelah waktu ini, situs otomatis terbuka kembali tanpa perlu mematikan manual. Hitung mundur juga
+                tampil di halaman pemeliharaan.
+              </p>
+            </div>
 
-          <div className="space-y-2">
-            <label htmlFor="maintenance-title" className="text-xs font-semibold text-stone-700">
-              Judul halaman
-            </label>
-            <Input
-              id="maintenance-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="Contoh: Sistem dalam pemeliharaan"
-              maxLength={120}
-              required
-              disabled={pending}
-              className="h-11 w-full rounded-xl border-stone-300 bg-white px-3 text-sm text-[var(--hafta-ink)] focus:border-input-focus focus:outline-none focus:ring-4 focus:ring-input-ring disabled:opacity-60"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="maintenance-message" className="text-xs font-semibold text-stone-700">
-              Pesan untuk pengguna
-            </label>
-            <Textarea
-              id="maintenance-message"
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              placeholder="Pesan yang tampil di halaman mode perawatan untuk pengguna"
-              maxLength={600}
-              rows={5}
-              required
-              disabled={pending}
-              className="w-full rounded-xl border-stone-300 bg-white px-3 py-2.5 text-sm leading-relaxed text-[var(--hafta-ink)] focus:border-input-focus focus:outline-none focus:ring-4 focus:ring-input-ring disabled:opacity-60"
-            />
-            <p className="text-[11px] text-stone-500">{message.length}/600 karakter. Jangan memuat data pasien.</p>
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="maintenance-until" className="text-xs font-semibold text-stone-700">
-              Perkiraan selesai (opsional)
-            </label>
-            <Input
-              id="maintenance-until"
-              type="datetime-local"
-              value={until}
-              onChange={(event) => setUntil(event.target.value)}
-              disabled={pending}
-              className="h-11 w-full rounded-xl border-stone-300 bg-white px-3 text-sm text-[var(--hafta-ink)] focus:border-input-focus focus:outline-none focus:ring-4 focus:ring-input-ring disabled:opacity-60"
-            />
-            <p className="text-[11px] text-stone-500">
-              Setelah waktu ini, situs otomatis terbuka kembali tanpa perlu mematikan manual. Hitung
-              mundur juga tampil di halaman pemeliharaan.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4">
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--hafta-ink)] px-5 text-xs font-bold text-white transition-colors hover:bg-[#2c2a10] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Power className="h-4 w-4" />}
-              {pending ? 'Menyimpan…' : 'Simpan pengaturan'}
-            </button>
-            <p className="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
-              <Clock3 className="h-3.5 w-3.5" />
-              Perubahan berlaku maksimal 5 detik setelah disimpan.
-            </p>
-          </div>
-        </form>
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+              <Button type="submit" disabled={pending}>
+                {pending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Power className="h-4 w-4" aria-hidden="true" />
+                )}
+                {pending ? 'Menyimpan…' : 'Simpan pengaturan'}
+              </Button>
+              <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                Perubahan berlaku maksimal 5 detik setelah disimpan.
+              </p>
+            </div>
+          </form>
+        </Card>
 
         <aside className="space-y-3">
-          <div className="rounded-3xl border border-stone-200/80 bg-white p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Yang tetap bisa diakses</h3>
-            <ul className="mt-2 space-y-2 text-xs text-stone-600">
-              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> Halaman pemeliharaan</li>
-              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> Login Super Admin</li>
-              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> Dashboard Super Admin</li>
-              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> API autentikasi & aset statis</li>
+          <Card className="[--card-spacing:--spacing(4)]">
+            <h3 className="px-(--card-spacing) text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Yang tetap bisa diakses
+            </h3>
+            <ul className="mt-2 space-y-2 px-(--card-spacing) text-xs text-muted-foreground">
+              <li className="flex gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hafta-grn-600)]" aria-hidden="true" />
+                Halaman pemeliharaan
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hafta-grn-600)]" aria-hidden="true" />
+                Login Super Admin
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hafta-grn-600)]" aria-hidden="true" />
+                Dashboard Super Admin
+              </li>
+              <li className="flex gap-2">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hafta-grn-600)]" aria-hidden="true" />
+                API autentikasi &amp; aset statis
+              </li>
             </ul>
-          </div>
-          <div className="rounded-3xl border border-stone-200/80 bg-white p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-stone-500">Yang diblokir</h3>
-            <ul className="mt-2 space-y-2 text-xs text-stone-600">
-              <li>Landing page & halaman publik</li>
+          </Card>
+
+          <Card className="[--card-spacing:--spacing(4)]">
+            <h3 className="px-(--card-spacing) text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Yang diblokir
+            </h3>
+            <ul className="mt-2 space-y-2 px-(--card-spacing) text-xs text-muted-foreground">
+              <li>Landing page &amp; halaman publik</li>
               <li>Dashboard pasien, terapis, admin, dan staf</li>
               <li>Pendaftaran akun baru</li>
-              <li>API dashboard & unduhan dokumen</li>
+              <li>API dashboard &amp; unduhan dokumen</li>
             </ul>
-          </div>
-          <div className="rounded-3xl border border-amber-200 bg-amber-50 p-4 text-[11px] leading-relaxed text-amber-900">
-            <p className="font-bold">Catatan operasional</p>
-            <p className="mt-1">
-              Sesi pengguna yang sedang aktif tidak dicabut. Setelah maintenance berakhir mereka dapat
-              melanjutkan tanpa login ulang. Gunakan logout paksa hanya bila ada insiden keamanan.
+          </Card>
+
+          <Card className="border-[var(--hafta-200)] bg-[var(--hafta-50)] [--card-spacing:--spacing(4)]">
+            <p className="px-(--card-spacing) text-[11px] leading-relaxed text-[var(--hafta-800)]">
+              <span className="font-bold">Catatan operasional</span>
+              <span className="mt-1 block">
+                Sesi pengguna yang sedang aktif tidak dicabut. Setelah maintenance berakhir mereka dapat melanjutkan
+                tanpa login ulang. Gunakan logout paksa hanya bila ada insiden keamanan.
+              </span>
             </p>
-          </div>
+          </Card>
         </aside>
       </div>
 

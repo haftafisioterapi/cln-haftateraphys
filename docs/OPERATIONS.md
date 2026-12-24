@@ -103,7 +103,9 @@ Aktivasi setelah deploy:
 
 - Neon: aktifkan PITR/backup sesuai paket project production, lalu lakukan
   restore drill ke branch baru (lihat §3).
-- R2: aktifkan object versioning + lifecycle rule, dan uji unduh versi lama.
+- R2: aktifkan object versioning. Jangan tambahkan lifecycle delete untuk
+  dokumen medis sebelum kebijakan retensi disetujui. Prosedur ganti akun/bucket
+  ada di `docs/R2-STORAGE-MIGRATION.md`.
 - Catat tanggal, operator, RPO/RTO aktual pada catatan operasional.
 
 ## 5. Maintenance mode

@@ -13,7 +13,10 @@
 export function buildContentSecurityPolicy(nonce: string, isDev: boolean): string {
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://www.google.com${isDev ? " 'unsafe-eval'" : ''}`,
+    // Cloudflare Turnstile: script resmi dimuat dengan nonce dan diteruskan ke
+    // resource dinamis lewat `strict-dynamic`. Host tetap dicantumkan sebagai
+    // fallback untuk browser tanpa dukungan strict-dynamic (CSP2).
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com https://www.google.com${isDev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     // `lh3.googleusercontent.com` = avatar ulasan Google di landing/kontak.
     "img-src 'self' data: blob: https://lh3.googleusercontent.com",
@@ -22,7 +25,8 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     "connect-src 'self' data: blob: https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
     "font-src 'self' data:",
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: https://www.google.com",
+    // iframe Turnstile berjalan pada origin resmi Cloudflare.
+    "frame-src 'self' blob: https://challenges.cloudflare.com https://www.google.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

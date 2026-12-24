@@ -346,6 +346,11 @@ Aturan:
 - Seluruh input kata sandi memakai komponen global
   `components/ui/password-input.tsx`. Toggle Eye/EyeOff berada di dalam field
   (aksi trailing) dan tidak boleh diduplikasi di halaman/feature.
+- Password strength indicator (hanya untuk pembuatan password baru) mengikuti
+  progressive disclosure: tidak tampil saat kosong atau hanya fokus, tampil
+  setelah minimal satu karakter, dan kembali tersembunyi saat dikosongkan.
+  Transisi show/hide memakai 200ms dan wajib menghormati
+  `prefers-reduced-motion`. Indikator bersifat informatif, bukan validasi.
 - Komponen global `components/ui/label.tsx` **wajib** merender elemen
   `<label>` dan meneruskan `htmlFor`; jangan memakai `<span>` sebagai label
   form karena menghilangkan asosiasi programatik untuk screen reader.

@@ -51,7 +51,7 @@ Repository / Drizzle Queries
 Neon PostgreSQL
 
 Private documents:
-Next.js -> authorization -> signed storage access -> Cloudflare R2
+Next.js -> authorization -> server-side storage access -> Cloudflare R2 (private)
 ```
 
 ## 4. Recommended repository structure

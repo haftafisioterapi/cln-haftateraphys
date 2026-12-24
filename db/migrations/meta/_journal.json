@@ -274,6 +274,20 @@
       "when": 1796369376243,
       "tag": "0038_appointments_no_overlap",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797014718746,
+      "tag": "0039_mighty_slapstick",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797264579380,
+      "tag": "0040_revoke_approved_recovery",
+      "breakpoints": true
     }
   ]
 }

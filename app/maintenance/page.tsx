@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { ErrorState } from '@/components/errors/error-state';
 import { ErrorViewport, StandaloneErrorScreen } from '@/components/errors/error-viewport';
-import { getMaintenanceFlags, decideMaintenance } from '@/lib/maintenance';
+import { getMaintenanceFlags, decideMaintenance, isRecoveryWriteBlocked } from '@/lib/maintenance';
 import { getAppSettingsUnsafe } from '@/server/queries/app-settings';
 import { MaintenanceCountdown } from '@/components/maintenance-countdown';
 
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
  */
 export default async function MaintenancePage() {
   const [flags, settings] = await Promise.all([getMaintenanceFlags(), getAppSettingsUnsafe()]);
-  const active = decideMaintenance({ flags }).mode === 'maintenance';
+  const active = await isRecoveryWriteBlocked() || decideMaintenance({ flags }).mode === 'maintenance';
   const whatsappNumber = settings.clinic_phone.replace(/[^0-9]/g, '').replace(/^0/, '62');
 
   return (

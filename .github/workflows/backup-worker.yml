@@ -1,0 +1,120 @@
+name: Hafta Backup Worker
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      run_scheduler:
+        description: Run the scheduler before draining the queue
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: hafta-operational-backup-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup-worker:
+    if: github.ref == 'refs/heads/develop'
+    name: Run due backup jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment: hafta-backup-worker
+
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.28.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Install dependencies before exposing operational credentials to a step.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ensure a coherent PostgreSQL 18 system toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          system_bin=/usr/lib/postgresql/18/bin
+          if [[ ! -x "$system_bin/psql" || ! -x "$system_bin/pg_dump" || ! -x "$system_bin/pg_restore" ]]; then
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-client-18
+          fi
+          for tool in psql pg_dump pg_restore; do
+            version="$("$system_bin/$tool" --version)"
+            if [[ "$version" != *'(PostgreSQL) 18.'* ]]; then
+              echo "System $tool is not PostgreSQL 18; stopping before credentials are exposed."
+              exit 1
+            fi
+          done
+          printf '%s\n' "$system_bin" >> "$GITHUB_PATH"
+
+      - name: Verify Linux PostgreSQL tools and R2 configuration
+        env:
+          DATABASE_URL: ${{ secrets.HAFTA_DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.HAFTA_DIRECT_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.HAFTA_DOCUMENTS_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.HAFTA_DOCUMENTS_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.HAFTA_DOCUMENTS_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: haftafisio-documents
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.HAFTA_BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.HAFTA_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.HAFTA_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_BUCKET_NAME: haftafisio-db-backups
+          BACKUP_ENCRYPTION_KEY_ID: ${{ secrets.HAFTA_BACKUP_ENCRYPTION_KEY_ID }}
+          BACKUP_ENCRYPTION_KEYS: ${{ secrets.HAFTA_BACKUP_ENCRYPTION_KEYS }}
+        run: pnpm backup:verify-config
+
+      - name: Schedule due jobs and process the queue
+        env:
+          NODE_ENV: production
+          APP_ENV: production
+          GIT_COMMIT_SHA: ${{ github.sha }}
+          BACKUP_MIGRATION_VERSION: 0040_revoke_approved_recovery
+          DATABASE_URL: ${{ secrets.HAFTA_DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.HAFTA_DIRECT_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.HAFTA_DOCUMENTS_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.HAFTA_DOCUMENTS_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.HAFTA_DOCUMENTS_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: haftafisio-documents
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.HAFTA_BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.HAFTA_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.HAFTA_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_BUCKET_NAME: haftafisio-db-backups
+          BACKUP_ENCRYPTION_KEY_ID: ${{ secrets.HAFTA_BACKUP_ENCRYPTION_KEY_ID }}
+          BACKUP_ENCRYPTION_KEYS: ${{ secrets.HAFTA_BACKUP_ENCRYPTION_KEYS }}
+          RECOVERY_QUARANTINE_REQUIRED: ${{ vars.RECOVERY_QUARANTINE_REQUIRED }}
+          RECOVERY_WRITE_FREEZE: ${{ vars.RECOVERY_WRITE_FREEZE }}
+          BACKUP_WORKER_POLL_MS: '5000'
+          RUN_BACKUP_SCHEDULER: ${{ github.event_name == 'schedule' || inputs.run_scheduler }}
+        run: |
+          if [[ "$RECOVERY_QUARANTINE_REQUIRED" != "false" ]]; then
+            echo "Worker stopped: RECOVERY_QUARANTINE_REQUIRED must be explicitly false; the external owner-only file gate is not mounted on this runner."
+            exit 1
+          fi
+          if [[ "$RECOVERY_WRITE_FREEZE" != "false" ]]; then
+            echo "Worker stopped: RECOVERY_WRITE_FREEZE must be explicitly false."
+            exit 1
+          fi
+          worker_args=(--once --drain --backup-only)
+          if [[ "$RUN_BACKUP_SCHEDULER" == "true" ]]; then
+            worker_args+=(--schedule)
+          fi
+          pnpm backup:worker "${worker_args[@]}"

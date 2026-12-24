@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>R2 Synthetic Verification</title>
+<style>
+@page { size: A4 landscape; margin: 14mm; }
+*{box-sizing:border-box} body{margin:0;background:#f5f3ef;color:#1c1917;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif}
+.page{width:1240px;margin:0 auto;padding:40px 44px 34px;background:#fff;min-height:900px}
+.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#b45309;font-weight:700}
+h1{font-size:30px;line-height:1.15;margin:8px 0 6px;letter-spacing:-.02em}
+.sub{font-size:14px;color:#57534e;margin:0 0 22px}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 24px}
+.card{border:1px solid #e7e5e4;border-radius:12px;padding:12px 14px;background:#fafaf9}
+.card .k{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#78716c;font-weight:700}
+.card .v{font-size:14px;font-weight:700;margin-top:4px;word-break:break-word}
+.big{display:flex;align-items:center;gap:12px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:14px;padding:14px 16px;margin-bottom:18px}
+.big .n{font-size:26px;font-weight:800;color:#166534}
+.big .t{font-size:13px;color:#166534}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#78716c;border-bottom:1px solid #e7e5e4;padding:8px 8px}
+td{padding:7px 8px;border-bottom:1px solid #f1f0ee;vertical-align:top}
+tr:nth-child(even) td{background:#fcfcfb}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#44403c;white-space:nowrap}
+.muted{color:#57534e;font-size:11.5px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.04em}
+.pass{background:#dcfce7;color:#166534}.fail{background:#fee2e2;color:#991b1b}.na{background:#e7e5e4;color:#57534e}.blocked{background:#fef3c7;color:#92400e}
+.note{margin-top:16px;font-size:11.5px;line-height:1.55;color:#57534e;border-left:3px solid #f59e0b;padding-left:12px}
+.footer{display:flex;justify-content:space-between;margin-top:18px;font-size:10.5px;color:#a8a29e;border-top:1px solid #e7e5e4;padding-top:10px}
+</style></head><body><div class="page">
+<div class="eyebrow">Evidence — Synthetic Test Data Only</div>
+<h1>Cloudflare R2 Migration Verification</h1>
+<p class="sub">Hafta Fisioterapi · bucket <strong>haftafisio-documents</strong> · region auto · private bucket</p>
+<div class="meta">
+  <div class="card"><div class="k">Mode</div><div class="v">write</div></div>
+  <div class="card"><div class="k">Timestamp</div><div class="v">2026-12-11T18:20:41.054Z</div></div>
+  <div class="card"><div class="k">Checks passed</div><div class="v">16 / 17</div></div>
+  <div class="card"><div class="k">DB references</div><div class="v">0 checked · 0 failed</div></div>
+</div>
+<div class="big"><div class="n">16/17</div><div class="t">PASS — upload, metadata, download, SHA-256 integrity, private probe, presigned expiry, and delete all verified.<br>Objects created under <span class="mono">_system-checks/</span> and removed after the test. No patient data used.</div></div>
+<table><thead><tr><th>ID</th><th>Check</th><th>Status</th><th>Evidence</th></tr></thead><tbody><tr><td class="mono">CONFIG</td><td>Konfigurasi R2 tersedia</td><td><span class="pill pass">PASS</span></td><td class="muted">bucket=haftafisio-documents region=auto endpoint=account-derived</td></tr>
+<tr><td class="mono">CONNECT</td><td>Koneksi + izin baca bucket (ListObjectsV2)</td><td><span class="pill pass">PASS</span></td><td class="muted">bucket=haftafisio-documents objekTerbaca=0</td></tr>
+<tr><td class="mono">PUT-synthetic-image.png</td><td>Upload objek sintetis image/png</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 200</td></tr>
+<tr><td class="mono">HEAD-synthetic-image.png</td><td>Verifikasi metadata synthetic-image.png</td><td><span class="pill pass">PASS</span></td><td class="muted">size=68 contentType=image/png metadata=ok</td></tr>
+<tr><td class="mono">GET-synthetic-image.png</td><td>Download + integritas SHA-256 synthetic-image.png</td><td><span class="pill pass">PASS</span></td><td class="muted">sha256=5e3d382db4dd…</td></tr>
+<tr><td class="mono">PUBLIC-synthetic-image.png</td><td>Probe akses publik tanpa signature (synthetic-image.png)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 400</td></tr>
+<tr><td class="mono">PRESIGN-synthetic-image.png</td><td>Presigned URL valid 60 detik (synthetic-image.png)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 200</td></tr>
+<tr><td class="mono">PRESIGN-EXPIRED-synthetic-image.png</td><td>Presigned URL kedaluwarsa ditolak (synthetic-image.png)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 403</td></tr>
+<tr><td class="mono">DELETE-synthetic-image.png</td><td>Delete objek sintetis synthetic-image.png</td><td><span class="pill pass">PASS</span></td><td class="muted">objek tidak ditemukan setelah delete</td></tr>
+<tr><td class="mono">PUT-synthetic-document.pdf</td><td>Upload objek sintetis application/pdf</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 200</td></tr>
+<tr><td class="mono">HEAD-synthetic-document.pdf</td><td>Verifikasi metadata synthetic-document.pdf</td><td><span class="pill pass">PASS</span></td><td class="muted">size=193 contentType=application/pdf metadata=ok</td></tr>
+<tr><td class="mono">GET-synthetic-document.pdf</td><td>Download + integritas SHA-256 synthetic-document.pdf</td><td><span class="pill pass">PASS</span></td><td class="muted">sha256=794abaa4f6f0…</td></tr>
+<tr><td class="mono">PUBLIC-synthetic-document.pdf</td><td>Probe akses publik tanpa signature (synthetic-document.pdf)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 400</td></tr>
+<tr><td class="mono">PRESIGN-synthetic-document.pdf</td><td>Presigned URL valid 60 detik (synthetic-document.pdf)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 200</td></tr>
+<tr><td class="mono">PRESIGN-EXPIRED-synthetic-document.pdf</td><td>Presigned URL kedaluwarsa ditolak (synthetic-document.pdf)</td><td><span class="pill pass">PASS</span></td><td class="muted">HTTP 403</td></tr>
+<tr><td class="mono">DELETE-synthetic-document.pdf</td><td>Delete objek sintetis synthetic-document.pdf</td><td><span class="pill pass">PASS</span></td><td class="muted">objek tidak ditemukan setelah delete</td></tr>
+<tr><td class="mono">CORS</td><td>CORS</td><td><span class="pill n/a">N/A</span></td><td class="muted">Tidak ada request browser langsung ke R2; semua akses lewat server (aws4fetch).</td></tr></tbody></table>
+<p class="note">Public probe returns HTTP 400 without a signature; no object is publicly readable. CORS is N/A because the browser never calls R2 directly. Presigned URL diagnostics passed (valid 60 s → 200; expired → 403), although the application intentionally uses an authenticated server endpoint instead of presigned URLs.</p>
+<div class="footer"><span>Generated from artifacts/r2-migration/live-verification.json</span><span>Credentials and account ID are not displayed</span></div>
+</div></body></html>

@@ -1,0 +1,66 @@
+name: Read-only Direct Database Diagnostic
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: hafta-direct-database-diagnostic
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  direct-database-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop'
+    name: Read-only direct PostgreSQL diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: hafta-backup-worker
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.28.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ensure an independent PostgreSQL 18 system client
+        shell: bash
+        run: |
+          set -euo pipefail
+          system_psql=/usr/lib/postgresql/18/bin/psql
+          if [[ ! -x "$system_psql" ]]; then
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-client-18
+          fi
+          if [[ ! -x "$system_psql" ]]; then
+            echo 'Official PostgreSQL 18 system client is unavailable.'
+            exit 1
+          fi
+          system_version="$($system_psql --version)"
+          if [[ "$system_version" != *'(PostgreSQL) 18.'* ]]; then
+            echo 'System psql is not major-compatible with the bundled PostgreSQL 18 client.'
+            exit 1
+          fi
+          printf '%s\n' '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+
+      - name: Run read-only diagnostic
+        env:
+          DATABASE_URL: ${{ secrets.HAFTA_DATABASE_URL }}
+          DIRECT_DATABASE_URL: ${{ secrets.HAFTA_DIRECT_DATABASE_URL }}
+        run: pnpm backup:verify-config --direct-db-diagnostic
