@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeEmailAcceptanceEvidence,
   getFullSystemRpoPolicyNote,
   isBackupFailureUnrecovered,
   resolveBackupStorageStatus,
@@ -80,6 +81,17 @@ describe('Super Admin infrastructure health evidence', () => {
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: expiredEmailEvidence, now }).status).toBe('UNKNOWN');
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'OUTAGE', acceptedAt: recent, now }).status).toBe('OUTAGE');
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
+  });
+
+  it('distinguishes an unreadable acceptance audit from a readable audit with no accepted send', () => {
+    expect(describeEmailAcceptanceEvidence({ available: false, acceptedAt: null, now }))
+      .toContain('tidak dapat dibaca');
+    expect(describeEmailAcceptanceEvidence({ available: true, acceptedAt: null, now }))
+      .toContain('belum ditemukan catatan penerimaan');
+    expect(describeEmailAcceptanceEvidence({ available: true, acceptedAt: recent, now }))
+      .toContain(recent);
+    expect(describeEmailAcceptanceEvidence({ available: true, acceptedAt: expiredEmailEvidence, now }))
+      .toContain('lebih dari 24 jam');
   });
 
   it('reports the Full System daily cadence as policy mismatch without changing RPO', () => {

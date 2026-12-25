@@ -41,6 +41,7 @@ import {
   resolveBackupStorageStatus,
   resolveBackupWorkerHealth,
   resolveEmailIntegrationStatus,
+  describeEmailAcceptanceEvidence,
 } from '@/lib/observability/superadmin-health';
 
 /**
@@ -401,6 +402,7 @@ type IntegrationInput = {
   documentStorage: CachedHealth;
   email: CachedHealth;
   lastEmailAcceptedAt: string | null;
+  emailEvidenceAvailable: boolean;
   sentry: SentryHealthSnapshot;
   maintenanceActive: boolean;
   maintenanceUntil: string | null;
@@ -562,11 +564,14 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     acceptedAt: input.lastEmailAcceptedAt,
     now,
   });
+  const rawDeliveryDetail = describeEmailAcceptanceEvidence({
+    available: input.emailEvidenceAvailable,
+    acceptedAt: input.lastEmailAcceptedAt,
+    now,
+  });
   const deliveryDetail = input.lastEmailAcceptedAt
-    ? emailStatus.deliveryFresh
-      ? `Aplikasi mencatat provider menerima pengiriman pada ${formatDateTime(input.lastEmailAcceptedAt)}.`
-      : `Bukti terakhir aplikasi menerima pengiriman adalah ${formatDateTime(input.lastEmailAcceptedAt)} (lebih dari 24 jam).`
-    : 'Belum ada bukti pengiriman diterima yang tercatat dalam audit aplikasi.';
+    ? rawDeliveryDetail.replace(input.lastEmailAcceptedAt, formatDateTime(input.lastEmailAcceptedAt))
+    : rawDeliveryDetail;
   entries.push({
     id: 'transactional-email',
     name: 'Email Transaksional',
@@ -1692,6 +1697,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     documentStorage,
     email: emailHealth,
     lastEmailAcceptedAt,
+    emailEvidenceAvailable: Boolean(emailEvidenceResult?.ok),
     sentry: sentryHealth,
     maintenanceActive: maintenance.active,
     maintenanceUntil: maintenance.until,

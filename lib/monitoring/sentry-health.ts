@@ -11,6 +11,7 @@ const SENTRY_FAILURE_TTL_MS = 15_000;
 const SENTRY_RATE_LIMIT_TTL_MS = 5 * 60_000;
 const SENTRY_EVENT_LOOKBACK = '7d';
 const SENTRY_EVENT_PAGE_SIZE = 100;
+const SENTRY_EVENT_MAX_PAGES = 5;
 const SENTRY_EVENT_FRESHNESS_MS = 24 * 60 * 60_000;
 
 export type SentryProjectVerification =
@@ -162,6 +163,37 @@ async function readJson(response: Response): Promise<unknown | null> {
   }
 }
 
+type EventPageCursor = { next: string | null; complete: boolean; valid: boolean };
+
+/** Only accept Sentry's documented Link cursor; never fetch a URL from a response header. */
+function readNextEventCursor(linkHeader: string | null, expectedPath: string, eventCount: number): EventPageCursor {
+  if (!linkHeader) {
+    return { next: null, complete: eventCount < SENTRY_EVENT_PAGE_SIZE, valid: eventCount < SENTRY_EVENT_PAGE_SIZE };
+  }
+
+  const nextLink = linkHeader.split(/,(?=\s*<)/).find((part) => /;\s*rel="?next"?/i.test(part));
+  if (!nextLink) return { next: null, complete: true, valid: true };
+
+  const urlMatch = nextLink.match(/<([^>]+)>/);
+  if (!urlMatch) return { next: null, complete: false, valid: false };
+  try {
+    const nextUrl = new URL(urlMatch[1]);
+    if (nextUrl.protocol !== 'https:' || nextUrl.hostname !== 'sentry.io' || nextUrl.pathname !== expectedPath) {
+      return { next: null, complete: false, valid: false };
+    }
+
+    const resultState = nextLink.match(/;\s*results="?(true|false)"?/i)?.[1]?.toLowerCase();
+    if (resultState === 'false') return { next: null, complete: true, valid: true };
+
+    const cursor = nextUrl.searchParams.get('cursor');
+    return cursor
+      ? { next: cursor, complete: false, valid: true }
+      : { next: null, complete: false, valid: false };
+  } catch {
+    return { next: null, complete: false, valid: false };
+  }
+}
+
 async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): Promise<SentryHealthSnapshot> {
   const token = process.env.SENTRY_HEALTH_READ_TOKEN?.trim();
   const organizationSlug = process.env.SENTRY_ORG_SLUG?.trim().toLowerCase() ?? '';
@@ -268,50 +300,71 @@ async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): P
     }
     projectVerified = true;
 
-    const eventsUrl = new URL(`${SENTRY_API_ORIGIN}/projects/${encodeURIComponent(organizationSlug)}/${encodeURIComponent(projectSlug)}/events/`);
-    eventsUrl.searchParams.set('statsPeriod', SENTRY_EVENT_LOOKBACK);
-    eventsUrl.searchParams.set('per_page', String(SENTRY_EVENT_PAGE_SIZE));
-    eventsUrl.searchParams.set('full', 'false');
-    const eventsResponse = await fetcher(eventsUrl.toString(), {
-      method: 'GET',
-      headers: requestHeaders,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(SENTRY_TIMEOUT_MS),
-    });
+    const eventsPath = `/projects/${encodeURIComponent(organizationSlug)}/${encodeURIComponent(projectSlug)}/events/`;
+    const observedProductionEvents: Array<{ timestamp: number }> = [];
+    let observedErrorEventCount = 0;
+    let nextCursor: string | null = null;
+    let queryComplete = false;
+
+    for (let page = 0; page < SENTRY_EVENT_MAX_PAGES; page += 1) {
+      const eventsUrl = new URL(`${SENTRY_API_ORIGIN}${eventsPath}`);
+      eventsUrl.searchParams.set('statsPeriod', SENTRY_EVENT_LOOKBACK);
+      eventsUrl.searchParams.set('per_page', String(SENTRY_EVENT_PAGE_SIZE));
+      eventsUrl.searchParams.set('full', 'false');
+      if (nextCursor) eventsUrl.searchParams.set('cursor', nextCursor);
+
+      const eventsResponse = await fetcher(eventsUrl.toString(), {
+        method: 'GET',
+        headers: requestHeaders,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(SENTRY_TIMEOUT_MS),
+      });
+      const latencyMs = Math.max(0, now() - startedAt);
+      if (!eventsResponse.ok) return responseFailure(eventsResponse.status, 'events', latencyMs, now);
+
+      const events = await readJson(eventsResponse);
+      if (!Array.isArray(events) || events.some((event) => !event || typeof event !== 'object' || Array.isArray(event))) {
+        return makeSnapshot({
+          status: 'UNKNOWN',
+          detail: 'Sentry Events API mengembalikan metadata dengan format yang tidak dapat diverifikasi.',
+          latencyMs,
+          configurationReady: true,
+          stale: false,
+          projectVerification: 'PROJECT_VERIFIED',
+          productionEventCount: null,
+          latestProductionEventAt: null,
+        }, now);
+      }
+
+      observedErrorEventCount += events.length;
+      observedProductionEvents.push(...(events as SentryEventResponse[]).flatMap((event) => {
+        const environment = getEventEnvironment(event)?.trim().toLowerCase();
+        const timestamp = getEventTimestamp(event);
+        return environment === expectedEnvironment && timestamp !== null ? [{ timestamp }] : [];
+      }));
+
+      const pageCursor = readNextEventCursor(eventsResponse.headers.get('link'), `/api/0${eventsPath}`, events.length);
+      if (!pageCursor.valid) {
+        return makeSnapshot({
+          status: 'UNKNOWN',
+          detail: 'Sentry Events API tidak memberikan pagination cursor yang dapat diverifikasi; cakupan pencarian tidak lengkap.',
+          latencyMs,
+          configurationReady: true,
+          stale: false,
+          projectVerification: 'PROJECT_VERIFIED',
+          productionEventCount: observedProductionEvents.length,
+          latestProductionEventAt: null,
+        }, now);
+      }
+      if (pageCursor.complete) {
+        queryComplete = true;
+        break;
+      }
+      nextCursor = pageCursor.next;
+    }
+
     const latencyMs = Math.max(0, now() - startedAt);
-    if (!eventsResponse.ok) return responseFailure(eventsResponse.status, 'events', latencyMs, now);
-
-    const events = await readJson(eventsResponse);
-    if (!Array.isArray(events)) {
-      return makeSnapshot({
-        status: 'UNKNOWN',
-        detail: 'Sentry Events API merespons, tetapi format metadata event tidak dapat diverifikasi.',
-        latencyMs,
-        configurationReady: true,
-        stale: false,
-        projectVerification: 'PROJECT_VERIFIED',
-        productionEventCount: null,
-        latestProductionEventAt: null,
-      }, now);
-    }
-    if (events.some((event) => !event || typeof event !== 'object' || Array.isArray(event))) {
-      return makeSnapshot({
-        status: 'UNKNOWN',
-        detail: 'Sentry Events API mengembalikan metadata event dengan format yang tidak dapat diverifikasi.',
-        latencyMs,
-        configurationReady: true,
-        stale: false,
-        projectVerification: 'PROJECT_VERIFIED',
-        productionEventCount: null,
-        latestProductionEventAt: null,
-      }, now);
-    }
-
-    const productionEvents = (events as SentryEventResponse[]).flatMap((event) => {
-      const environment = getEventEnvironment(event)?.trim().toLowerCase();
-      const timestamp = getEventTimestamp(event);
-      return environment === expectedEnvironment && timestamp !== null ? [{ timestamp }] : [];
-    });
+    const productionEvents = observedProductionEvents;
     const latestTimestamp = productionEvents.reduce<number | null>(
       (latest, event) => latest === null || event.timestamp > latest ? event.timestamp : latest,
       null,
@@ -325,7 +378,7 @@ async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): P
     if (freshEvent) {
       return makeSnapshot({
         status: 'OPERATIONAL',
-        detail: `Sentry menerima ${productionEvents.length} event pada halaman terbaru untuk environment ${expectedEnvironment}; event terakhir ${latestProductionEventAt}. Ini membuktikan ingestion event, bukan cakupan seluruh error.`,
+        detail: `Sentry Events API menemukan ${productionEvents.length} event error environment ${expectedEnvironment} pada ${observedErrorEventCount} event yang diperiksa; event terakhir ${latestProductionEventAt}. Ini membuktikan ingestion error event, bukan cakupan seluruh telemetry.`,
         latencyMs,
         configurationReady: true,
         stale: false,
@@ -335,6 +388,18 @@ async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): P
       }, () => checkedAt);
     }
     if (latestTimestamp !== null && freshnessMs !== null && freshnessMs > SENTRY_EVENT_FRESHNESS_MS) {
+      if (!queryComplete) {
+        return makeSnapshot({
+          status: 'UNKNOWN',
+          detail: `Event error Production terakhir yang teramati sudah lebih dari 24 jam (${latestProductionEventAt}), tetapi pagination masih memiliki hasil lain; freshness event terbaru belum dapat dipastikan.`,
+          latencyMs,
+          configurationReady: true,
+          stale: false,
+          projectVerification: 'PROJECT_VERIFIED',
+          productionEventCount: productionEvents.length,
+          latestProductionEventAt,
+        }, () => checkedAt);
+      }
       return makeSnapshot({
         status: 'UNKNOWN',
         detail: `Project Sentry terverifikasi, tetapi event terakhir environment ${expectedEnvironment} sudah lebih dari 24 jam (${latestProductionEventAt}).`,
@@ -346,17 +411,20 @@ async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): P
         latestProductionEventAt,
       }, () => checkedAt);
     }
+    const noEventDetail = futureEvent
+      ? 'Sentry mengembalikan timestamp event yang berada jauh di masa depan; freshness tidak dapat diverifikasi.'
+      : queryComplete
+        ? `Project dan API Sentry terhubung. Tidak ditemukan error event environment ${expectedEnvironment} dalam tujuh hari pada ${observedErrorEventCount} event yang diperiksa; ini tidak membuktikan ingestion untuk telemetry non-error.`
+        : `Project dan API Sentry terhubung. Tidak ditemukan error event environment ${expectedEnvironment} pada ${observedErrorEventCount} event di ${SENTRY_EVENT_MAX_PAGES} halaman; masih ada hasil lanjutan sehingga cakupan belum lengkap.`;
     return makeSnapshot({
       status: 'UNKNOWN',
-      detail: futureEvent
-        ? 'Sentry mengembalikan timestamp event yang berada jauh di masa depan; freshness tidak dapat diverifikasi.'
-        : `Project Sentry terverifikasi, tetapi tidak ada event environment ${expectedEnvironment} pada maksimum 100 event terbaru dalam jendela tujuh hari. Ini bukan bukti Sentry gagal.`,
+      detail: noEventDetail,
       latencyMs,
       configurationReady: true,
       stale: false,
       projectVerification: 'PROJECT_VERIFIED',
-      productionEventCount: 0,
-      latestProductionEventAt: null,
+      productionEventCount: productionEvents.length,
+      latestProductionEventAt,
     }, () => checkedAt);
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');

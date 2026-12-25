@@ -108,6 +108,22 @@ export function resolveEmailIntegrationStatus(input: {
   return { status: 'UNKNOWN' as const, deliveryFresh };
 }
 
+export function describeEmailAcceptanceEvidence(input: {
+  available: boolean;
+  acceptedAt: string | null;
+  now: Date;
+}) {
+  if (!input.available) {
+    return 'Audit penerimaan pengiriman aplikasi tidak dapat dibaca; ketiadaan bukti belum dapat disimpulkan.';
+  }
+  if (!input.acceptedAt) {
+    return 'Provider email dapat diakses, tetapi belum ditemukan catatan penerimaan pengiriman melalui aplikasi Hafta.';
+  }
+  return isRecent(input.acceptedAt, input.now, 24 * 60 * 60_000)
+    ? `Aplikasi mencatat provider menerima pengiriman pada ${input.acceptedAt}.`
+    : `Catatan penerimaan terakhir dari aplikasi adalah ${input.acceptedAt} dan sudah lebih dari 24 jam.`;
+}
+
 export function getFullSystemRpoPolicyNote(input: {
   rpoHours: number;
   enabledSchedules: readonly { type: string; frequency: string; hour: number; timezone: string }[];

@@ -17,9 +17,9 @@ const event = (environment: string, dateCreated: string, extra: Record<string, u
   ...extra,
 });
 
-const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+const response = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), {
   status,
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json', ...headers },
 });
 
 function configureSentry() {
@@ -115,7 +115,70 @@ describe('Sentry read-only integration health', () => {
     const result = await checkSentryIntegration({ force: true, fetcher });
 
     expect(result).toMatchObject({ status: 'UNKNOWN', projectVerification: 'PROJECT_VERIFIED', productionEventCount: 0 });
-    expect(result.detail).toContain('Ini bukan bukti Sentry gagal');
+    expect(result.detail).toContain('Tidak ditemukan error event environment production');
+    expect(result.detail).toContain('telemetry non-error');
+  });
+
+  it('follows a trusted Sentry cursor and finds a Production error event beyond the first 100 records', async () => {
+    configureSentry();
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      event('preview', `2026-12-25T03:${String(index % 60).padStart(2, '0')}:00.000Z`));
+    const cursorUrl = 'https://sentry.io/api/0/projects/hafta-fisioterapi/hafta-fisioterapi/events/?cursor=page-two';
+    const fetcher = sequenceFetcher([
+      projectResponse(),
+      response(firstPage, 200, { Link: `<${cursorUrl}>; rel="next"; results="true"; cursor="page-two"` }),
+      response([event('production', '2026-12-25T03:00:00.000Z')]),
+    ]);
+
+    const result = await checkSentryIntegration({
+      force: true,
+      fetcher,
+      now: () => Date.parse('2026-12-25T03:01:00.000Z'),
+    });
+
+    expect(result).toMatchObject({
+      status: 'OPERATIONAL',
+      productionEventCount: 1,
+      latestProductionEventAt: '2026-12-25T03:00:00.000Z',
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain('cursor=page-two');
+  });
+
+  it('does not claim there were no Production errors when Sentry pagination remains incomplete', async () => {
+    configureSentry();
+    const fullNonProductionPage = Array.from({ length: 100 }, (_, index) =>
+      event('preview', `2026-12-25T03:${String(index % 60).padStart(2, '0')}:00.000Z`));
+    const fetcher = sequenceFetcher([
+      projectResponse(),
+      ...Array.from({ length: 5 }, (_, page) => response(fullNonProductionPage, 200, {
+        Link: `<https://sentry.io/api/0/projects/hafta-fisioterapi/hafta-fisioterapi/events/?cursor=page-${page + 1}>; rel="next"; results="true"; cursor="page-${page + 1}"`,
+      })),
+    ]);
+
+    const result = await checkSentryIntegration({ force: true, fetcher });
+
+    expect(result).toMatchObject({ status: 'UNKNOWN', productionEventCount: 0 });
+    expect(result.detail).toContain('500 event di 5 halaman');
+    expect(result.detail).toContain('cakupan belum lengkap');
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('rejects an untrusted pagination URL instead of making an arbitrary follow-up request', async () => {
+    configureSentry();
+    const fullPage = Array.from({ length: 100 }, () => event('preview', '2026-12-25T03:00:00.000Z'));
+    const fetcher = sequenceFetcher([
+      projectResponse(),
+      response(fullPage, 200, {
+        Link: '<https://attacker.invalid/api/0/projects/hafta-fisioterapi/hafta-fisioterapi/events/?cursor=x>; rel="next"; results="true"; cursor="x"',
+      }),
+    ]);
+
+    const result = await checkSentryIntegration({ force: true, fetcher });
+
+    expect(result).toMatchObject({ status: 'UNKNOWN', projectVerification: 'PROJECT_VERIFIED' });
+    expect(result.detail).toContain('pagination cursor yang dapat diverifikasi');
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('keeps old Production events stale instead of reporting operational', async () => {
@@ -195,7 +258,7 @@ describe('Sentry read-only integration health', () => {
     configureSentry();
     let clock = Date.parse('2026-12-25T03:00:00.000Z');
     const fetcher = vi.fn(async (input: RequestInfo | URL) =>
-      String(input).endsWith('/events/') ? response([]) : projectResponse()) as typeof fetch;
+      String(input).includes('/events/') ? response([]) : projectResponse()) as typeof fetch;
 
     const first = await checkSentryIntegration({ force: true, fetcher, now: () => clock });
     const cached = await checkSentryIntegration({ fetcher, now: () => clock });
