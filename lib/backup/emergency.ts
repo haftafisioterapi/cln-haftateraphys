@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/db';
+import { createAuditLog } from '@/lib/audit';
 import { getAuth } from '@/lib/auth';
 import { requireSession } from '@/lib/auth/require-session';
 import { isEmailConfigured, sendEmail } from '@/lib/email/send-email';
@@ -281,6 +282,16 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
   `;
 
   const recipient = policy.recipient;
+  async function recordEmailAcceptance() {
+    await createAuditLog({
+      action: 'recovery.notification-email-accepted',
+      targetType: 'backup_restore',
+      targetId: input.restoreId,
+      meta: { emailSent: true },
+      userId: operator,
+    });
+  }
+
   async function notify(stage: string) {
     const message = `Insiden ${input.incident}, permintaan ${request.reference}, backup ${input.backup}. ${stage}`;
     const email = renderHaftaEmail({
@@ -291,6 +302,7 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
     if (!await sendEmail({ to: recipient, subject: 'Hafta · insiden pemulihan', ...email })) {
       return reject('EMERGENCY_NOTIFICATION_UNAVAILABLE', 503);
     }
+    await recordEmailAcceptance();
   }
 
   if (input.action === 'ISSUE' || input.action === 'CLOSE') {
@@ -518,6 +530,7 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
     note: 'Pencatatan otorisasi tidak mengeksekusi atau mengonfirmasi cutover produksi.',
   });
   const notified = await sendEmail({ to: recipient, subject: 'Hafta · otorisasi pemulihan tercatat', ...email });
+  if (notified) await recordEmailAcceptance();
   return { status: 'AUTHORIZED_MANUAL_CUTOVER_ONLY', reference: request.reference,
     securityNotification: notified ? 'ACCEPTED' : 'MANUAL_NOTIFICATION_REQUIRED' };
 }

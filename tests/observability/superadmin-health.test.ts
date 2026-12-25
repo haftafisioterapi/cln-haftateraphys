@@ -11,6 +11,7 @@ const now = new Date('2026-12-22T03:00:00.000Z');
 const recent = '2026-12-22T02:55:00.000Z';
 const stale = '2026-12-22T02:40:00.000Z';
 const veryStale = '2026-12-22T00:00:00.000Z';
+const expiredEmailEvidence = '2026-12-20T00:00:00.000Z';
 
 describe('Super Admin infrastructure health evidence', () => {
   it('reports accessible R2 as operational and keeps archive health separate', () => {
@@ -76,6 +77,7 @@ describe('Super Admin infrastructure health evidence', () => {
   it('requires delivery evidence before calling configured email operational', () => {
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('UNKNOWN');
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: recent, now }).status).toBe('OPERATIONAL');
+    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: expiredEmailEvidence, now }).status).toBe('UNKNOWN');
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'OUTAGE', acceptedAt: recent, now }).status).toBe('OUTAGE');
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
   });

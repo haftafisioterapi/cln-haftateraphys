@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
     return { user: { id: fixture.operator }, token: fixture.sessionToken };
   }),
   send: vi.fn(async () => true),
+  audit: vi.fn(async () => {}),
   verifyStorage: vi.fn(async () => {}),
   execute: vi.fn(),
   batch: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('@/lib/auth', () => ({
   } }),
 }));
 vi.mock('@/lib/email/send-email', () => ({ isEmailConfigured: () => true, sendEmail: fixture.send }));
+vi.mock('@/lib/audit', () => ({ createAuditLog: fixture.audit }));
 vi.mock('@/lib/security/rate-limit', () => ({ consumeRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/backup/notifications', () => ({ notifyBackupOperators: vi.fn(async () => ({ sent: 0, deduped: 0 })) }));
 vi.mock('@/lib/maintenance', () => ({
@@ -184,6 +186,25 @@ describe('emergency recovery entry policy', () => {
     fixture.batch.mockResolvedValueOnce([{}, {}, {}, { rows: [{ id: fixture.restore, expires_at: expiresAt }] }]);
     const result = await handleEmergencyRecovery(input, headers);
     expect(result).toMatchObject({ status: 'SAFETY_BACKUP_QUEUED', expiresAt });
+    expect(fixture.audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'recovery.notification-email-accepted',
+      targetType: 'backup_restore',
+      targetId: fixture.restore,
+      meta: { emailSent: true },
+      userId: fixture.operator,
+    }));
+  });
+
+  it('does not record provider acceptance when an emergency email send fails', async () => {
+    fixture.execute.mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ source: fixture.backup, reference: 'RST-P-20261213-FRESH', has_emergency_grant: false }] })
+      .mockResolvedValueOnce({ rows: [{ stamp: fixture.stamp }] });
+    fixture.batch.mockResolvedValueOnce([{}, {}, {}, { rows: [{ id: fixture.restore, expires_at: new Date().toISOString() }] }]);
+    fixture.send.mockResolvedValueOnce(false);
+
+    await expect(handleEmergencyRecovery(input, headers))
+      .rejects.toMatchObject({ code: 'EMERGENCY_NOTIFICATION_UNAVAILABLE' });
+    expect(fixture.audit).not.toHaveBeenCalled();
   });
 
   it('renews an expired grant after the verified safety backup without repeating the incident email', async () => {

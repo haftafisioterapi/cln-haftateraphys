@@ -383,7 +383,11 @@ async function loadLastEmailAcceptedAt(): Promise<string | null> {
     .select({ createdAt: auditLogs.createdAt })
     .from(auditLogs)
     .where(and(
-      inArray(auditLogs.action, ['user.password-reset-requested', 'user.verification-requested']),
+      inArray(auditLogs.action, [
+        'user.password-reset-requested',
+        'user.verification-requested',
+        'recovery.notification-email-accepted',
+      ]),
       sql`${auditLogs.meta}->>'emailSent' = 'true'`,
     ))
     .orderBy(desc(auditLogs.createdAt))
@@ -577,7 +581,7 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     action: { label: 'Lihat pengaturan', href: ALERT_ACTION_TARGETS.settings },
   });
 
-  // 7. Monitoring error (Sentry) — DSN efektif tersedia, delivery event tidak dibuktikan.
+  // 7. Monitoring error (Sentry) — DSN is outbound configuration, not ingestion evidence.
   const sentryConfigured = Boolean(getSentryOptions().dsn);
   const sentrySource = process.env.SENTRY_DSN?.trim()
     ? 'SENTRY_DSN'
@@ -593,8 +597,8 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     status: 'UNKNOWN',
     configurationReady: sentryConfigured,
     detail: sentryConfigured
-      ? `DSN efektif tersedia dari ${sentrySource}; status delivery event tetap belum diketahui karena tidak ada pemeriksaan event yang sudah tersedia.`
-      : 'DSN monitoring tidak tersedia; delivery event belum dapat dibuktikan.',
+      ? `DSN efektif tersedia dari ${sentrySource}; ini hanya konfigurasi outbound, bukan bukti event diterima. Aplikasi belum memiliki pemeriksaan Sentry Events API read-only, sehingga status ingestion dan waktu event terakhir belum terverifikasi.`
+      : 'DSN monitoring tidak tersedia; penerimaan event belum dapat dibuktikan.',
     latencyMs: null,
     checkedAt: null,
     stale: false,
