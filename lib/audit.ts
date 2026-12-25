@@ -12,7 +12,7 @@ type AuditLogInput = {
   userId?: string;
 };
 
-export async function createAuditLog(input: AuditLogInput) {
+export async function createAuditLog(input: AuditLogInput): Promise<boolean> {
   try {
     const db = getDb();
     const ipAddress = await getIpAddress();
@@ -25,7 +25,9 @@ export async function createAuditLog(input: AuditLogInput) {
       meta: input.meta ?? null,
       ipAddress,
     });
+    return true;
   } catch {
-    // Silent fail - audit logging should never break the main flow
+    // Preserve existing best-effort semantics and report failure to callers.
+    return false;
   }
 }

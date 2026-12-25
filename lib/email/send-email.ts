@@ -1,3 +1,4 @@
+import 'server-only';
 import { escapeHtml } from './escape-html';
 
 type SendEmailInput = {
@@ -9,6 +10,22 @@ type SendEmailInput = {
 
 export type EmailProvider = 'resend' | 'brevo';
 export type EmailProviderConfiguration = { sendUrl: string; healthUrl: string };
+export type EmailSendFailureCode =
+  | 'provider_not_configured'
+  | 'configuration_missing'
+  | 'sandbox_recipient_blocked'
+  | 'provider_rejected'
+  | 'provider_rate_limited'
+  | 'provider_unavailable'
+  | 'timeout'
+  | 'network_error';
+export type EmailSendResult = {
+  provider: EmailProvider | null;
+  accepted: boolean;
+  httpStatus: number | null;
+  providerMessageId: string | null;
+  failureCode: EmailSendFailureCode | null;
+};
 
 const EMAIL_PROVIDER_CONFIG: Record<EmailProvider, EmailProviderConfiguration> = {
   resend: { sendUrl: 'https://api.resend.com/emails', healthUrl: 'https://api.resend.com/domains' },
@@ -49,24 +66,49 @@ function isSandboxRecipientAllowed(recipient: string) {
   return allowed.includes(recipient.trim().toLowerCase());
 }
 
-export async function sendEmail(input: SendEmailInput): Promise<boolean> {
+function failedEmailSend(input: {
+  provider: EmailProvider | null;
+  failureCode: EmailSendFailureCode;
+  httpStatus?: number;
+}): EmailSendResult {
+  return {
+    provider: input.provider,
+    accepted: false,
+    httpStatus: input.httpStatus ?? null,
+    providerMessageId: null,
+    failureCode: input.failureCode,
+  };
+}
+
+function readProviderMessageId(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const candidate = record.messageId ?? record.id;
+  if (typeof candidate !== 'string') return null;
+  const messageId = candidate.trim();
+  return messageId.length > 0 && messageId.length <= 255 && !/[\u0000-\u001f\u007f]/.test(messageId)
+    ? messageId
+    : null;
+}
+
+export async function sendEmailWithResult(input: SendEmailInput): Promise<EmailSendResult> {
   const apiKey = process.env.EMAIL_PROVIDER_API_KEY?.trim();
   const from = process.env.EMAIL_FROM?.trim();
   const provider = getEmailProvider();
 
   if (!provider) {
     console.error('[email] EMAIL_PROVIDER tidak valid.');
-    return false;
+    return failedEmailSend({ provider: null, failureCode: 'provider_not_configured' });
   }
 
   if (!apiKey || !from) {
     console.warn('[email] EMAIL_PROVIDER_API_KEY / EMAIL_FROM belum dikonfigurasi.');
-    return false;
+    return failedEmailSend({ provider, failureCode: 'configuration_missing' });
   }
 
   if (!isSandboxRecipientAllowed(input.to)) {
     console.warn('[email] penerima diblokir oleh allowlist sandbox.');
-    return false;
+    return failedEmailSend({ provider, failureCode: 'sandbox_recipient_blocked' });
   }
 
   try {
@@ -88,11 +130,28 @@ export async function sendEmail(input: SendEmailInput): Promise<boolean> {
 
     if (!response.ok) {
       console.error('[email] gagal mengirim email:', response.status);
-      return false;
+      const failureCode: EmailSendFailureCode = response.status === 429
+        ? 'provider_rate_limited'
+        : response.status >= 500
+          ? 'provider_unavailable'
+          : 'provider_rejected';
+      return failedEmailSend({ provider, failureCode, httpStatus: response.status });
     }
-    return true;
-  } catch {
+    let providerMessageId: string | null = null;
+    try {
+      providerMessageId = readProviderMessageId(await response.json());
+    } catch {
+      // Provider acceptance is independent from optional response metadata.
+    }
+    return { provider, accepted: true, httpStatus: response.status, providerMessageId, failureCode: null };
+  } catch (error) {
     console.error('[email] gagal menghubungi provider email.');
-    return false;
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return failedEmailSend({ provider, failureCode: timedOut ? 'timeout' : 'network_error' });
   }
+}
+
+/** Backward-compatible boolean interface for existing non-auth callers. */
+export async function sendEmail(input: SendEmailInput): Promise<boolean> {
+  return (await sendEmailWithResult(input)).accepted;
 }

@@ -283,13 +283,18 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
 
   const recipient = policy.recipient;
   async function recordEmailAcceptance() {
-    await createAuditLog({
+    const auditRecorded = await createAuditLog({
       action: 'recovery.notification-email-accepted',
       targetType: 'backup_restore',
       targetId: input.restoreId,
       meta: { emailSent: true },
       userId: operator,
-    }).catch(() => undefined);
+    }).catch(() => false);
+    if (!auditRecorded) {
+      console.error('[recovery-email] acceptance audit write failed', {
+        action: 'recovery.notification-email-accepted',
+      });
+    }
   }
 
   async function notify(stage: string) {

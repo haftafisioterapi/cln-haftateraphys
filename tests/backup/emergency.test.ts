@@ -22,7 +22,7 @@ const fixture = vi.hoisted(() => ({
     return { user: { id: fixture.operator }, token: fixture.sessionToken };
   }),
   send: vi.fn(async () => true),
-  audit: vi.fn(async () => {}),
+  audit: vi.fn(async () => true),
   verifyStorage: vi.fn(async () => {}),
   execute: vi.fn(),
   batch: vi.fn(),

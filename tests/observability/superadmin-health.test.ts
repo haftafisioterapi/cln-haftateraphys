@@ -83,6 +83,16 @@ describe('Super Admin infrastructure health evidence', () => {
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
   });
 
+  it('marks a newer failed email attempt degraded while preserving a later accepted send', () => {
+    const failedAt = '2026-12-22T02:59:00.000Z';
+    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: null, failedAt, now }).status)
+      .toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: recent, failedAt, now }).status)
+      .toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: failedAt, failedAt: recent, now }).status)
+      .toBe('OPERATIONAL');
+  });
+
   it('distinguishes an unreadable acceptance audit from a readable audit with no accepted send', () => {
     expect(describeEmailAcceptanceEvidence({ available: false, acceptedAt: null, now }))
       .toContain('tidak dapat dibaca');
@@ -92,6 +102,10 @@ describe('Super Admin infrastructure health evidence', () => {
       .toContain(recent);
     expect(describeEmailAcceptanceEvidence({ available: true, acceptedAt: expiredEmailEvidence, now }))
       .toContain('lebih dari 24 jam');
+    expect(describeEmailAcceptanceEvidence({
+      available: true, acceptedAt: recent, failedAt: '2026-12-22T02:59:00.000Z',
+      failureCode: 'provider_rate_limited', providerHttpStatus: 429, now,
+    })).toContain('respons provider HTTP 429');
   });
 
   it('reports the Full System daily cadence as policy mismatch without changing RPO', () => {

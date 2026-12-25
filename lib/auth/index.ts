@@ -6,7 +6,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getDb } from '@/db';
 import { accounts, sessions, twoFactor as twoFactorTable, users, verifications } from '@/db/schema';
 import { createAuditLog } from '@/lib/audit';
-import { sendEmail } from '@/lib/email/send-email';
+import { sendAuthEmailAndRecord } from './email-delivery';
 import { renderHaftaEmail } from '@/lib/email/template';
 
 function createAuth() {
@@ -52,14 +52,12 @@ function createAuth() {
           action: { label: 'Atur ulang kata sandi', url },
           note: 'Tautan berlaku selama 1 jam. Jika Anda tidak meminta reset, abaikan email ini.',
         });
-        const sent = await sendEmail({ to: user.email, subject: 'Reset kata sandi Hafta Fisioterapi', ...message });
-
-        await createAuditLog({
+        await sendAuthEmailAndRecord({
           action: 'user.password-reset-requested',
-          targetType: 'user',
-          targetId: user.id,
-          meta: { emailSent: sent },
           userId: user.id,
+          to: user.email,
+          subject: 'Reset kata sandi Hafta Fisioterapi',
+          message,
         });
       },
     },
@@ -75,14 +73,12 @@ function createAuth() {
           action: { label: 'Verifikasi email', url },
           note: 'Tautan berlaku selama 1 jam.',
         });
-        const sent = await sendEmail({ to: user.email, subject: 'Verifikasi email Hafta Fisioterapi', ...message });
-
-        await createAuditLog({
+        await sendAuthEmailAndRecord({
           action: 'user.verification-requested',
-          targetType: 'user',
-          targetId: user.id,
-          meta: { emailSent: sent },
           userId: user.id,
+          to: user.email,
+          subject: 'Verifikasi email Hafta Fisioterapi',
+          message,
         });
       },
     },

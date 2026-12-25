@@ -378,22 +378,63 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
   }
 }
 
-/** Last application-audited provider acceptance; never reads the recipient or token. */
-async function loadLastEmailAcceptedAt(): Promise<string | null> {
-  const [row] = await getDb()
-    .select({ createdAt: auditLogs.createdAt })
-    .from(auditLogs)
-    .where(and(
-      inArray(auditLogs.action, [
-        'user.password-reset-requested',
-        'user.verification-requested',
-        'recovery.notification-email-accepted',
-      ]),
-      sql`${auditLogs.meta}->>'emailSent' = 'true'`,
-    ))
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(1);
-  return row?.createdAt.toISOString() ?? null;
+type EmailDeliveryEvidence = {
+  lastAcceptedAt: string | null;
+  lastFailureAt: string | null;
+  lastFailureCode: string | null;
+  lastFailureHttpStatus: number | null;
+};
+
+const EMAIL_DELIVERY_ACTIONS = [
+  'user.password-reset-requested',
+  'user.verification-requested',
+  'recovery.notification-email-accepted',
+] as const;
+
+const EMAIL_FAILURE_CODES = new Set([
+  'provider_not_configured', 'configuration_missing', 'sandbox_recipient_blocked',
+  'provider_rejected', 'provider_rate_limited', 'provider_unavailable', 'timeout', 'network_error',
+]);
+
+/** Reads only timestamps and safe delivery metadata; never selects recipient, user, or message content. */
+async function loadEmailDeliveryEvidence(): Promise<EmailDeliveryEvidence> {
+  const db = getDb();
+  const [acceptedRows, failedRows] = await Promise.all([
+    db.select({ createdAt: auditLogs.createdAt })
+      .from(auditLogs)
+      .where(and(
+        inArray(auditLogs.action, [...EMAIL_DELIVERY_ACTIONS]),
+        sql`${auditLogs.meta}->>'emailSent' = 'true'`,
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1),
+    db.select({
+      createdAt: auditLogs.createdAt,
+      failureCode: sql<string | null>`${auditLogs.meta}->>'failureCode'`,
+      providerHttpStatus: sql<number | null>`case
+        when ${auditLogs.meta}->>'providerHttpStatus' ~ '^[0-9]{3}$'
+        then (${auditLogs.meta}->>'providerHttpStatus')::int
+        else null
+      end`,
+    })
+      .from(auditLogs)
+      .where(and(
+        inArray(auditLogs.action, ['user.password-reset-requested', 'user.verification-requested']),
+        sql`${auditLogs.meta}->>'emailSent' = 'false'`,
+      ))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1),
+  ]);
+  const accepted = acceptedRows[0];
+  const failed = failedRows[0];
+  return {
+    lastAcceptedAt: accepted?.createdAt.toISOString() ?? null,
+    lastFailureAt: failed?.createdAt.toISOString() ?? null,
+    lastFailureCode: failed?.failureCode && EMAIL_FAILURE_CODES.has(failed.failureCode)
+      ? failed.failureCode
+      : null,
+    lastFailureHttpStatus: failed?.providerHttpStatus ?? null,
+  };
 }
 
 type IntegrationInput = {
@@ -401,8 +442,7 @@ type IntegrationInput = {
   backup: BackupOverview | null;
   documentStorage: CachedHealth;
   email: CachedHealth;
-  lastEmailAcceptedAt: string | null;
-  emailEvidenceAvailable: boolean;
+  emailEvidence: EmailDeliveryEvidence | null;
   sentry: SentryHealthSnapshot;
   maintenanceActive: boolean;
   maintenanceUntil: string | null;
@@ -561,16 +601,23 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
   const emailStatus = resolveEmailIntegrationStatus({
     configured: Boolean(input.email.configurationReady),
     endpointStatus: input.email.status,
-    acceptedAt: input.lastEmailAcceptedAt,
+    acceptedAt: input.emailEvidence?.lastAcceptedAt ?? null,
+    failedAt: input.emailEvidence?.lastFailureAt ?? null,
     now,
   });
   const rawDeliveryDetail = describeEmailAcceptanceEvidence({
-    available: input.emailEvidenceAvailable,
-    acceptedAt: input.lastEmailAcceptedAt,
+    available: input.emailEvidence !== null,
+    acceptedAt: input.emailEvidence?.lastAcceptedAt ?? null,
+    failedAt: input.emailEvidence?.lastFailureAt ?? null,
+    failureCode: input.emailEvidence?.lastFailureCode ?? null,
+    providerHttpStatus: input.emailEvidence?.lastFailureHttpStatus ?? null,
     now,
   });
-  const deliveryDetail = input.lastEmailAcceptedAt
-    ? rawDeliveryDetail.replace(input.lastEmailAcceptedAt, formatDateTime(input.lastEmailAcceptedAt))
+  const emailEvidenceTimestamp = input.emailEvidence?.lastFailureAt && emailStatus.status === 'DEGRADED'
+    ? input.emailEvidence.lastFailureAt
+    : input.emailEvidence?.lastAcceptedAt;
+  const deliveryDetail = emailEvidenceTimestamp
+    ? rawDeliveryDetail.replace(emailEvidenceTimestamp, formatDateTime(emailEvidenceTimestamp))
     : rawDeliveryDetail;
   entries.push({
     id: 'transactional-email',
@@ -579,6 +626,7 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     category: 'email',
     criticality: 'optional',
     status: emailStatus.status,
+    statusLabel: emailStatus.status === 'DEGRADED' ? 'Pengiriman gagal' : undefined,
     configurationReady: Boolean(input.email.configurationReady),
     detail: `${input.email.detail} ${deliveryDetail}`,
     latencyMs: input.email.latencyMs,
@@ -1637,7 +1685,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     safeSection(() => loadClinicalSummary(now)),
     safeSection(() => checkDocumentStorage()),
     safeSection(() => checkEmailIntegration()),
-    safeSection(() => loadLastEmailAcceptedAt()),
+    safeSection(() => loadEmailDeliveryEvidence()),
     safeSection(() => checkSentryIntegration()),
   ]);
 
@@ -1676,7 +1724,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
           at: Date.now(), status: 'UNKNOWN', detail: 'Pemeriksaan provider email gagal dijalankan.',
           latencyMs: null, configurationReady: false,
         };
-  const lastEmailAcceptedAt = emailEvidenceResult?.ok ? emailEvidenceResult.data : null;
+  const emailEvidence = emailEvidenceResult?.ok ? emailEvidenceResult.data : null;
   const sentryHealth: SentryHealthSnapshot = sentryResult?.ok
     ? sentryResult.data
     : {
@@ -1696,8 +1744,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     backup: backupOverview,
     documentStorage,
     email: emailHealth,
-    lastEmailAcceptedAt,
-    emailEvidenceAvailable: Boolean(emailEvidenceResult?.ok),
+    emailEvidence,
     sentry: sentryHealth,
     maintenanceActive: maintenance.active,
     maintenanceUntil: maintenance.until,

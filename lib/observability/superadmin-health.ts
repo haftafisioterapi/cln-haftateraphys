@@ -95,33 +95,54 @@ export function resolveEmailIntegrationStatus(input: {
   configured: boolean;
   endpointStatus: IntegrationStatus;
   acceptedAt: string | null;
+  failedAt?: string | null;
   now: Date;
 }) {
   if (!input.configured) {
     return { status: 'NOT_CONFIGURED' as const, deliveryFresh: false };
   }
   const deliveryFresh = isRecent(input.acceptedAt, input.now, 24 * 60 * 60_000);
+  const deliveryFailedRecently = isRecent(input.failedAt ?? null, input.now, 24 * 60 * 60_000);
   if (input.endpointStatus === 'OUTAGE') {
-    return { status: 'OUTAGE' as const, deliveryFresh };
+    return { status: 'OUTAGE' as const, deliveryFresh, deliveryFailedRecently };
   }
-  if (deliveryFresh) return { status: 'OPERATIONAL' as const, deliveryFresh };
-  return { status: 'UNKNOWN' as const, deliveryFresh };
+  const acceptedAt = input.acceptedAt ? Date.parse(input.acceptedAt) : Number.NEGATIVE_INFINITY;
+  const failedAt = input.failedAt ? Date.parse(input.failedAt) : Number.NEGATIVE_INFINITY;
+  if (deliveryFailedRecently && failedAt > acceptedAt) {
+    return { status: 'DEGRADED' as const, deliveryFresh, deliveryFailedRecently };
+  }
+  if (deliveryFresh) return { status: 'OPERATIONAL' as const, deliveryFresh, deliveryFailedRecently };
+  return { status: 'UNKNOWN' as const, deliveryFresh, deliveryFailedRecently };
 }
 
 export function describeEmailAcceptanceEvidence(input: {
   available: boolean;
   acceptedAt: string | null;
+  failedAt?: string | null;
+  failureCode?: string | null;
+  providerHttpStatus?: number | null;
   now: Date;
 }) {
   if (!input.available) {
     return 'Audit penerimaan pengiriman aplikasi tidak dapat dibaca; ketiadaan bukti belum dapat disimpulkan.';
   }
   if (!input.acceptedAt) {
+    if (input.failedAt) {
+      const failure = input.failureCode ? ` (${input.failureCode})` : '';
+      const response = input.providerHttpStatus ? `; respons provider HTTP ${input.providerHttpStatus}` : '';
+      return `Aplikasi mencatat percobaan email terakhir gagal sebelum ada acceptance provider${failure}${response}, pada ${input.failedAt}.`;
+    }
     return 'Provider email dapat diakses, tetapi belum ditemukan catatan penerimaan pengiriman melalui aplikasi Hafta.';
   }
+  if (input.failedAt && Date.parse(input.failedAt) > Date.parse(input.acceptedAt)
+    && isRecent(input.failedAt, input.now, 24 * 60 * 60_000)) {
+    const failure = input.failureCode ? ` (${input.failureCode})` : '';
+    const response = input.providerHttpStatus ? `; respons provider HTTP ${input.providerHttpStatus}` : '';
+    return `Percobaan email terakhir gagal sebelum acceptance provider${failure}${response}, pada ${input.failedAt}; acceptance sebelumnya tercatat ${input.acceptedAt}.`;
+  }
   return isRecent(input.acceptedAt, input.now, 24 * 60 * 60_000)
-    ? `Aplikasi mencatat provider menerima pengiriman pada ${input.acceptedAt}.`
-    : `Catatan penerimaan terakhir dari aplikasi adalah ${input.acceptedAt} dan sudah lebih dari 24 jam.`;
+    ? `Aplikasi mencatat provider menerima pengiriman pada ${input.acceptedAt}; ini bukan bukti delivery ke inbox.`
+    : `Catatan acceptance terakhir dari aplikasi adalah ${input.acceptedAt} dan sudah lebih dari 24 jam.`;
 }
 
 export function getFullSystemRpoPolicyNote(input: {
