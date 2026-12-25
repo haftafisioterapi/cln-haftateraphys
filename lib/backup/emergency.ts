@@ -289,7 +289,7 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
       targetId: input.restoreId,
       meta: { emailSent: true },
       userId: operator,
-    });
+    }).catch(() => undefined);
   }
 
   async function notify(stage: string) {

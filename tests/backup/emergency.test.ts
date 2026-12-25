@@ -207,6 +207,18 @@ describe('emergency recovery entry policy', () => {
     expect(fixture.audit).not.toHaveBeenCalled();
   });
 
+  it('does not change a completed recovery operation when supplemental email audit fails', async () => {
+    const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+    fixture.execute.mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ source: fixture.backup, reference: 'RST-P-20261213-FRESH', has_emergency_grant: false }] })
+      .mockResolvedValueOnce({ rows: [{ stamp: fixture.stamp }] });
+    fixture.batch.mockResolvedValueOnce([{}, {}, {}, { rows: [{ id: fixture.restore, expires_at: expiresAt }] }]);
+    fixture.audit.mockRejectedValueOnce(new Error('synthetic audit storage failure'));
+
+    await expect(handleEmergencyRecovery(input, headers))
+      .resolves.toMatchObject({ status: 'SAFETY_BACKUP_QUEUED', expiresAt });
+  });
+
   it('renews an expired grant after the verified safety backup without repeating the incident email', async () => {
     const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
     fixture.execute.mockResolvedValueOnce({ rows: [{ count: 1 }] })

@@ -34,7 +34,7 @@ import { getDashboardStats } from '@/server/queries/dashboard-stats';
 import { getMaintenanceFlags, decideMaintenance } from '@/lib/maintenance';
 import { listObjectsFrom, readR2ConfigFromEnv } from '@/lib/storage/r2';
 import { getEmailConfigurationStatus } from '@/lib/email/send-email';
-import { getSentryOptions } from '@/lib/monitoring/sentry-options';
+import { checkSentryIntegration, type SentryHealthSnapshot } from '@/lib/monitoring/sentry-health';
 import {
   getFullSystemRpoPolicyNote,
   isBackupFailureUnrecovered,
@@ -401,6 +401,7 @@ type IntegrationInput = {
   documentStorage: CachedHealth;
   email: CachedHealth;
   lastEmailAcceptedAt: string | null;
+  sentry: SentryHealthSnapshot;
   maintenanceActive: boolean;
   maintenanceUntil: string | null;
   now: Date;
@@ -581,27 +582,19 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     action: { label: 'Lihat pengaturan', href: ALERT_ACTION_TARGETS.settings },
   });
 
-  // 7. Monitoring error (Sentry) — DSN is outbound configuration, not ingestion evidence.
-  const sentryConfigured = Boolean(getSentryOptions().dsn);
-  const sentrySource = process.env.SENTRY_DSN?.trim()
-    ? 'SENTRY_DSN'
-    : process.env.NEXT_PUBLIC_SENTRY_DSN?.trim()
-      ? 'NEXT_PUBLIC_SENTRY_DSN'
-      : 'fallback aplikasi';
+  // 7. Monitoring error (Sentry) — satu cached server-side read-only evidence source.
   entries.push({
     id: 'error-monitoring',
     name: 'Monitoring Error',
     description: 'Pelaporan error server dan browser.',
     category: 'monitoring',
     criticality: 'optional',
-    status: 'UNKNOWN',
-    configurationReady: sentryConfigured,
-    detail: sentryConfigured
-      ? `DSN efektif tersedia dari ${sentrySource}; ini hanya konfigurasi outbound, bukan bukti event diterima. Aplikasi belum memiliki pemeriksaan Sentry Events API read-only, sehingga status ingestion dan waktu event terakhir belum terverifikasi.`
-      : 'DSN monitoring tidak tersedia; penerimaan event belum dapat dibuktikan.',
-    latencyMs: null,
-    checkedAt: null,
-    stale: false,
+    status: input.sentry.status,
+    configurationReady: input.sentry.configurationReady,
+    detail: input.sentry.detail,
+    latencyMs: input.sentry.latencyMs,
+    checkedAt: new Date(input.sentry.at).toISOString(),
+    stale: input.sentry.stale,
     action: null,
   });
 
@@ -1629,6 +1622,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     documentsResult,
     emailResult,
     emailEvidenceResult,
+    sentryResult,
   ] = await Promise.all([
     capabilities.canViewBackup ? safeSection(() => getBackupOverview()) : null,
     safeSection(() => loadUserDistribution(now)),
@@ -1639,6 +1633,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     safeSection(() => checkDocumentStorage()),
     safeSection(() => checkEmailIntegration()),
     safeSection(() => loadLastEmailAcceptedAt()),
+    safeSection(() => checkSentryIntegration()),
   ]);
 
   const backupOverview = backupResult && backupResult.ok ? backupResult.data : null;
@@ -1677,6 +1672,19 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
           latencyMs: null, configurationReady: false,
         };
   const lastEmailAcceptedAt = emailEvidenceResult?.ok ? emailEvidenceResult.data : null;
+  const sentryHealth: SentryHealthSnapshot = sentryResult?.ok
+    ? sentryResult.data
+    : {
+        at: Date.now(),
+        status: 'UNKNOWN',
+        detail: 'Pemeriksaan Sentry tidak dapat dijalankan; ingestion belum terverifikasi.',
+        latencyMs: null,
+        configurationReady: false,
+        stale: false,
+        projectVerification: 'NOT_VERIFIED',
+        productionEventCount: null,
+        latestProductionEventAt: null,
+      };
 
   const integrations = buildIntegrations({
     database: backupOverview?.database ?? await getDatabaseHealth(),
@@ -1684,6 +1692,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     documentStorage,
     email: emailHealth,
     lastEmailAcceptedAt,
+    sentry: sentryHealth,
     maintenanceActive: maintenance.active,
     maintenanceUntil: maintenance.until,
     now,
