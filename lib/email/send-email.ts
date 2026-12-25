@@ -13,6 +13,7 @@ export type EmailProviderConfiguration = { sendUrl: string; healthUrl: string };
 export type EmailSendFailureCode =
   | 'provider_not_configured'
   | 'configuration_missing'
+  | 'sender_invalid'
   | 'sandbox_recipient_blocked'
   | 'provider_rejected'
   | 'provider_rate_limited'
@@ -80,6 +81,27 @@ function failedEmailSend(input: {
   };
 }
 
+type EmailSender = { name: string; email: string };
+
+function parseEmailSender(value: string): EmailSender | null {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+
+  const hasAngleBracket = value.includes('<') || value.includes('>');
+  const match = value.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  if (hasAngleBracket && !match) return null;
+
+  const email = (match?.[2] ?? value).trim();
+  const name = (match?.[1] ?? 'Hafta Fisioterapi').trim().replace(/^"(.*)"$/, '$1')
+    || 'Hafta Fisioterapi';
+  const validEmail = /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i;
+
+  if (!validEmail.test(email) || name.length > 100 || /[<>\u0000-\u001f\u007f]/.test(name)) {
+    return null;
+  }
+
+  return { name, email };
+}
+
 function readProviderMessageId(value: unknown): string | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -106,6 +128,12 @@ export async function sendEmailWithResult(input: SendEmailInput): Promise<EmailS
     return failedEmailSend({ provider, failureCode: 'configuration_missing' });
   }
 
+  const parsedSender = parseEmailSender(from);
+  if (!parsedSender) {
+    console.warn('[email] EMAIL_FROM tidak valid.');
+    return failedEmailSend({ provider, failureCode: 'sender_invalid' });
+  }
+
   if (!isSandboxRecipientAllowed(input.to)) {
     console.warn('[email] penerima diblokir oleh allowlist sandbox.');
     return failedEmailSend({ provider, failureCode: 'sandbox_recipient_blocked' });
@@ -119,7 +147,7 @@ export async function sendEmailWithResult(input: SendEmailInput): Promise<EmailS
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(provider === 'brevo' ? {
-        sender: { email: from },
+        sender: parsedSender,
         to: [{ email: input.to }],
         subject: input.subject,
         htmlContent: input.html,

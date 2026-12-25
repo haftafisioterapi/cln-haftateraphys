@@ -30,6 +30,39 @@ afterEach(() => {
 });
 
 describe('sendEmailWithResult', () => {
+  it('normalizes a plain sender email to Brevo sender fields', async () => {
+    const fetcher = vi.fn().mockResolvedValue(providerResponse(201, { messageId: 'synthetic-id' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(sendEmailWithResult(input)).resolves.toMatchObject({ accepted: true, httpStatus: 201 });
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body.sender).toEqual({ name: 'Hafta Fisioterapi', email: 'noreply@example.test' });
+  });
+
+  it('splits a display name from its email address for Brevo', async () => {
+    vi.stubEnv('EMAIL_FROM', 'Hafta Fisioterapi <noreply@haftafisioterapi.web.id>');
+    const fetcher = vi.fn().mockResolvedValue(providerResponse(201, { messageId: 'synthetic-id' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(sendEmailWithResult(input)).resolves.toMatchObject({ accepted: true, httpStatus: 201 });
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body.sender).toEqual({ name: 'Hafta Fisioterapi', email: 'noreply@haftafisioterapi.web.id' });
+  });
+
+  it('rejects malformed sender without calling Brevo or logging its value', async () => {
+    const invalidSender = 'Hafta Fisioterapi <bad sender@example.test>';
+    vi.stubEnv('EMAIL_FROM', invalidSender);
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+
+    const result = await sendEmailWithResult(input);
+
+    expect(result).toMatchObject({ provider: 'brevo', accepted: false, failureCode: 'sender_invalid' });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(vi.mocked(console.warn).mock.calls.flat().join(' ')).not.toContain(invalidSender);
+    expect(JSON.stringify(result)).not.toContain(invalidSender);
+  });
+
   it('records Brevo HTTP 201 as provider acceptance and extracts only a bounded message id', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(providerResponse(201, { messageId: '<provider-id-123>' })));
 
