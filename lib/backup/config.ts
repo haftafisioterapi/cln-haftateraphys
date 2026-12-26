@@ -212,19 +212,59 @@ export async function checkTestRestoreTargets(): Promise<TestRestoreAvailability
  * A pooled Neon endpoint is not suitable for long-running logical backups.
  */
 export function getDirectDatabaseUrl(): string | null {
-  const value = readEnv('DIRECT_DATABASE_URL') ?? readEnv('DIRECT_URL') ?? readEnv('DATABASE_URL_UNPOOLED');
-  if (!value) return null;
+  const result = resolveDirectDatabaseUrlCandidate();
+  return result.status === 'CONFIG_VALID' ? result.value : null;
+}
+
+export type DirectDatabaseDiagnosticStatus =
+  | 'MISSING'
+  | 'INVALID_URL'
+  | 'POOLED_ENDPOINT'
+  | 'INVALID_TLS_CONFIG'
+  | 'CONFIG_VALID'
+  | 'UNKNOWN';
+
+export type DirectDatabaseDiagnostic = {
+  status: DirectDatabaseDiagnosticStatus;
+  selectedVariable: 'DIRECT_DATABASE_URL' | 'DIRECT_URL' | 'DATABASE_URL_UNPOOLED' | null;
+};
+
+const DIRECT_DATABASE_URL_VARIABLES = [
+  'DIRECT_DATABASE_URL',
+  'DIRECT_URL',
+  'DATABASE_URL_UNPOOLED',
+] as const;
+
+function resolveDirectDatabaseUrlCandidate(): DirectDatabaseDiagnostic & { value: string | null } {
+  let firstInvalid: DirectDatabaseDiagnostic & { value: string | null } | null = null;
+  for (const name of DIRECT_DATABASE_URL_VARIABLES) {
+    const value = readEnv(name);
+    if (!value) continue;
+    const status = validateDirectDatabaseUrl(value);
+    if (status === 'CONFIG_VALID') return { status, selectedVariable: name, value };
+    firstInvalid ??= { status, selectedVariable: name, value: null };
+  }
+  return firstInvalid ?? { status: 'MISSING', selectedVariable: null, value: null };
+}
+
+function validateDirectDatabaseUrl(value: string): DirectDatabaseDiagnosticStatus {
   try {
     const { host, sslmode } = parsePostgresConnection(value);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(host);
-    if (
-      host.split('.')[0].endsWith('-pooler') ||
-      (!local && sslmode !== null && !['require', 'verify-ca', 'verify-full'].includes(sslmode))
-    ) return null;
-    return value;
+    if (host.split('.')[0].endsWith('-pooler')) return 'POOLED_ENDPOINT';
+    if (!local && sslmode !== null && !['require', 'verify-ca', 'verify-full'].includes(sslmode)) {
+      return 'INVALID_TLS_CONFIG';
+    }
+    return 'CONFIG_VALID';
   } catch {
-    return null;
+    return 'INVALID_URL';
   }
+}
+
+/** Return configuration categories only; never expose connection-string data. */
+export function getDirectDatabaseDiagnostic(): DirectDatabaseDiagnostic {
+  const { status, selectedVariable } = resolveDirectDatabaseUrlCandidate();
+  return { status, selectedVariable };
 }
 
 export function getProductionRecoveryPolicy(): 'DUAL_APPROVAL' | 'UNAVAILABLE' {
