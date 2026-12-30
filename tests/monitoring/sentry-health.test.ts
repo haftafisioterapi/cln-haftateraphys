@@ -240,7 +240,7 @@ describe('Sentry read-only integration health', () => {
     configureSentry();
     const timeoutFetcher = vi.fn(async () => { throw new DOMException('synthetic timeout', 'TimeoutError'); }) as typeof fetch;
     const timeout = await checkSentryIntegration({ force: true, fetcher: timeoutFetcher });
-    expect(timeout).toMatchObject({ status: 'DEGRADED', projectVerification: 'NOT_VERIFIED' });
+    expect(timeout).toMatchObject({ status: 'UNKNOWN', projectVerification: 'NOT_VERIFIED' });
     expect(JSON.stringify(timeout)).not.toContain('synthetic timeout');
 
     const malformedFetcher = sequenceFetcher([

@@ -156,7 +156,7 @@ export type SystemHealthSummary = {
   errors: SectionError[];
 };
 
-const HEALTH_TIMEOUT_MS = 4_000;
+const HEALTH_TIMEOUT_MS = 10_000;
 const STORAGE_HEALTH_TIMEOUT_MS = 6_000;
 const HEALTH_SUCCESS_TTL_MS = 60_000;
 /** Kegagalan di-cache lebih singkat agar gangguan transien tidak menempel lama. */
@@ -369,7 +369,7 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const value: CachedHealth = {
       at: Date.now(),
-      status: timedOut ? 'DEGRADED' : 'OUTAGE',
+      status: timedOut ? 'UNKNOWN' : 'OUTAGE',
       detail: timedOut
         ? 'Pemeriksaan provider email melewati batas waktu; status belum dapat dipastikan.'
         : 'Provider email tidak dapat dihubungi pada pemeriksaan terakhir.',

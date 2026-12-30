@@ -4,7 +4,7 @@ import { getSentryOptions } from './sentry-options';
 import type { IntegrationStatus } from '@/lib/observability/status';
 
 const SENTRY_API_ORIGIN = 'https://sentry.io/api/0';
-const SENTRY_TIMEOUT_MS = 4_000;
+const SENTRY_TIMEOUT_MS = 10_000;
 const SENTRY_SUCCESS_TTL_MS = 60_000;
 const SENTRY_UNKNOWN_TTL_MS = 30_000;
 const SENTRY_FAILURE_TTL_MS = 15_000;
@@ -430,7 +430,7 @@ async function runSentryHealthCheck(fetcher: typeof fetch, now: () => number): P
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return makeSnapshot({
-      status: 'DEGRADED',
+      status: 'UNKNOWN',
       detail: timedOut
         ? 'Pemeriksaan Sentry melewati batas waktu; ingestion belum dapat diverifikasi.'
         : 'Sentry API tidak dapat dijangkau dari runtime saat pemeriksaan; ingestion belum dapat diverifikasi.',

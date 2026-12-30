@@ -188,7 +188,7 @@ async function readDelivery(id: string, key: string): Promise<BrevoEvidence> {
   const result: BrevoEvidence = { outcome: 'unknown', eventAt: null, checkedAt: Date.now(), httpStatus: null };
   try {
     const response = await fetch(url, { headers: { 'api-key': key }, cache: 'no-store',
-      redirect: 'error', signal: AbortSignal.timeout(4000) });
+      redirect: 'error', signal: AbortSignal.timeout(10_000) });
     result.httpStatus = response.status;
     if (response.ok) {
       const { events } = await response.json();
