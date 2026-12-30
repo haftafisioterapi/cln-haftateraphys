@@ -1,0 +1,1 @@
+ALTER TYPE "public"."backup_schedule_frequency" ADD VALUE 'EVERY_4_HOURS';

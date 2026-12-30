@@ -64,8 +64,12 @@ export function computeNextRun(
   const hour = Math.max(0, Math.min(23, schedule.hour));
   const minute = 0;
 
-  if (schedule.frequency === 'EVERY_6_HOURS' || schedule.frequency === 'EVERY_12_HOURS') {
-    const step = schedule.frequency === 'EVERY_6_HOURS' ? 6 : 12;
+  if (
+    schedule.frequency === 'EVERY_4_HOURS' ||
+    schedule.frequency === 'EVERY_6_HOURS' ||
+    schedule.frequency === 'EVERY_12_HOURS'
+  ) {
+    const step = { EVERY_4_HOURS: 4, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12 }[schedule.frequency];
     let candidate = localToUtc({ ...local, hour: hour % step, minute }, timeZone);
     while (candidate.getTime() <= from.getTime()) {
       candidate = new Date(candidate.getTime() + step * HOUR_MS);
@@ -126,7 +130,11 @@ export async function ensureDefaultSchedules() {
     { name: 'Dokumen harian', type: 'DOCUMENTS', frequency: 'DAILY', hour: 3, retentionDays: 30 },
   ];
 
+  // An owner may rename the default when changing its interval.
+  const [databaseSchedule] = await db.select({ id: backupSchedules.id }).from(backupSchedules)
+    .where(eq(backupSchedules.type, 'DATABASE')).limit(1);
   for (const item of defaults) {
+    if (item.type === 'DATABASE' && databaseSchedule) continue;
     await db.insert(backupSchedules).values({
       name: item.name,
       type: item.type,

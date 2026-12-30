@@ -6,7 +6,7 @@ export type BackupScheduleView = {
   id: string;
   name: string;
   type: 'DATABASE' | 'DOCUMENTS' | 'FULL_SYSTEM';
-  frequency: 'EVERY_6_HOURS' | 'EVERY_12_HOURS' | 'DAILY' | 'WEEKLY' | 'CUSTOM_CRON';
+  frequency: 'EVERY_4_HOURS' | 'EVERY_6_HOURS' | 'EVERY_12_HOURS' | 'DAILY' | 'WEEKLY' | 'CUSTOM_CRON';
   hour: number;
   weekday: number;
   enabled: boolean;

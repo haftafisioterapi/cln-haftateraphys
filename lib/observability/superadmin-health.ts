@@ -116,5 +116,8 @@ export function getFullSystemRpoPolicyNote(input: {
     schedule.type === 'FULL_SYSTEM' && schedule.frequency === 'DAILY');
   if (!fullSystemDaily || input.rpoHours >= 24) return null;
   const time = `${String(fullSystemDaily.hour).padStart(2, '0')}:00 ${fullSystemDaily.timezone || 'Asia/Jakarta'}`;
+  if (input.enabledSchedules.some((s) => s.type === 'DATABASE' && s.frequency === 'EVERY_4_HOURS')) {
+    return `Database dijadwalkan setiap 4 jam. RPO ${input.rpoHours} jam dinilai dari titik pemulihan terverifikasi. Full System berjalan harian pukul ${time}, sehingga intervalnya tetap 24 jam.`;
+  }
   return `Kebijakan perlu ditinjau: Full System berjalan harian pukul ${time} (interval 24 jam), lebih jarang dari target RPO ${input.rpoHours} jam. Target dan jadwal tidak diubah.`;
 }

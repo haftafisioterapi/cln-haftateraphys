@@ -76,6 +76,7 @@ export const backupScheduleFrequencyEnum = pgEnum('backup_schedule_frequency', [
   'DAILY',
   'WEEKLY',
   'CUSTOM_CRON',
+  'EVERY_4_HOURS',
 ]);
 
 export const backupJobs = pgTable(

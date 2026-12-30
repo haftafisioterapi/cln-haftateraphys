@@ -38,7 +38,7 @@ export const downloadBackupSchema = z.object({
   jobId: z.string().uuid('ID backup tidak valid.'),
 });
 
-export const scheduleFrequencySchema = z.enum(['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
+export const scheduleFrequencySchema = z.enum(['EVERY_4_HOURS', 'EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
 
 export const saveScheduleSchema = z.object({
   id: z.string().uuid().optional(),

@@ -28,6 +28,7 @@ import { Label } from '@/components/ui/label';
 import { BackupRetentionPanel } from './backup-retention-panel';
 
 const FREQUENCY_LABEL: Record<string, string> = {
+  EVERY_4_HOURS: 'Setiap 4 jam',
   EVERY_6_HOURS: 'Setiap 6 jam',
   EVERY_12_HOURS: 'Setiap 12 jam',
   DAILY: 'Setiap hari',
@@ -42,6 +43,7 @@ const TYPE_OPTIONS = [
 ];
 
 const FREQUENCY_OPTIONS = [
+  { value: 'EVERY_4_HOURS', label: 'Setiap 4 jam' },
   { value: 'EVERY_6_HOURS', label: 'Setiap 6 jam' },
   { value: 'EVERY_12_HOURS', label: 'Setiap 12 jam' },
   { value: 'DAILY', label: 'Setiap hari' },
