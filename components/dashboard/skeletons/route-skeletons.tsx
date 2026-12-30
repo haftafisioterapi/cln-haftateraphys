@@ -516,9 +516,15 @@ function SuperadminDashboardSkeleton() {
         </div>
       </header>
 
-      <section aria-label="Ringkasan cepat sistem" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        aria-label="Ringkasan cepat sistem"
+        className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-1 scroll-px-4 sm:-mx-6 sm:px-6 sm:scroll-px-6 lg:-mx-8 lg:px-8 lg:scroll-px-8 xl:mx-0 xl:grid xl:grid-cols-4 xl:gap-3 xl:overflow-visible xl:px-0 xl:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {[0, 1, 2, 3].map((item) => (
-          <SkeletonPanel key={item} className="flex flex-col justify-between rounded-3xl p-3.5">
+          <SkeletonPanel
+            key={item}
+            className="min-w-0 w-[80vw] max-w-[20rem] shrink-0 snap-start flex flex-col justify-between rounded-3xl p-3.5 xl:w-auto xl:max-w-none"
+          >
             <div>
               <div className="flex items-start justify-between gap-2">
                 <SkeletonBlock className="h-2.5 w-24 bg-stone-200/80" />

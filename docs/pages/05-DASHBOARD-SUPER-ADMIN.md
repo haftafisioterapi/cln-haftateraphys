@@ -348,7 +348,9 @@ Desktop (≥1280px): 4 summary card sejajar; dua kolom 8:4 —
 | Aktivitas Sistem Terbaru | Backup & Recovery |
 
 Ringkasan Operasional Klinik berada paling bawah (lebar penuh, overview
-sekunder). Tablet memakai 2 kolom kartu; mobile 1 kolom dengan urutan prioritas:
+sekunder). Di bawah 1280px (tablet dan mobile) 4 summary card menjadi satu
+baris scroller horizontal dengan snap dan tanpa grid — grid 4 kolom hanya aktif
+pada ≥1280px. Panel di bawahnya pada tablet/mobile memakai urutan prioritas:
 antrean temuan → infrastruktur → tren → distribusi → aktivitas → backup →
 ringkasan klinik.
 
