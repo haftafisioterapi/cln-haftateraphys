@@ -1,4 +1,6 @@
+import { isRecoveryWriteBlocked, recoveryFreezeResponse } from '@/lib/maintenance';
 import { NextResponse } from 'next/server';
+import { matchesBackupBearer } from '@/lib/backup/config';
 import { runBackupScheduler } from '@/lib/backup/scheduler';
 
 export const dynamic = 'force-dynamic';
@@ -6,10 +8,10 @@ export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 function authorized(request: Request) {
-  const secret = process.env.CRON_SECRET?.trim() ?? process.env.BACKUP_WORKER_AUTH_SECRET?.trim();
+  const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return { ok: false as const, status: 503, error: 'Scheduler secret belum dikonfigurasi.' };
   const header = request.headers.get('authorization');
-  if (header !== `Bearer ${secret}`) return { ok: false as const, status: 401, error: 'Unauthorized' };
+  if (!matchesBackupBearer(header, secret)) return { ok: false as const, status: 401, error: 'Unauthorized' };
   return { ok: true as const };
 }
 
@@ -37,9 +39,11 @@ async function handle(request: Request) {
 }
 
 export async function GET(request: Request) {
+  if (await isRecoveryWriteBlocked()) return recoveryFreezeResponse();
   return handle(request);
 }
 
 export async function POST(request: Request) {
+  if (await isRecoveryWriteBlocked()) return recoveryFreezeResponse();
   return handle(request);
 }

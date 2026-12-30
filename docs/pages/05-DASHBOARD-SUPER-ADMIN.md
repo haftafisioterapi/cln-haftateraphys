@@ -309,7 +309,10 @@ Prinsip:
 - status eksekusi dan integritas ditampilkan terpisah. Antrean menunjukkan
   permintaan tersimpan. Pembatalan aktif baru final setelah checkpoint worker;
 - pengunduhan dan pemulihan menggunakan artefak backup selesai dan terverifikasi;
-- production recovery tidak memiliki one-click destructive restore;
+- uji database, dokumen, dan sistem lengkap memakai konfigurasi target terisolasi sesuai tipe;
+- pemohon dapat menarik permintaan pemulihan produksi selama menunggu persetujuan;
+- persetujuan produksi mensyaratkan Super Admin lain dan identitas target cutover;
+- pemulihan produksi berjalan melalui prosedur cutover operasional;
 - dokumen dan database dianggap highly sensitive;
 - tidak ada data pasien, kredensial, signed URL, atau kunci pada UI/log.
 

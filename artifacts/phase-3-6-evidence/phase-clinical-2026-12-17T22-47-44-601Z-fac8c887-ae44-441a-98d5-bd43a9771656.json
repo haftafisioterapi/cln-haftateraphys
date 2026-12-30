@@ -1,0 +1,26 @@
+{
+  "runId": "2026-12-17T22-47-44-601Z-fac8c887-ae44-441a-98d5-bd43a9771656",
+  "scope": "clinical",
+  "generatedAt": "2026-12-17T23:01:28.039Z",
+  "exitCode": 0,
+  "status": "PASS",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "e56e29c1e0b7c8bc263489deb8b25e87de23ab4f7345ecae78320cdef16a49dd",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "connected-clinical-workflow-disposable-postgresql",
+      "result": "PASS",
+      "detail": "Official server actions and read services executed against the migrated disposable PostgreSQL; registration-backed intake, consent, assignment, appointment reschedule/completion, clinical assessment/progress, treatment plan, home program, document upload/download and persisted readback passed with role denial checks."
+    }
+  ]
+}

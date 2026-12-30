@@ -177,7 +177,7 @@ export function GlobalModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Tutup"
-                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                 >
                   <X className="h-4 w-4" />
                 </button>

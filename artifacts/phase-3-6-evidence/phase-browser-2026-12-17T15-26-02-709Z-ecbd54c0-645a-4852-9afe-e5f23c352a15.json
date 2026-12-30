@@ -1,0 +1,136 @@
+{
+  "runId": "2026-12-17T15-26-02-709Z-ecbd54c0-645a-4852-9afe-e5f23c352a15",
+  "scope": "browser",
+  "generatedAt": "2026-12-17T15:32:19.138Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "ae69be0f9b55a3498a07b39be6be1ae7fd155524d1f9b22dd4172735a6821d86",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "local-postgresql-actual",
+      "result": "PASS",
+      "detail": "Disposable PostgreSQL started on loopback; source migrated; candidate empty; migration summary=41:30."
+    },
+    {
+      "name": "isolated-node-pg-driver",
+      "result": "PASS",
+      "detail": "Isolated node-postgres connection reaches only the disposable source identity."
+    },
+    {
+      "name": "local-s3-http-runtime",
+      "result": "PASS",
+      "detail": "S3 SDK HTTP operations and object fidelity passed for 67 bytes; temporary object deleted."
+    },
+    {
+      "name": "local-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver 3.7.1 accepts a wrong SigV4 secret because its source explicitly leaves SigV4 calculation unimplemented; no auth-pass is claimed."
+    },
+    {
+      "name": "actual-next-runtime-health",
+      "result": "PASS",
+      "detail": "Isolated Next.js HTTP health 200 on port 32000; runtime project had no application .env."
+    },
+    {
+      "name": "synthetic-email-verification-official-better-auth",
+      "result": "PASS",
+      "detail": "Synthetic signed verification link was accepted by the official Better Auth endpoint; no email was dispatched."
+    },
+    {
+      "name": "source-clinical-workflow-fixture-drift",
+      "result": "SKIPPED",
+      "detail": "Disposable patients/appointments row identity and state comparison around the actor-injected clinical fixture lifecycle: none."
+    },
+    {
+      "name": "connected-clinical-workflow-disposable-postgresql",
+      "result": "SKIPPED",
+      "detail": "Excluded from the focused MFA-only browser run; prior connected clinical workflow evidence remains authoritative."
+    },
+    {
+      "name": "synthetic-better-auth-wrong-password",
+      "result": "PASS",
+      "detail": "Official Better Auth HTTP wrong-password attempt returned 401; credential values suppressed."
+    },
+    {
+      "name": "synthetic-better-auth-login-mfa",
+      "result": "PASS",
+      "detail": "Synthetic Super Admin enrolled MFA and completed a fresh Better Auth HTTP login/MFA flow; session status=200; no secret/session value recorded."
+    },
+    {
+      "name": "synthetic-authenticated-document-routes",
+      "result": "PASS",
+      "detail": "Actual document routes returned the original PDF and PNG bytes with matching MIME/SHA-256; cross-patient access returned 403."
+    },
+    {
+      "name": "source-auth-and-document-routes",
+      "result": "PASS",
+      "detail": "Source runtime has synthetic Super Admin/therapist/patients, official MFA enrollment/login, and authenticated PDF/PNG routes; only Turnstile Siteverify was mocked in the disposable runtime copy."
+    },
+    {
+      "name": "unauthenticated-session-boundary",
+      "result": "PASS",
+      "detail": "Actual isolated Better Auth HTTP session endpoint returned 200 without a session."
+    },
+    {
+      "name": "stage-05-unauthenticated-document-denial",
+      "result": "PASS",
+      "detail": "Actual isolated document route without session returned HTTP 401; no document bytes or storage object were requested."
+    },
+    {
+      "name": "stage-01-synthetic-source-fixtures",
+      "result": "PASS",
+      "detail": "Synthetic clinical, identity/MFA, PDF/PNG, historical DUMPING lease, APPROVED request with unconsumed grant, disabled schedule, and disabled freeze fixture are present before snapshot."
+    },
+    {
+      "name": "stage-02-official-full-system-backup",
+      "result": "PASS",
+      "detail": "Shared official worker completed a Full System backup; signed manifest, encrypted archive and document inventory verified."
+    },
+    {
+      "name": "phase6-synthetic-recovery-history-fixtures",
+      "result": "PASS",
+      "detail": "Twelve terminal synthetic recovery rows were added to the disposable source database for browser pagination; they are not reported as successful restores."
+    },
+    {
+      "name": "mfa-enrollment-synthetic-account-eligibility",
+      "result": "PASS",
+      "detail": "Disposable Better Auth account role=THERAPIST; MFA initially disabled."
+    },
+    {
+      "name": "source-browser-writer-boundary",
+      "result": "PASS",
+      "detail": "No patients/appointments row or state drift occurred during authenticated UI checks."
+    },
+    {
+      "name": "actual-authenticated-clinical-server-action-persistence",
+      "result": "SKIPPED",
+      "detail": "Focused MFA-only browser scope excludes clinical Server Action checks; earlier 19/19 clinical browser evidence remains separate."
+    },
+    {
+      "name": "phase6-authenticated-browser-walkthrough",
+      "result": "FAIL",
+      "detail": "Focused disposable Chrome Better Auth MFA enrollment and recovery-code workflow; RESULT 10 PASS 2 FAIL. Screenshots remained in the private disposable temp directory and are removed during cleanup."
+    },
+    {
+      "name": "phase6-browser-acceptance-details",
+      "result": "FAIL",
+      "detail": "FAIL browser-mfa-enrollment-profile-unavailable-profile-status-200-mfa-card-no-role-heading-other-enable-no-disable-no-session-matched-content-Kembali; FAIL browser-mfa-enrollment-execution-actual-browser-mfa-enrollment-profile-navigation-Error"
+    },
+    {
+      "name": "full-integrated-recovery-lifecycle",
+      "result": "SKIPPED",
+      "detail": "Browser-only harness mode stopped after disposable browser acceptance; the full lifecycle evidence is retained from the immediately preceding complete run."
+    }
+  ]
+}

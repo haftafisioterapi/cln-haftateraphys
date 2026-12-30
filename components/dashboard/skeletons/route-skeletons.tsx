@@ -34,6 +34,7 @@ export type RouteSkeletonVariant =
   | 'backup-recovery'
   | 'backup-history'
   | 'backup-schedule'
+  | 'backup-restore'
   | 'print';
 
 /** Kumpulan kartu grid yang dipakai beberapa halaman (patients, intake, progress). */
@@ -1448,7 +1449,7 @@ function UsersSkeleton() {
   );
 }
 
-function BackupRecoverySkeleton({ tab = 'overview' }: { tab?: 'overview' | 'history' | 'schedule' }) {
+function BackupRecoverySkeleton({ tab = 'overview' }: { tab?: 'overview' | 'history' | 'schedule' | 'recovery' }) {
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHeaderSkeleton action="double" />
@@ -1490,6 +1491,27 @@ function BackupRecoverySkeleton({ tab = 'overview' }: { tab?: 'overview' | 'hist
             <SkeletonLine className="w-44" />
             <SkeletonLine className="w-full max-w-sm" />
             <SkeletonBlock className="h-11 w-40 rounded-full" />
+          </SkeletonPanel>
+        </>
+      ) : tab === 'recovery' ? (
+        <>
+          <SkeletonPanel className="space-y-3 rounded-3xl p-4">
+            <SkeletonLine className="w-48" />
+            {[0, 1, 2].map((index) => <SkeletonLine key={index} className="w-full max-w-md" />)}
+          </SkeletonPanel>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[0, 1].map((index) => (
+              <SkeletonPanel key={index} className="space-y-3 rounded-3xl p-4">
+                <SkeletonLine className="w-44" />
+                <SkeletonBlock className="h-11 rounded-xl" />
+                <SkeletonBlock className="h-20 rounded-xl" />
+                <SkeletonBlock className="h-10 w-44 rounded-full" />
+              </SkeletonPanel>
+            ))}
+          </div>
+          <SkeletonPanel className="space-y-3 rounded-3xl p-4">
+            <SkeletonLine className="w-44" />
+            <SkeletonBlock className="h-24 rounded-xl" />
           </SkeletonPanel>
         </>
       ) : tab === 'history' ? (
@@ -1610,6 +1632,8 @@ export function RouteSkeleton({ variant }: { variant: RouteSkeletonVariant }) {
       return <BackupRecoverySkeleton />;
     case 'backup-history':
       return <BackupRecoverySkeleton tab="history" />;
+    case 'backup-restore':
+      return <BackupRecoverySkeleton tab="recovery" />;
     case 'backup-schedule':
       return <BackupRecoverySkeleton tab="schedule" />;
     case 'print':

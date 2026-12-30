@@ -139,7 +139,7 @@ export function CreateBackupDialog({
           showToast('error', result.error);
           return;
         }
-        showToast('success', `Backup ${result.data.reference} tersimpan di antrean.`);
+        showToast('success', `Backup ${result.data.reference} masuk antrean. Pantau di Riwayat Backup.`);
         idempotencyKey.current = null;
         onOpenChange(false);
         onCreated();
@@ -157,7 +157,8 @@ export function CreateBackupDialog({
         <DialogHeader>
           <DialogTitle className="text-base font-bold text-[var(--hafta-ink)]">Buat Backup</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            Job berjalan di background. Menutup browser tidak menghentikan backup.
+            Job berjalan di background setelah worker mengambilnya dari antrean. Worker dijadwalkan
+            setiap 15 menit, tetapi waktu tunggu bisa lebih lama. Anda boleh menutup browser.
           </DialogDescription>
         </DialogHeader>
 
@@ -174,7 +175,7 @@ export function CreateBackupDialog({
                     onClick={() => setType(option.type)}
                     aria-pressed={selected}
                     className={cn(
-                      'flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                      'flex items-start gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                       selected
                         ? 'border-[var(--hafta-300)] bg-[var(--hafta-org-50)]'
                         : 'border-border bg-card hover:bg-[var(--hafta-surface-soft)]',

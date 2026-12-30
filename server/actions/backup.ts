@@ -1,11 +1,14 @@
 'use server';
 
+import { createHash, createHmac } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { headers } from 'next/headers';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { appSettings, auditLogs, backupJobs, backupRestores, backupSchedules } from '@/db/schema';
+import { appSettings, auditLogs, backupJobs, backupSchedules } from '@/db/schema';
 import { requireSession } from '@/lib/auth/require-session';
+import { getAuth } from '@/lib/auth';
 import { createAuditLog } from '@/lib/audit';
 import { hasPermission, PERMISSIONS, type Permission } from '@/lib/permissions';
 import { getIpAddress } from '@/lib/ip';
@@ -16,12 +19,19 @@ import {
   readDocumentR2Config,
   getDirectDatabaseUrl,
   isBackupWorkerConfigured,
+  resolveTestRestoreTargets,
+  TestRestoreTargetError,
+  verifyTestRestoreR2Access,
+  getProductionRecoveryPolicy,
 } from '@/lib/backup/config';
-import { describeDatabaseTarget } from '@/lib/backup/postgres';
+import { generateBackupReference } from '@/lib/backup/state';
+import { getRecoverySourcePrerequisite, inspectRecoverySource } from '@/lib/backup/restore';
+import { RECOVERY_SOURCE_LABEL } from '@/lib/backup/readiness';
 import { sanitizeBackupError } from '@/lib/backup/errors';
 import { dispatchBackupWorker } from '@/lib/backup/dispatch';
 import { createBackupJob, getBackupJob, requestCancel } from '@/lib/backup/jobs';
-import { deleteBackupObjects, loadManifest } from '@/lib/backup/storage';
+import { recoveryCoordinationLock, recoveryFreezeInactive, recoveryQuarantineInactive } from '@/lib/backup/recovery-coordination';
+import { removeUnreferencedBackup } from '@/lib/backup/storage';
 import { getBackupJobDetail, getBackupHistory } from '@/server/queries/backup';
 import { computeNextRun, getScheduleById, runBackupScheduler } from '@/lib/backup/scheduler';
 import {
@@ -32,13 +42,16 @@ import {
   type BackupRetentionPolicy,
 } from '@/lib/backup/retention';
 import { notifyBackupOperators } from '@/lib/backup/notifications';
+import { getEmergencyRecoveryPolicy } from '@/lib/backup/emergency';
 import {
   createBackupSchema,
   deleteBackupSchema,
+  deleteScheduleSchema,
   downloadBackupSchema,
   exportHistorySchema,
   jobIdSchema,
   restoreDecisionSchema,
+  revokeRestoreApprovalSchema,
   restoreRequestSchema,
   retentionPolicySchema,
   retryBackupSchema,
@@ -352,80 +365,15 @@ export async function deleteBackupAction(input: unknown): Promise<BackupActionRe
       return { ok: false, error: 'Backup berada dalam legal hold.' };
     }
 
-    const db = getDb();
-    const [activeRestore] = await db
-      .select({ id: backupRestores.id })
-      .from(backupRestores)
-      .where(
-        and(
-          eq(backupRestores.backupJobId, job.id),
-          inArray(backupRestores.status, ['REQUESTED', 'APPROVED', 'RUNNING']),
-        ),
-      )
-      .limit(1);
-    if (activeRestore) return { ok: false, error: 'Backup sedang digunakan oleh proses recovery.' };
-
     const minimum = await loadRetentionPolicy({ strict: true });
-    const [otherVerified] = await db
-      .select({ total: count() })
-      .from(backupJobs)
-      .where(
-        and(
-          eq(backupJobs.type, job.type),
-          eq(backupJobs.operation, 'BACKUP'),
-          eq(backupJobs.verificationStatus, 'VERIFIED'),
-          eq(backupJobs.status, 'COMPLETED'),
-          isNull(backupJobs.deletedAt),
-          sql`${backupJobs.id} <> ${job.id}`,
-        ),
-      );
     const requiredCopies = job.verificationStatus === 'VERIFIED' && job.status === 'COMPLETED'
       ? minimum.minimumVerifiedCopies
       : 1;
-    if ((otherVerified?.total ?? 0) < requiredCopies) {
-      return {
-        ok: false,
-        error: 'Penghapusan akan melanggar batas minimum backup terverifikasi untuk tipe ini.',
-      };
-    }
 
-    let documentKeys: string[] = [];
-    if ((job.type === 'DOCUMENTS' || job.type === 'FULL_SYSTEM') && job.manifestObjectKey) {
-      try {
-        const loaded = await loadManifest(job);
-        documentKeys = loaded.manifest.documents.inventory.map((entry) => entry.backupKey);
-      } catch {
-        return { ok: false, error: 'Manifest tidak dapat dibaca; penghapusan dibatalkan.' };
-      }
-    }
-
-    const results = await deleteBackupObjects(job, documentKeys);
-    const failed = results.filter((result) => !result.ok);
-    if (failed.length > 0) {
-      return { ok: false, error: `${failed.length} objek backup gagal dihapus. Coba lagi.` };
-    }
-
-    const now = new Date();
-    await db
-      .update(backupJobs)
-      .set({
-        deletedAt: now,
-        deletedBy: session.user.id,
-        metadata: {
-          ...metadata,
-          deletedManually: { at: now.toISOString(), by: session.user.id, objects: results.length },
-        },
-        updatedAt: now,
-      })
-      .where(and(eq(backupJobs.id, job.id), isNull(backupJobs.deletedAt)));
-
-    await createAuditLog({
-      action: 'backup.deleted',
-      targetType: 'backup',
-      targetId: job.id,
-      userId: session.user.id,
-      meta: { reference: job.reference, type: job.type, objects: results.length },
+    await removeUnreferencedBackup({
+      job, actorId: session.user.id, minimumVerifiedCopies: requiredCopies, reason: 'manual',
     });
+
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: undefined };
   } catch (error) {
@@ -543,13 +491,16 @@ export async function toggleScheduleAction(input: unknown): Promise<
     const updatedAt = new Date(Math.max(Date.now(), schedule.updatedAt.getTime() + 1)).toISOString();
     const action = enabled ? 'backup.schedule.enabled' : 'backup.schedule.disabled';
     const ipAddress = await getIpAddress();
-    const result = await getDb().execute(sql`
+    const [, result] = await getDb().batch([
+      getDb().execute(recoveryCoordinationLock),
+      getDb().execute(sql`
       with changed as (
         update ${backupSchedules}
         set enabled = ${enabled}, next_run_at = ${nextRunAt?.toISOString() ?? null},
             updated_by = ${session.user.id}, updated_at = ${updatedAt}
         where id = ${schedule.id}
           and date_trunc('milliseconds', updated_at) = ${parsed.data.updatedAt}::timestamptz
+          and (${!enabled} or (${recoveryFreezeInactive} and ${recoveryQuarantineInactive}))
         returning id
       ), audited as (
         insert into ${auditLogs} (actor_user_id, action, target_type, target_id, ip_address, meta)
@@ -558,11 +509,63 @@ export async function toggleScheduleAction(input: unknown): Promise<
         from changed
       )
       select id from changed
-    `);
+    `),
+    ]);
     if (result.rows.length === 0) return SCHEDULE_CONFLICT;
     return { ok: true, data: { enabled, nextRunAt: nextRunAt?.toISOString() ?? null, updatedAt } };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Jadwal gagal diubah.' };
+  }
+}
+
+export async function deleteScheduleAction(input: unknown): Promise<BackupActionResult<{ id: string }>> {
+  const parsed = deleteScheduleSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'Data jadwal tidak valid.' };
+  try {
+    const session = await authorizeBackup(PERMISSIONS.BACKUP_SCHEDULE_MANAGE);
+    await rateLimit(session.user.id, 'schedule', 20);
+    const schedule = await getScheduleById(parsed.data.id);
+    if (!schedule) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+    if (schedule.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
+    const ipAddress = await getIpAddress();
+    const [, result] = await getDb().batch([
+      getDb().execute(recoveryCoordinationLock),
+      getDb().execute(sql`
+        with candidate as (
+          select s.id, s.name, s.type, s.enabled, s.frequency, s.hour
+          from ${backupSchedules} s
+          where s.id = ${schedule.id}::uuid
+            and date_trunc('milliseconds', s.updated_at) = ${parsed.data.updatedAt}::timestamptz
+            and not exists (
+              select 1 from ${backupJobs} j
+              where j.operation = 'BACKUP'
+                and j.status in ('QUEUED','PROCESSING','DUMPING','COMPRESSING','ENCRYPTING','UPLOADING','VERIFYING','CANCEL_REQUESTED')
+                and (j.id = s.last_job_id or j.metadata->>'scheduleId' = s.id::text)
+            )
+          for update
+        ), removed as (
+          delete from ${backupSchedules} s using candidate c
+          where s.id = c.id returning s.id, c.name, c.type, c.enabled, c.frequency, c.hour
+        ), audited as (
+          insert into ${auditLogs} (actor_user_id, action, target_type, target_id, ip_address, meta)
+          select ${session.user.id}::uuid, 'backup.schedule.deleted', 'backup_schedule', id::text,
+            ${ipAddress}, jsonb_build_object('name', name, 'type', type, 'enabled', enabled,
+              'frequency', frequency, 'hour', hour, 'backupHistoryRetained', true)
+          from removed returning target_id
+        ) select id from removed
+      `),
+    ]);
+    const removed = result.rows[0] as { id?: string } | undefined;
+    if (!removed?.id) {
+      const latest = await getScheduleById(parsed.data.id);
+      if (!latest) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+      if (latest.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
+      return { ok: false, error: 'Jadwal memiliki backup aktif dan tidak dapat dihapus.' };
+    }
+    revalidatePath(BACKUP_PATH);
+    return { ok: true, data: { id: removed.id } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Jadwal gagal dihapus.' };
   }
 }
 
@@ -722,159 +725,325 @@ export async function requestRestoreAction(input: unknown): Promise<
     const db = getDb();
     const job = await getBackupJob(parsed.data.backupJobId);
     if (!job || job.deletedAt) return { ok: false, error: 'Backup tidak ditemukan.' };
-    if (job.operation !== 'BACKUP' || job.status !== 'COMPLETED' ||
-      job.verificationStatus !== 'VERIFIED' || !job.manifestObjectKey) {
-      return { ok: false, error: 'Pemulihan memerlukan backup selesai dan terverifikasi yang memiliki manifest.' };
+    const prerequisite = getRecoverySourcePrerequisite(job);
+    if (prerequisite !== 'AVAILABLE') return { ok: false, code: prerequisite, error: RECOVERY_SOURCE_LABEL[prerequisite] };
+    const kind = parsed.data.kind;
+    const isTest = kind === 'TEST';
+    if (!isTest && getProductionRecoveryPolicy() !== 'DUAL_APPROVAL') {
+      return { ok: false, error: 'Kebijakan pemulihan produksi belum didukung oleh konfigurasi autentikasi.' };
     }
-    if (parsed.data.kind === 'TEST' && job.type === 'DOCUMENTS') {
-      return { ok: false, error: 'Test restore database membutuhkan backup database atau full system.' };
+    const target = isTest ? resolveTestRestoreTargets(job.type) : null;
+    const productionTargetIdentifier = isTest ? null : getEmergencyRecoveryPolicy()?.targetIdentifier ?? null;
+    if (!isTest && !productionTargetIdentifier) {
+      return { ok: false, error: 'Identitas target pemulihan belum tersedia dari konfigurasi server yang valid.' };
     }
-    if (!job.archiveObjectKey && parsed.data.kind === 'TEST') {
-      return { ok: false, error: 'Backup tidak memiliki arsip database.' };
+    if (target?.documents) await verifyTestRestoreR2Access(target.documents);
+    if (isTest) {
+      const evidence = await inspectRecoverySource(job);
+      if (evidence.code !== 'AVAILABLE') {
+        return { ok: false, code: evidence.code, error: RECOVERY_SOURCE_LABEL[evidence.code] };
+      }
     }
-    if (parsed.data.kind === 'TEST' && process.env.BACKUP_TEST_RESTORE_ENABLED !== 'true') {
-      return {
-        ok: false,
-        code: 'TEST_RESTORE_DISABLED',
-        error: 'Test restore belum diaktifkan pada environment ini (BACKUP_TEST_RESTORE_ENABLED).',
-      };
-    }
+    const restoreId = crypto.randomUUID();
+    const reference = referenceNow(isTest ? 'RST-T' : 'RST-P');
+    const queueId = isTest ? crypto.randomUUID() : null;
+    const targetType = isTest ? `ISOLATED_TEST_${job.type}` : 'PRODUCTION_CUTOVER';
+    const targetIdentifier = target?.identity ?? productionTargetIdentifier;
+    const idempotencyKey = 'restore:' + createHash('sha256')
+      .update(JSON.stringify([session.user.id, job.id, kind, targetIdentifier, parsed.data.idempotencyKey])).digest('hex');
+    const queue = isTest ? sql`
+      insert into backup_jobs (id, reference, idempotency_key, type, operation, trigger, status, stage,
+        requested_by, metadata, max_retries)
+      select ${queueId}::uuid, ${generateBackupReference()}, ${idempotencyKey}, ${job.type}::backup_type,
+        'TEST_RESTORE', 'MANUAL', 'QUEUED', 'Menunggu worker', ${session.user.id}::uuid,
+        jsonb_build_object('sourceJobId', ${job.id}::text, 'restoreId', created.id::text), 0
+      from created
+    ` : sql`select 1 from created`;
 
-    const [existing] = await db
-      .select({ id: backupRestores.id })
-      .from(backupRestores)
-      .where(
-        and(
-          eq(backupRestores.backupJobId, job.id),
-          eq(backupRestores.kind, parsed.data.kind),
-          inArray(backupRestores.status, ['REQUESTED', 'APPROVED', 'RUNNING']),
-        ),
-      )
-      .limit(1);
-    if (existing) return { ok: false, error: 'Sudah ada permintaan recovery aktif untuk backup ini.' };
-
-    const targetUrl = parsed.data.kind === 'TEST' ? process.env.BACKUP_TEST_DATABASE_URL?.trim() : null;
-    if (parsed.data.kind === 'TEST' && !targetUrl) {
-      return { ok: false, error: 'BACKUP_TEST_DATABASE_URL belum dikonfigurasi.' };
-    }
-
-    const reference = referenceNow(parsed.data.kind === 'TEST' ? 'RST-T' : 'RST-P');
-    const [restore] = await db
-      .insert(backupRestores)
-      .values({
-        reference,
-        backupJobId: job.id,
-        kind: parsed.data.kind,
-        status: 'REQUESTED',
-        requestedBy: session.user.id,
-        requestReason: parsed.data.reason,
-        targetType: parsed.data.kind === 'TEST' ? 'ISOLATED_TEST_DATABASE' : 'PRODUCTION_CUTOVER',
-        targetIdentifier: targetUrl ? describeDatabaseTarget(targetUrl) : null,
-      })
-      .returning({ id: backupRestores.id, reference: backupRestores.reference });
-
-    if (parsed.data.kind === 'TEST') {
-      const { job: restoreJob } = await createBackupJob({
-        type: job.type,
-        trigger: 'MANUAL',
-        operation: 'TEST_RESTORE',
-        requestedBy: session.user.id,
-        idempotencyKey: parsed.data.idempotencyKey,
-        metadata: { sourceJobId: job.id, restoreId: restore.id, targetType: 'ISOLATED_TEST' },
-        maxRetries: 1,
-      });
+    const [, , result] = await db.batch([
+      db.execute(recoveryCoordinationLock),
+      db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`backup-artifacts:${job.id}`}, 0))`),
+      db.execute<{ id: string; reference: string; created: boolean }>(sql`
+        with previous as (
+          select r.id, r.reference from backup_restores r
+          where r.backup_job_id = ${job.id}::uuid and r.kind = ${kind}::backup_restore_kind
+            and r.requested_by = ${session.user.id}::uuid and r.result_summary->>'requestKey' = ${idempotencyKey}
+        ), created as (
+          insert into backup_restores (id, reference, backup_job_id, kind, status, requested_by,
+            request_reason, target_type, target_identifier, result_summary)
+          select ${restoreId}::uuid, ${reference}, id, ${kind}::backup_restore_kind, 'REQUESTED',
+            ${session.user.id}::uuid, ${parsed.data.reason}, ${targetType}, ${targetIdentifier},
+            jsonb_build_object('requestKey', ${idempotencyKey}::text)
+          from backup_jobs where id = ${job.id}::uuid and operation = 'BACKUP' and status = 'COMPLETED'
+            and verification_status = 'VERIFIED' and deleted_at is null and manifest_object_key is not null
+            and not (coalesce(metadata, '{}'::jsonb) ? 'artifactDeletion')
+            and ${recoveryFreezeInactive} and ${recoveryQuarantineInactive}
+            and not exists (select 1 from previous)
+            and not exists (
+              select 1 from backup_restores where backup_job_id = ${job.id}::uuid
+              and kind = ${kind}::backup_restore_kind and status in ('REQUESTED', 'APPROVED', 'RUNNING')
+            )
+          returning id, reference
+        ), queued as (${queue}), audited as (
+          insert into audit_logs (actor_user_id, action, target_type, target_id, meta)
+          select ${session.user.id}::uuid, 'restore.requested', 'backup_restore', id::text,
+            jsonb_build_object('reference', reference, 'backupReference', ${job.reference}::text, 'kind', ${kind}::text)
+          from created
+        )
+        select id, reference, true as created from created
+        union all select id, reference, false as created from previous
+      `),
+    ]);
+    const [restore] = result.rows;
+    if (!restore) return { ok: false, error: 'Backup tidak lagi memenuhi syarat atau sudah memiliki permintaan pemulihan aktif.' };
+    if (restore.created && queueId) {
       after(async () => {
-        await dispatchBackupWorker(restoreJob.id);
+        await dispatchBackupWorker(queueId);
+      });
+    }
+    if (restore.created && !isTest) {
+      await notifyBackupOperators({
+        title: `Pemulihan produksi diajukan · ${restore.reference}`,
+        message: `Permintaan ${restore.reference} untuk backup ${job.reference} menunggu persetujuan Super Admin lain.`,
+        actionUrl: `${BACKUP_PATH}?tab=recovery`,
       });
     }
 
-    await createAuditLog({
-      action: 'restore.requested',
-      targetType: 'backup_restore',
-      targetId: restore.id,
-      userId: session.user.id,
-      meta: { reference: restore.reference, backupReference: job.reference, kind: parsed.data.kind },
-    });
-    if (parsed.data.kind === 'PRODUCTION') {
-      await notifyBackupOperators({
-        title: 'Production recovery diajukan',
-        message: `Permintaan ${restore.reference} untuk backup ${job.reference} menunggu approval Superadmin lain.`,
-        dedupeWindowMs: 10 * 60_000,
-      });
-    }
     revalidatePath(BACKUP_PATH);
     return {
       ok: true,
       data: { restoreId: restore.id, reference: restore.reference, kind: parsed.data.kind },
     };
   } catch (error) {
+    if (error instanceof TestRestoreTargetError) return { ok: false, code: error.code, error: error.message };
     return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Permintaan recovery gagal.' };
   }
 }
 
 export async function decideRestoreAction(input: unknown): Promise<BackupActionResult> {
   const parsed = restoreDecisionSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: 'Data approval tidak valid.' };
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Keputusan tidak valid.' };
   try {
-    const session = await authorizeBackup(PERMISSIONS.BACKUP_RESTORE_APPROVE);
+    const { decision, restoreId, reason } = parsed.data;
+    const cancelling = decision === 'CANCEL';
+    const session = await authorizeBackup(cancelling ? PERMISSIONS.BACKUP_RESTORE_REQUEST : PERMISSIONS.BACKUP_RESTORE_APPROVE);
+    if (decision === 'APPROVE' && getProductionRecoveryPolicy() !== 'DUAL_APPROVAL') {
+      return { ok: false, error: 'Kebijakan pemulihan produksi belum didukung oleh konfigurasi autentikasi.' };
+    }
+    const actorId = session.user.id;
+    await rateLimit(actorId, 'restore-decision');
+    const status = cancelling ? 'CANCELLED' : decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    const action = cancelling ? 'restore.cancelled' : decision === 'APPROVE' ? 'restore.approved' : 'restore.rejected';
+    const actorCheck = cancelling
+      ? sql`requested_by = ${actorId}::uuid`
+      : sql`requested_by is not null and requested_by <> ${actorId}::uuid`;
+    const eligible = decision === 'APPROVE' ? sql`
+      and target_type = 'PRODUCTION_CUTOVER' and target_identifier is not null
+      and (select count(*) from (
+        select p.user_id from profiles p join users u on u.id = p.user_id
+        where p.user_id in (backup_restores.requested_by, ${actorId}::uuid)
+          and p.account_type = 'SUPER_ADMIN' and u.suspended_at is null
+        for share of p, u
+      ) active_admins) = 2
+      and exists (select 1 from backup_jobs where id = backup_restores.backup_job_id and operation = 'BACKUP'
+        and status = 'COMPLETED' and verification_status = 'VERIFIED' and deleted_at is null and manifest_object_key is not null
+        and not (coalesce(metadata, '{}'::jsonb) ? 'artifactDeletion'))
+    ` : sql``;
+    const patch = cancelling
+      ? sql`completed_at = now(), result_summary = coalesce(result_summary, '{}'::jsonb) || jsonb_build_object('cancellationReason', ${reason}::text)`
+      : decision === 'APPROVE'
+        ? sql`approved_by = ${actorId}::uuid, approved_at = now()`
+        : sql`rejected_by = ${actorId}::uuid, rejected_at = now(), rejection_reason = ${reason}`;
+
+    // The decision and audit log commit together. Row rechecking also makes
+    // cancellation and independent approval mutually exclusive.
     const db = getDb();
-    const [restore] = await db
-      .select()
-      .from(backupRestores)
-      .where(eq(backupRestores.id, parsed.data.restoreId))
-      .limit(1);
-    if (!restore) return { ok: false, error: 'Permintaan recovery tidak ditemukan.' };
-    if (restore.kind !== 'PRODUCTION') {
-      return { ok: false, error: 'Approval hanya berlaku untuk production recovery.' };
-    }
-    if (restore.status !== 'REQUESTED') {
-      return { ok: false, error: 'Permintaan recovery sudah diproses.' };
-    }
-    if (restore.requestedBy === session.user.id) {
-      return { ok: false, error: 'Operator yang mengajukan tidak dapat menyetujui permintaannya sendiri.' };
+    const [, result] = await db.batch([
+      db.execute(sql`select pg_advisory_xact_lock(119049324, 3)`),
+      db.execute<{ reference: string }>(sql`
+      with changed as (
+        update backup_restores
+        set status = ${status}::backup_restore_status, updated_at = now(), ${patch}
+        where id = ${restoreId}::uuid and kind = 'PRODUCTION' and status = 'REQUESTED' and ${actorCheck} ${eligible}
+        returning id, reference, backup_job_id, target_type, target_identifier
+      ), audited as (
+        insert into audit_logs (actor_user_id, action, target_type, target_id, meta)
+        select ${actorId}::uuid, ${action}, 'backup_restore', id::text,
+          jsonb_build_object('reference', reference, 'backupJobId', backup_job_id, 'targetType', target_type, 'targetIdentifier', target_identifier,
+            'reason', ${reason}::text, 'previousStatus', 'REQUESTED', 'status', ${status}::text)
+        from changed
+      )
+      select reference from changed
+      `),
+    ]);
+    const [changed] = result.rows;
+    if (!changed) {
+      return { ok: false, code: 'RESTORE_DECISION_CONFLICT', error: cancelling
+        ? 'Hanya pemohon yang dapat menarik permintaan yang masih menunggu persetujuan.'
+        : 'Periksa status permintaan, identitas target, kelayakan backup, dan persyaratan Super Admin lain.' };
     }
 
-    const now = new Date();
-    if (parsed.data.decision === 'APPROVE') {
-      await db
-        .update(backupRestores)
-        .set({ status: 'APPROVED', approvedBy: session.user.id, approvedAt: now, updatedAt: now })
-        .where(and(eq(backupRestores.id, restore.id), eq(backupRestores.status, 'REQUESTED')));
-      await createAuditLog({
-        action: 'restore.approved',
-        targetType: 'backup_restore',
-        targetId: restore.id,
-        userId: session.user.id,
-        meta: { reference: restore.reference },
-      });
-      await notifyBackupOperators({
-        title: 'Production recovery disetujui',
-        message: `Permintaan ${restore.reference} disetujui. Eksekusi tetap mengikuti runbook dan approval cutover.`,
-        dedupeWindowMs: 10 * 60_000,
-      });
-    } else {
-      await db
-        .update(backupRestores)
-        .set({
-          status: 'REJECTED',
-          rejectedBy: session.user.id,
-          rejectedAt: now,
-          rejectionReason: parsed.data.reason || null,
-          updatedAt: now,
-        })
-        .where(and(eq(backupRestores.id, restore.id), eq(backupRestores.status, 'REQUESTED')));
-      await createAuditLog({
-        action: 'restore.rejected',
-        targetType: 'backup_restore',
-        targetId: restore.id,
-        userId: session.user.id,
-        meta: { reference: restore.reference },
-      });
-    }
+    const label = cancelling ? 'ditarik' : decision === 'APPROVE' ? 'disetujui' : 'ditolak';
+    await notifyBackupOperators({
+      title: `Pemulihan produksi ${label} · ${changed.reference}`,
+      message: `Permintaan ${changed.reference} ${label}.`,
+      actionUrl: `${BACKUP_PATH}?tab=recovery`,
+    });
     revalidatePath(BACKUP_PATH);
     return { ok: true, data: undefined };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Approval gagal.' };
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Keputusan pemulihan gagal.' };
+  }
+}
+
+/** Revoke an ordinary dual-approval decision without starting recovery work. */
+export async function revokeRestoreApprovalAction(input: unknown): Promise<BackupActionResult> {
+  const parsed = revokeRestoreApprovalSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Pencabutan persetujuan tidak valid.' };
+
+  try {
+    const session = await authorizeBackup(PERMISSIONS.BACKUP_RESTORE_APPROVE);
+    if (getProductionRecoveryPolicy() !== 'DUAL_APPROVAL') {
+      return { ok: false, code: 'RESTORE_REVOKE_POLICY_DISABLED', error: 'Pencabutan persetujuan dual approval tidak tersedia pada kebijakan saat ini.' };
+    }
+    const actorId = session.user.id;
+    const sessionId = session.session.id;
+    const sessionToken = session.session.token;
+    if (!sessionId || !sessionToken || !session.user.email) {
+      return { ok: false, code: 'RESTORE_REVOKE_REAUTH_REQUIRED', error: 'Sesi autentikasi ulang tidak tersedia.' };
+    }
+    const sessionCreatedAt = new Date(session.session.createdAt).getTime();
+    if (!Number.isFinite(sessionCreatedAt) || Date.now() - sessionCreatedAt < 90_000) {
+      return { ok: false, code: 'RESTORE_REVOKE_FRESH_MFA_REQUIRED', error: 'Tunggu 90 detik setelah login, lalu gunakan kode autentikator baru.' };
+    }
+    await rateLimit(actorId, 'restore-revoke', 5);
+
+    const authSecret = process.env.BETTER_AUTH_SECRET?.trim();
+    if (!authSecret || authSecret.length < 32) {
+      return { ok: false, code: 'RESTORE_REVOKE_REAUTH_UNAVAILABLE', error: 'Autentikasi ulang belum tersedia.' };
+    }
+
+    const db = getDb();
+    const credential = await db.execute<{ stamp: string | null }>(sql`
+      select encode(sha256(convert_to(jsonb_build_array(a.password, m.id, m.updated_at)::text, 'UTF8')), 'hex') as stamp
+      from accounts a join "twoFactor" m on m.user_id = a.user_id
+      join profiles p on p.user_id = a.user_id join users u on u.id = a.user_id
+      join sessions s on s.user_id = u.id
+      where a.user_id = ${actorId}::uuid and a.provider_id = 'credential' and a.password is not null
+        and p.account_type = 'SUPER_ADMIN' and u.suspended_at is null and u.two_factor_enabled
+        and m.verified is true and (m.locked_until is null or m.locked_until <= clock_timestamp())
+        and s.id = ${sessionId}::uuid and s.token = ${sessionToken} and s.expires_at > clock_timestamp()
+      limit 1
+    `);
+    const credentialStamp = credential.rows[0]?.stamp;
+    if (!credentialStamp) {
+      return { ok: false, code: 'RESTORE_REVOKE_REAUTH_REQUIRED', error: 'Akun memerlukan MFA terverifikasi untuk tindakan ini.' };
+    }
+
+    const proofStartedAt = Date.now();
+    const auth = getAuth();
+    const requestHeaders = await headers();
+    try {
+      const password = await auth.api.verifyPassword({ headers: requestHeaders, body: { password: parsed.data.password } });
+      if (!password.status) throw new Error('Invalid password');
+      const totp = await auth.api.verifyTOTP({ headers: requestHeaders, body: { code: parsed.data.code, trustDevice: false } });
+      if (totp.user.id !== actorId || totp.token !== sessionToken) throw new Error('Invalid MFA proof');
+    } catch {
+      await createAuditLog({
+        action: 'restore.revoke_step_up_failed',
+        targetType: 'backup_restore',
+        targetId: parsed.data.restoreId,
+        userId: actorId,
+      });
+      return { ok: false, code: 'RESTORE_REVOKE_REAUTH_FAILED', error: 'Autentikasi ulang gagal.' };
+    }
+
+    const proofKey = createHmac('sha256', authSecret)
+      .update(`backup-restore-revoke:${actorId}:${parsed.data.code}`)
+      .digest('hex');
+    const proofScope = `backup-restore-revoke-totp:${actorId}`;
+    const freshProof = sql`
+      ${credentialStamp} = (
+        select encode(sha256(convert_to(jsonb_build_array(a.password, m.id, m.updated_at)::text, 'UTF8')), 'hex')
+        from accounts a join "twoFactor" m on m.user_id = a.user_id
+        where a.user_id = ${actorId}::uuid and a.provider_id = 'credential' and a.password is not null
+          and m.verified is true limit 1
+      )
+      and clock_timestamp() < to_timestamp(${proofStartedAt / 1000}::double precision) + interval '90 seconds'
+      and not exists (select 1 from verifications where identifier = ${proofScope}
+        and value = ${proofKey} and expires_at > clock_timestamp())
+    `;
+    const replayGuard = sql`
+      insert into verifications (identifier, value, expires_at)
+      select ${proofScope}, ${proofKey}, clock_timestamp() + interval '3 minutes' from changed
+    `;
+
+    const [, , result] = await db.batch([
+      db.execute(sql`lock table accounts, profiles, sessions, "twoFactor", users in share row exclusive mode`),
+      db.execute(sql`select pg_advisory_xact_lock(119049324, 3)`),
+      db.execute<{ id: string; reference: string; requester: string | null; approver: string | null }>(sql`
+        with changed as (
+          update backup_restores r set status = 'REVOKED'::backup_restore_status,
+            updated_at = clock_timestamp(),
+            result_summary = coalesce(r.result_summary, '{}'::jsonb) || jsonb_build_object('revocation',
+              jsonb_build_object('actor', ${actorId}::text, 'revokedAt', clock_timestamp(),
+                'reason', ${parsed.data.reason}::text, 'previousStatus', 'APPROVED', 'resultingStatus', 'REVOKED'))
+          where r.id = ${parsed.data.restoreId}::uuid and r.kind = 'PRODUCTION' and r.status = 'APPROVED'
+            and r.approved_by = ${actorId}::uuid and r.approved_at is not null
+            and r.requested_by is not null and r.requested_by <> ${actorId}::uuid
+            and r.started_at is null and r.completed_at is null
+            and not (coalesce(r.result_summary, '{}'::jsonb) ? 'emergencyGrant')
+            and r.result_summary->>'authorizationMode' is distinct from 'SINGLE_ADMIN_EMERGENCY'
+            and not (coalesce(r.result_summary, '{}'::jsonb) ? 'outcome')
+            and not exists (select 1 from backup_jobs safety
+              where safety.idempotency_key = 'recovery-safety:' || r.id::text)
+            and not exists (select 1 from backup_jobs execution
+              where execution.operation = 'TEST_RESTORE' and execution.metadata->>'restoreId' = r.id::text)
+            and exists (select 1 from profiles p join users u on u.id = p.user_id
+              join sessions current_session on current_session.user_id = u.id
+              join "twoFactor" active_mfa on active_mfa.user_id = u.id
+              where p.user_id = ${actorId}::uuid and p.account_type = 'SUPER_ADMIN'
+                and u.suspended_at is null and u.two_factor_enabled
+                and current_session.id = ${sessionId}::uuid and current_session.token = ${sessionToken}
+                and current_session.expires_at > clock_timestamp() and active_mfa.verified is true
+                and (active_mfa.locked_until is null or active_mfa.locked_until <= clock_timestamp()))
+            and ${freshProof}
+          returning r.id, r.reference, r.requested_by, r.approved_by
+        ), replay_guard as (${replayGuard}), audited as (
+          insert into audit_logs (actor_user_id, action, target_type, target_id, meta)
+          select ${actorId}::uuid, 'restore.approval_revoked', 'backup_restore', changed.id::text,
+            jsonb_build_object('reference', changed.reference, 'reason', ${parsed.data.reason}::text,
+              'previousStatus', 'APPROVED', 'status', 'REVOKED', 'requesterId', changed.requested_by,
+              'approverId', changed.approved_by)
+          from changed
+        ), notified as (
+          insert into notifications (user_id, title, message, action_url)
+          select recipient.id, 'Persetujuan pemulihan dicabut · ' || changed.reference,
+            'Persetujuan untuk ' || changed.reference || ' dicabut oleh pemberi persetujuan. Tidak ada proses restore yang dimulai.',
+            ${`${BACKUP_PATH}?tab=recovery`}
+          from changed join users recipient on recipient.id in (changed.requested_by, changed.approved_by)
+          where recipient.suspended_at is null and not exists (
+            select 1 from notifications existing where existing.user_id = recipient.id
+              and existing.title = 'Persetujuan pemulihan dicabut · ' || changed.reference
+          )
+          returning id
+        ), expired_proofs as (
+          delete from verifications where identifier = ${proofScope} and expires_at <= clock_timestamp()
+          returning identifier
+        )
+        select id, reference, requested_by as requester, approved_by as approver from changed
+      `),
+    ]);
+
+    const revoked = result.rows[0];
+    if (!revoked) {
+      return { ok: false, code: 'RESTORE_REVOKE_CONFLICT', error: 'Persetujuan tidak dapat dicabut: status berubah, pelaksanaannya telah dimulai, atau bukti otorisasi tidak lagi memenuhi syarat.' };
+    }
+
+    revalidatePath(BACKUP_PATH);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Pencabutan persetujuan gagal.' };
   }
 }
 

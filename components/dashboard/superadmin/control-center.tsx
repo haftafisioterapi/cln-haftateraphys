@@ -89,7 +89,7 @@ export function SuperadminControlCenter({ data, userName }: { data: SuperadminDa
           {data.capabilities.canViewAudit ? (
             <Link
               href="/dashboard/audit-logs"
-              className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 sm:flex-none sm:px-4"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-bold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring sm:flex-none sm:px-4"
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               Lihat Log Audit

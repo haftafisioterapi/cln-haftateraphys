@@ -1,8 +1,13 @@
-import { AlertTriangle, CheckCircle2, CircleHelp, Clock3, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleHelp, Clock3, Database, DatabaseBackup, FileArchive, Loader2, XCircle } from 'lucide-react';
 import { badgeVariants } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
+export function BackupTypeIcon({ type, className }: { type: string; className?: string }) {
+  const Icon = type === 'DATABASE' ? Database : type === 'DOCUMENTS' ? FileArchive : DatabaseBackup;
+  return <Icon className={cn('h-4 w-4 shrink-0', className)} aria-hidden="true" />;
+}
 
 const TONE_CLASS: Record<StatusTone, string> = {
   success: 'border-success/25 bg-success/5 text-[var(--hafta-grn-800)]',
@@ -59,13 +64,13 @@ export function StatusBadge({
 
 const JOB_STATUS: Record<string, { label: string; tone: StatusTone; icon: 'spin' | 'check' | 'x' | 'clock' | 'dot' }> =
   {
-    QUEUED: { label: 'Antrean', tone: 'warning', icon: 'clock' },
-    PROCESSING: { label: 'Diproses', tone: 'info', icon: 'spin' },
+    QUEUED: { label: 'Dalam antrean', tone: 'warning', icon: 'clock' },
+    PROCESSING: { label: 'Sedang diproses', tone: 'info', icon: 'spin' },
     DUMPING: { label: 'Membuat dump', tone: 'info', icon: 'spin' },
     COMPRESSING: { label: 'Kompresi', tone: 'info', icon: 'spin' },
     ENCRYPTING: { label: 'Enkripsi', tone: 'info', icon: 'spin' },
     UPLOADING: { label: 'Unggah', tone: 'info', icon: 'spin' },
-    VERIFYING: { label: 'Verifikasi', tone: 'info', icon: 'spin' },
+    VERIFYING: { label: 'Memverifikasi', tone: 'info', icon: 'spin' },
     COMPLETED: { label: 'Selesai', tone: 'success', icon: 'check' },
     FAILED: { label: 'Gagal', tone: 'danger', icon: 'x' },
     CANCEL_REQUESTED: { label: 'Pembatalan diminta', tone: 'warning', icon: 'clock' },
@@ -108,10 +113,10 @@ const READINESS: Record<string, { label: string; tone: StatusTone; icon: 'check'
     UNKNOWN: { label: 'Belum dapat dinilai', tone: 'neutral', icon: 'help' },
   };
 
-export function JobStatusBadge({ status }: { status: string }) {
+export function JobStatusBadge({ status, historical = false }: { status: string; historical?: boolean }) {
   const config = JOB_STATUS[status] ?? { label: status, tone: 'neutral' as const, icon: 'dot' as const };
   return (
-    <StatusBadge tone={config.tone} icon={config.icon}>
+    <StatusBadge tone={config.tone} icon={historical && config.icon === 'spin' ? 'clock' : config.icon}>
       {config.label}
     </StatusBadge>
   );

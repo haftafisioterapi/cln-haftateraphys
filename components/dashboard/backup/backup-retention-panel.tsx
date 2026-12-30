@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/components/ui/toast';
@@ -118,15 +119,12 @@ export function BackupRetentionPanel({ policy, canManage }: { policy: BackupRete
                     <Label htmlFor={`retention-${key}`}>{label}</Label>
                     <InfoTooltip label={`Penjelasan ${label.toLowerCase()}`} content={hint} />
                   </div>
-                  <Input
+                  <NumberInput
                     id={`retention-${key}`}
-                    type="number"
-                    inputMode="numeric"
+                    value={draft[key]}
                     min={1}
                     max={RETENTION_LIMITS[key]}
-                    step={1}
                     required
-                    value={draft[key]}
                     onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                     disabled={!canManage || pending}
                   />

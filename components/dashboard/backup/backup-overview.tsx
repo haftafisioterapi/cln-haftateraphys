@@ -11,11 +11,12 @@ import {
   ShieldCheck,
   Timer,
 } from 'lucide-react';
+import { RECOVERY_SOURCE_LABEL } from '@/lib/backup/readiness';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { BackupOverview } from '@/server/queries/backup';
 import type { BackupPermissions } from './types';
 import { HealthBadge, IntegrityBadge, JobStatusBadge, ReadinessBadge, TYPE_LABEL } from './backup-status-badge';
-import { formatBytes, formatDateTime, formatDuration, formatNumber, formatRelative } from './backup-format';
+import { formatBytes, formatDateTime, formatDuration, formatNumber } from './backup-format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -72,15 +73,29 @@ export function BackupOverviewPanel({
   onCreate: () => void;
   onOpenTab: (tab: string) => void;
 }) {
+  const directDatabaseMessage = (() => {
+    switch (overview.config.directDatabaseDiagnostic) {
+      case 'MISSING':
+        return 'Koneksi database belum dikonfigurasi. Koneksi database langsung diperlukan untuk menjalankan backup database.';
+      case 'POOLED_ENDPOINT':
+        return 'Koneksi database tidak sesuai. Koneksi saat ini menggunakan connection pooling. Gunakan koneksi langsung tanpa pooling agar backup database dapat dijalankan.';
+      case 'INVALID_URL':
+        return 'Konfigurasi koneksi tidak valid. Periksa kembali konfigurasi koneksi database untuk backup.';
+      case 'INVALID_TLS_CONFIG':
+        return 'Konfigurasi keamanan koneksi tidak valid. Koneksi database harus menggunakan konfigurasi TLS yang sesuai.';
+      case 'UNKNOWN':
+        return 'Status koneksi belum dapat dipastikan. Sistem belum dapat memastikan konfigurasi koneksi database.';
+      case 'CONFIG_VALID':
+        return null;
+    }
+  })();
   const configWarnings = [
     !overview.config.backupStorageConfigured
       ? 'Bucket backup (BACKUP_R2_*) belum dikonfigurasi. Backup tidak dapat diunggah.'
       : null,
     overview.storage.status === 'DISCONNECTED' ? 'Bucket backup tidak dapat diakses saat diperiksa.' : null,
     !overview.config.encryptionConfigured ? 'Kunci enkripsi backup belum tersedia. Backup tidak dijalankan.' : null,
-    !overview.config.directDatabaseConfigured
-      ? 'Koneksi database langsung (DIRECT_URL) belum dikonfigurasi. pg_dump diblokir.'
-      : null,
+    directDatabaseMessage,
     !overview.worker.healthy
       ? 'Heartbeat worker belum tersedia atau sudah kedaluwarsa. Periksa proses worker untuk memastikan antrean diproses.'
       : null,
@@ -108,6 +123,12 @@ export function BackupOverviewPanel({
             </div>
           </div>
         </section>
+      ) : null}
+
+      {overview.config.directDatabaseDiagnostic === 'CONFIG_VALID' ? (
+        <p className="text-xs leading-relaxed text-stone-600" role="status">
+          Konfigurasi koneksi database valid untuk format backup. Koneksi aktual dan kesiapan pg_dump belum dibuktikan oleh pemeriksaan ini.
+        </p>
       ) : null}
 
       <section aria-label="Ringkasan backup" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -157,7 +178,7 @@ export function BackupOverviewPanel({
               <button
                 type="button"
                 onClick={() => onViewJob(overview.lastSuccessful!.id)}
-                className="max-w-full truncate text-left text-sm font-bold text-[var(--hafta-ink)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="max-w-full truncate text-left text-sm font-bold text-[var(--hafta-ink)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 {overview.lastSuccessful.reference}
               </button>
@@ -231,22 +252,35 @@ export function BackupOverviewPanel({
           </p>
           <p className="text-[11px] text-stone-600">
             {overview.storage.checkedAt
-              ? `Pemeriksaan ${formatRelative(overview.storage.checkedAt, overview.generatedAtMs)}`
+              ? `Diperiksa ${formatDateTime(overview.storage.checkedAt)}`
               : 'Belum diperiksa'}
           </p>
         </SummaryCard>
 
         <SummaryCard
-          label="Kesiapan pemulihan"
+          label="Kesiapan pemulihan sistem lengkap"
           tooltip="Tingkat kesiapan pemulihan berdasarkan backup, verifikasi checksum, dan test restore terisolasi."
           icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
           note={
-            overview.readiness.ageHours !== null
-              ? `Recovery point terverifikasi ${Math.floor(overview.readiness.ageHours)} jam lalu.`
-              : 'Belum ada recovery point terverifikasi.'
+            overview.latestRecoverableDatabase
+              ? `Titik pemulihan database ${formatDateTime(overview.latestRecoverableDatabase.recoveryPointAt)} · ${overview.latestRecoverableDatabase.reference}`
+              : 'Titik pemulihan database belum dapat dibuktikan.'
           }
         >
           <ReadinessBadge status={overview.readiness.status} />
+          {overview.latestVerified ? (
+            <p className="mt-2 text-[11px] text-stone-600">Integritas database terakhir terverifikasi · {overview.latestVerified.reference}</p>
+          ) : null}
+          {overview.testRestore.lastSuccessfulReference ? (
+            <p className="mt-1 text-[11px] text-stone-600">
+              Uji terakhir berhasil · {overview.testRestore.lastSuccessfulReference} · {formatDateTime(overview.testRestore.lastSuccessfulAt)}
+            </p>
+          ) : null}
+          {overview.recoverySourceByType.DATABASE && overview.recoverySourceByType.DATABASE.code !== 'AVAILABLE' ? (
+            <p className="mt-1 text-[11px] text-stone-600">
+              {overview.recoverySourceByType.DATABASE.reference} · {RECOVERY_SOURCE_LABEL[overview.recoverySourceByType.DATABASE.code]}
+            </p>
+          ) : null}
           <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-stone-600">
             {overview.readiness.reasons.map((reason) => (
               <li key={reason}>• {reason}</li>

@@ -163,3 +163,22 @@ with justification.
 | AC-Q10 | Existing role regression | 0 | Existing authorization/UI tests pass | PASS | Test log |
 | AC-Q11 | Migration verification | 100% | Applied; 5 tables + 3 schedules verified | PASS | Migration smoke output |
 | AC-Q12 | Secret scanning | 0 | Manual diff/pattern review; no scanner run | PASS | Code review |
+# Phase 7.3 actual provider run — 2026-12-18
+
+| Acceptance group | Result | Evidence / limitation |
+| --- | --- | --- |
+| Provider identity and target preflight | PASS | Exact synthetic Neon/R2 identities rechecked; DB and R2 target empty before restore; target-scoped R2 guard denied protected buckets. |
+| R2 authentication/security | PASS with limits | Valid SigV4, invalid-signature rejection, scoped LIST denials, unique synthetic PUT/GET/HEAD/LIST and cleanup passed. Anonymous request returned 400 (inconclusive); privacy also has owner-dashboard evidence. HEAD size unavailable; GET verified bytes/hash/MIME. Remote provider timeout not tested. |
+| Fresh Full System backup | PASS | `BKP-20261218-M6K8DY`; COMPLETED/VERIFIED; 12,000 ms worker duration; independent offline reader verified signature, archive hashes/decryption and five documents. |
+| Application-ready restore | PASS | Restore `a1bd5ef0-5663-45ca-b871-7209d5b30dff`; 31-table snapshot, zero unvalidated FKs, five canonical docs/12,077 bytes and MIME/hash mapping verified. |
+| Reconciliation/quarantine | PASS | Official reconcile executed; quarantine ACTIVE/RECONCILED generation 3; fresh-process check showed zero unexpired sessions/jobs and reconciliation complete. Restore-to-marker 18,568 ms (partial RTO only). |
+| Writer containment | BLOCKED | Direct SQL/provider scheduler/stale runtime/in-flight writer evidence requires authorized Neon/provider control plane. |
+| Authenticated emergency browser and post-restore document access | NOT EXECUTED | No isolated provider application runtime/session was exercised. |
+| Actual release/cutover/rollback | BLOCKED | Must wait for containment, authenticated readiness, and release RPO recheck; quarantine remains active. |
+| Stale emergency exception | PROVIDER_REQUIRED | Needs authentic stale point and a distinct empty target; no target reset or extra resource provisioning performed. |
+| Turnstile/Brevo | PROVIDER_REQUIRED | No actual challenge/Siteverify or test-recipient delivery; no email sent. |
+
+Overall Phase 7.3 provider acceptance: **NO-GO**. This execution does not alter
+the prior local acceptance evidence. The owner accepted the residual Neon ADMIN
+OPTION risk for synthetic testing only; it remains present and is not approved
+for production.

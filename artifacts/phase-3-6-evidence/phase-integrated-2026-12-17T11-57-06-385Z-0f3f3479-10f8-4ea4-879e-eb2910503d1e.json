@@ -1,0 +1,31 @@
+{
+  "runId": "2026-12-17T11-57-06-385Z-0f3f3479-10f8-4ea4-879e-eb2910503d1e",
+  "scope": "integrated",
+  "generatedAt": "2026-12-17T11:57:13.006Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "d574670e001fd9b49931411f1d988780041841c4f93d94e164babb7630eb744c",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "FAIL",
+      "detail": "Existing release protocol failure-injection suite exited 1; raw test output suppressed."
+    },
+    {
+      "name": "harness-execution",
+      "result": "FAIL",
+      "detail": "Disposable harness failed during port-selection; raw diagnostic output suppressed; error-category=Error."
+    }
+  ]
+}

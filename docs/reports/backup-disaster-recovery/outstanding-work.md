@@ -39,3 +39,27 @@ Do **not** declare production ready. The code path is implemented and gated, but
 no real backup, worker run, restore drill, or off-site copy has been executed.
 Production readiness requires closing BDR-001 through BDR-006, BDR-014, and the
 P1 security items, then repeating this acceptance matrix with evidence.
+# Phase 7.3 run update — 2026-12-18
+
+The owner-approved synthetic provider run passed actual scoped R2 operations,
+fresh encrypted Full System backup, offline-reader integrity checks,
+application-ready restore, and reconciliation. Target `hafta-disaster-recovery`
+now contains the restored data and remains quarantined; it is not an empty
+target. See `docs/REMAINING-WORK.md` for evidence IDs and detailed status.
+
+Release-blocking OPEN items:
+
+1. Neon/provider-side containment for direct SQL writers, scheduler/cron,
+   stale runtime, and in-flight operations; requires control-plane evidence.
+2. Authenticated provider emergency/release browser lifecycle and document
+   route accessibility; no provider application runtime/session was exercised.
+3. Actual controlled release/cutover and source rollback, with RPO recheck and
+   full RTO measurement.
+4. Stale emergency exception against an authentic stale recovery point on a
+   separate empty target; current target must not be reset or overwritten.
+5. Actual Turnstile Siteverify and Brevo test delivery to an owner-authorized
+   synthetic recipient.
+
+The target remains in quarantine generation 3. Do not disable quarantine
+manually. Residual Neon ADMIN OPTION is owner-accepted for this synthetic run
+only and remains a production blocker until separately reviewed.

@@ -118,9 +118,11 @@ async function runObjectChecks(params: {
     });
 
     const head = await headObjectFrom(config, key);
+    const downloaded = Buffer.from(await (await getObjectFrom(config, key)).arrayBuffer());
     const headOk =
       head !== null &&
-      head.size === body.byteLength &&
+      (head.size === null || head.size === body.byteLength) &&
+      downloaded.byteLength === body.byteLength &&
       head.contentType === contentType &&
       head.headers.get('x-amz-meta-check') === metadataValue;
     checks.push({
@@ -134,7 +136,6 @@ async function runObjectChecks(params: {
         : 'objek tidak ditemukan',
     });
 
-    const downloaded = Buffer.from(await (await getObjectFrom(config, key)).arrayBuffer());
     const hashOk = sha256Hex(downloaded) === sha256Hex(body);
     checks.push({
       id: `GET-${name}`,

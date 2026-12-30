@@ -18,6 +18,8 @@ import { getEncryptionKeyring, type EncryptionKeyring } from './config';
 
 const MAGIC = Buffer.from('HFBK0001', 'ascii');
 const HEADER_LENGTH_BYTES = 4;
+const MAX_HEADER_BYTES = 4096;
+export const BACKUP_ENVELOPE_PREFIX_BYTES = MAGIC.length + HEADER_LENGTH_BYTES + MAX_HEADER_BYTES;
 const AUTH_TAG_BYTES = 16;
 const ALGORITHM = 'AES-256-GCM';
 
@@ -47,10 +49,17 @@ function deriveKey(masterKey: Buffer, purpose: string): Buffer {
   return Buffer.from(derived);
 }
 
+export class BackupKeyUnavailableError extends Error {
+  constructor(keyId: string) {
+    const label = /^[a-zA-Z0-9._-]{1,64}$/.test(keyId) ? ` "${keyId}"` : '';
+    super(`Kunci enkripsi historis${label} tidak tersedia pada keyring.`);
+  }
+}
+
 function encryptionKey(keyring: EncryptionKeyring, keyId: string): Buffer {
   const masterKey = keyring.keys.get(keyId);
   if (!masterKey) {
-    throw new Error(`Kunci enkripsi "${keyId}" tidak tersedia. Backup tidak dapat dibuka.`);
+    throw new BackupKeyUnavailableError(keyId);
   }
   return deriveKey(masterKey, 'aes-256-gcm');
 }
@@ -203,29 +212,43 @@ export function encryptBuffer(plaintext: Buffer, keyring = getEncryptionKeyring(
   return Buffer.concat([prefixFor(headerBytes), ciphertext, cipher.getAuthTag()]);
 }
 
-export function decryptBuffer(payload: Buffer, keyring = getEncryptionKeyring()): Buffer {
-  if (payload.length < MAGIC.length + HEADER_LENGTH_BYTES + AUTH_TAG_BYTES + 2) {
-    throw new Error('Arsip manifest tidak valid atau terpotong.');
+export class BackupArtifactKeyMissingError extends Error {
+  constructor() {
+    super('Arsip backup tidak memiliki key id.');
   }
-  if (!payload.subarray(0, MAGIC.length).equals(MAGIC)) {
+}
+
+function readBufferHeader(payload: Buffer) {
+  const headerStart = MAGIC.length + HEADER_LENGTH_BYTES;
+  if (payload.length < headerStart + 2 || !payload.subarray(0, MAGIC.length).equals(MAGIC)) {
     throw new Error('Format arsip manifest tidak dikenali.');
   }
   const headerLength = payload.readUInt32BE(MAGIC.length);
-  const headerStart = MAGIC.length + HEADER_LENGTH_BYTES;
-  if (headerLength < 2 || headerLength > 4096 || headerStart + headerLength > payload.length) {
+  if (headerLength < 2 || headerLength > MAX_HEADER_BYTES || headerStart + headerLength > payload.length) {
     throw new Error('Header arsip manifest tidak valid.');
   }
   const headerBytes = payload.subarray(headerStart, headerStart + headerLength);
   const header = JSON.parse(headerBytes.toString('utf8')) as EnvelopeHeader;
-  if (header.v !== 1 || header.alg !== ALGORITHM) {
+  if (!header || header.v !== 1 || header.alg !== ALGORITHM || typeof header.iv !== 'string') {
     throw new Error('Versi atau algoritma manifest tidak didukung.');
   }
+  if (typeof header.keyId !== 'string' || !header.keyId.trim()) throw new BackupArtifactKeyMissingError();
+  return { header, headerBytes, ciphertextStart: headerStart + headerLength };
+}
+
+export function readBackupEnvelopeKeyId(prefix: Buffer) {
+  return readBufferHeader(prefix).header.keyId;
+}
+
+export function decryptBuffer(payload: Buffer, keyring = getEncryptionKeyring()): Buffer {
+  const { header, headerBytes, ciphertextStart } = readBufferHeader(payload);
+  if (payload.length < ciphertextStart + AUTH_TAG_BYTES) throw new Error('Arsip manifest terpotong.');
   const key = encryptionKey(keyring, header.keyId);
   const tagStart = payload.length - AUTH_TAG_BYTES;
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header.iv, 'base64'));
   decipher.setAAD(headerBytes);
   decipher.setAuthTag(payload.subarray(tagStart));
-  return Buffer.concat([decipher.update(payload.subarray(headerStart + headerLength, tagStart)), decipher.final()]);
+  return Buffer.concat([decipher.update(payload.subarray(ciphertextStart, tagStart)), decipher.final()]);
 }
 
 export async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {

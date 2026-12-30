@@ -1,0 +1,26 @@
+{
+  "runId": "2026-12-17T12-39-54-348Z-3e4c1687-139d-4499-949b-9fc5059501eb",
+  "scope": "browser",
+  "generatedAt": "2026-12-17T12:54:46.261Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "f1aa2037435eb2394cc8079b708ad927c49f4456a2b50e382b95142e26857522",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "phase6-authenticated-browser-walkthrough",
+      "result": "FAIL",
+      "detail": "Disposable Chrome walkthrough used five synthetic roles, 375/768/1440px viewports, dashboard routes, backup detail/schedule/calendar, and patient first-login tour; RESULT 122 PASS 1 FAIL. Screenshots remained in the private disposable temp directory and are removed during cleanup."
+    }
+  ]
+}

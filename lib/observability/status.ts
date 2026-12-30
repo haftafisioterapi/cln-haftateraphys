@@ -124,11 +124,11 @@ export function aggregateIntegrationStatus(entries: readonly IntegrationStatusEn
 
   if (critical.some((entry) => entry.status === 'OUTAGE')) return 'OUTAGE';
   if (critical.some((entry) => entry.status === 'DEGRADED')) return 'DEGRADED';
-  if (important.some((entry) => entry.status === 'OUTAGE')) return 'DEGRADED';
+  if (important.some((entry) => entry.status === 'OUTAGE' || entry.status === 'DEGRADED')) return 'DEGRADED';
   if (primary.some((entry) => entry.status === 'NOT_CONFIGURED')) return 'NOT_CONFIGURED';
   if (primary.some((entry) => entry.status === 'MAINTENANCE')) return 'MAINTENANCE';
-  if (primary.every((entry) => entry.status === 'UNKNOWN')) return 'UNKNOWN';
-  if (primary.some((entry) => entry.status === 'OPERATIONAL' || entry.status === 'DEGRADED')) return 'OPERATIONAL';
+  if (primary.some((entry) => entry.status === 'UNKNOWN')) return 'UNKNOWN';
+  if (primary.length > 0 && primary.every((entry) => entry.status === 'OPERATIONAL')) return 'OPERATIONAL';
 
   if (entries.some((entry) => entry.status === 'NOT_CONFIGURED')) return 'NOT_CONFIGURED';
   return 'UNKNOWN';

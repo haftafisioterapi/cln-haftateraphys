@@ -1,8 +1,9 @@
+import { isRecoveryWriteBlocked } from '@/lib/maintenance';
 import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { appSettings, backupJobs, backupSchedules } from '@/db/schema';
 import { BACKUP_RPO_HOURS, BACKUP_TIMEZONE } from './config';
-import { createBackupJob } from './jobs';
+import { BackupJobCreationBlockedError, createBackupJob } from './jobs';
 import type { BackupJobType } from './jobs';
 import { notifyBackupOperators } from './notifications';
 import { dispatchBackupWorker } from './dispatch';
@@ -53,6 +54,20 @@ function localToUtc(
   return candidate;
 }
 
+const activeStatuses = [
+  'QUEUED', 'PROCESSING', 'DUMPING', 'COMPRESSING', 'ENCRYPTING', 'UPLOADING', 'VERIFYING', 'CANCEL_REQUESTED',
+] as const;
+
+export function scheduleHours({ frequency, hour }: Pick<BackupSchedule, 'frequency' | 'hour'>) {
+  const intervals: Partial<Record<ScheduleFrequency, number>> = {
+    EVERY_4_HOURS: 4, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12,
+  };
+  const step = intervals[frequency];
+  if (!step) return [];
+  const first = Math.max(0, Math.min(23, hour)) % step;
+  return Array.from({ length: 24 / step }, (_, index) => first + index * step);
+}
+
 /** Next execution in UTC for the schedule's local timezone. */
 export function computeNextRun(
   schedule: Pick<BackupSchedule, 'frequency' | 'hour' | 'weekday' | 'timezone'>,
@@ -63,9 +78,10 @@ export function computeNextRun(
   const hour = Math.max(0, Math.min(23, schedule.hour));
   const minute = 0;
 
-  if (schedule.frequency === 'EVERY_6_HOURS' || schedule.frequency === 'EVERY_12_HOURS') {
-    const step = schedule.frequency === 'EVERY_6_HOURS' ? 6 : 12;
-    let candidate = localToUtc({ ...local, hour: hour % step, minute }, timeZone);
+  const hours = scheduleHours(schedule);
+  if (hours.length) {
+    const step = 24 / hours.length;
+    let candidate = localToUtc({ ...local, hour: hours[0], minute }, timeZone);
     while (candidate.getTime() <= from.getTime()) {
       candidate = new Date(candidate.getTime() + step * HOUR_MS);
     }
@@ -125,7 +141,11 @@ export async function ensureDefaultSchedules() {
     { name: 'Dokumen harian', type: 'DOCUMENTS', frequency: 'DAILY', hour: 3, retentionDays: 30 },
   ];
 
+  // An owner may rename the default when changing its interval.
+  const [databaseSchedule] = await db.select({ id: backupSchedules.id }).from(backupSchedules)
+    .where(eq(backupSchedules.type, 'DATABASE')).limit(1);
   for (const item of defaults) {
+    if (item.type === 'DATABASE' && databaseSchedule) continue;
     await db.insert(backupSchedules).values({
       name: item.name,
       type: item.type,
@@ -152,6 +172,7 @@ export async function runBackupScheduler(options?: {
   now?: Date;
   enqueue?: (job: { id: string }) => Promise<void>;
 }): Promise<SchedulerRunResult> {
+  if (await isRecoveryWriteBlocked()) return { due: 0, enqueued: [], skipped: [], missed: [], staleReleased: 0, staleFailed: 0 };
   const now = options?.now ?? new Date();
   const db = getDb();
 
@@ -181,16 +202,7 @@ export async function runBackupScheduler(options?: {
       .where(
         and(
           eq(backupJobs.type, schedule.type),
-          inArray(backupJobs.status, [
-            'QUEUED',
-            'PROCESSING',
-            'DUMPING',
-            'COMPRESSING',
-            'ENCRYPTING',
-            'UPLOADING',
-            'VERIFYING',
-            'CANCEL_REQUESTED',
-          ]),
+          inArray(backupJobs.status, activeStatuses),
           eq(backupJobs.operation, 'BACKUP'),
         ),
       )
@@ -202,19 +214,27 @@ export async function runBackupScheduler(options?: {
     }
 
     const idempotencyKey = `schedule:${schedule.id}:${scheduledFor?.toISOString() ?? 'manual'}`;
-    const { job, created } = await createBackupJob({
-      type: schedule.type,
-      trigger: 'SCHEDULED',
-      operation: 'BACKUP',
-      requestedBy: null,
-      idempotencyKey,
-      metadata: {
-        scheduleId: schedule.id,
-        scheduleName: schedule.name,
-        scheduledFor: scheduledFor?.toISOString() ?? null,
-      },
-      maxRetries: 3,
-    });
+    let createdJob: Awaited<ReturnType<typeof createBackupJob>>;
+    try {
+      createdJob = await createBackupJob({
+        type: schedule.type,
+        trigger: 'SCHEDULED',
+        operation: 'BACKUP',
+        requestedBy: null,
+        idempotencyKey,
+        metadata: {
+          scheduleId: schedule.id,
+          scheduleName: schedule.name,
+          scheduledFor: scheduledFor?.toISOString() ?? null,
+        },
+        maxRetries: 3,
+      });
+    } catch (error) {
+      if (!(error instanceof BackupJobCreationBlockedError)) throw error;
+      result.skipped.push({ scheduleId: schedule.id, reason: 'Freeze, quarantine, atau jadwal berubah saat enqueue.' });
+      return result;
+    }
+    const { job, created } = createdJob;
 
     if (!created) {
       result.skipped.push({ scheduleId: schedule.id, reason: 'Job untuk jadwal ini sudah ada.' });
@@ -282,21 +302,26 @@ async function checkRpoCompliance(now: Date) {
       .where(
         and(
           eq(backupJobs.status, 'COMPLETED'),
+          eq(backupJobs.operation, 'BACKUP'),
+          inArray(backupJobs.type, ['DATABASE', 'FULL_SYSTEM']),
           eq(backupJobs.verificationStatus, 'VERIFIED'),
           isNull(backupJobs.deletedAt),
           isNotNull(backupJobs.recoveryPointAt),
+          sql`not (coalesce(${backupJobs.metadata}, '{}'::jsonb) ? 'artifactDeletion')`,
         ),
       )
       .orderBy(desc(backupJobs.recoveryPointAt))
       .limit(1);
 
     const ageHours = latest?.recoveryPointAt ? (now.getTime() - latest.recoveryPointAt.getTime()) / 3_600_000 : null;
-    if (ageHours === null || ageHours > BACKUP_RPO_HOURS) {
+    if (ageHours === null || ageHours < 0 || ageHours > BACKUP_RPO_HOURS) {
       await notifyBackupOperators({
-        title: 'RPO backup terlampaui',
+        title: 'RPO database terlampaui',
         message:
           ageHours === null
             ? `Belum ada backup terverifikasi; target RPO ${BACKUP_RPO_HOURS} jam tidak terpenuhi.`
+          : ageHours < 0
+            ? 'Timestamp recovery point berada di masa depan dan tidak eligible untuk RPO.'
             : `Recovery point terverifikasi terakhir ${Math.floor(ageHours)} jam lalu; target RPO ${BACKUP_RPO_HOURS} jam terlampaui.`,
         dedupeWindowMs: 6 * 60 * 60_000,
       });
@@ -307,6 +332,7 @@ async function checkRpoCompliance(now: Date) {
 }
 
 export async function recordSchedulerHeartbeat() {
+  if (await isRecoveryWriteBlocked()) return;
   try {
     await getDb()
       .insert(appSettings)
@@ -335,8 +361,21 @@ export async function getSchedulerHeartbeat(): Promise<Date | null> {
   }
 }
 
-export async function getSchedules(): Promise<BackupSchedule[]> {
-  return getDb().select().from(backupSchedules).orderBy(backupSchedules.type, desc(backupSchedules.updatedAt));
+export async function getSchedules() {
+  const rows = await getDb()
+    .select({ schedule: backupSchedules, jobStatus: backupJobs.status })
+    .from(backupSchedules)
+    .leftJoin(backupJobs, and(
+      eq(backupJobs.trigger, 'SCHEDULED'),
+      eq(backupJobs.operation, 'BACKUP'),
+      isNull(backupJobs.deletedAt),
+      inArray(backupJobs.status, activeStatuses),
+      sql`${backupJobs.metadata}->>'scheduleId' = ${backupSchedules.id}::text`,
+    ))
+    .orderBy(backupSchedules.type, desc(backupSchedules.updatedAt));
+  return rows.map(({ schedule, jobStatus }) => ({
+    ...schedule, jobStatus, hours: scheduleHours(schedule),
+  }));
 }
 
 export async function getScheduleById(id: string) {

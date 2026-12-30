@@ -40,7 +40,7 @@ import { validateBackupHistoryDates } from '@/lib/validators/backup';
 import { PaginationBar } from '@/components/ui/pagination-bar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { JobStatusBadge, IntegrityBadge, INTEGRITY_STATUS_LABEL, JOB_STATUS_LABEL, OPERATION_LABEL, TRIGGER_LABEL, TYPE_LABEL } from './backup-status-badge';
+import { BackupTypeIcon, JobStatusBadge, IntegrityBadge, INTEGRITY_STATUS_LABEL, JOB_STATUS_LABEL, OPERATION_LABEL, TRIGGER_LABEL, TYPE_LABEL } from './backup-status-badge';
 import { formatBytes, formatDateTime, formatDuration } from './backup-format';
 import type { BackupHistoryView, BackupPermissions } from './types';
 import {
@@ -56,7 +56,10 @@ function filterOptions(allLabel: string, labels: Record<string, string>) {
 }
 
 const STATUS_OPTIONS = filterOptions('Semua status', JOB_STATUS_LABEL);
-const TYPE_OPTIONS = filterOptions('Semua tipe', TYPE_LABEL);
+const TYPE_OPTIONS = [
+  { value: '', label: 'Semua tipe' },
+  ...Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label, icon: <BackupTypeIcon type={value} /> })),
+];
 const TRIGGER_OPTIONS = filterOptions('Semua pemicu', TRIGGER_LABEL);
 const INTEGRITY_OPTIONS = filterOptions('Semua integritas', INTEGRITY_STATUS_LABEL);
 

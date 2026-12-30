@@ -470,7 +470,7 @@ export function RecoveryWorkspace({
                   aria-pressed={isActive}
                   onClick={() => onSelectRecord(record.id)}
                   className={cn(
-                    'tap-target shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                    'tap-target shrink-0 cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                     isActive
                       ? 'border-transparent bg-[var(--hafta-950)] text-white'
                       : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -570,7 +570,7 @@ export function RecoveryWorkspace({
               <button
                 type="button"
                 onClick={onProgramOpen}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-1 py-2 text-left transition-colors hover:bg-[var(--hafta-50)] focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-1 py-2 text-left transition-colors hover:bg-[var(--hafta-50)] focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl hafta-tint text-[var(--hafta-700)]">
                   <Dumbbell className="h-4 w-4" />

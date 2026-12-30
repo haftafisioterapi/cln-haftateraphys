@@ -293,11 +293,11 @@ export function PatientDashboardShell({
         >
           <Link href="/dashboard" className="flex min-w-0 items-center gap-3" title="Hafta Fisioterapi">
             <Image
-              src="/images/logos/logos.png"
+              src="/images/logos/hafta-ring.png"
               alt="Hafta Fisioterapi"
               width={40}
               height={40}
-              className="h-10 w-10 shrink-0 object-contain brightness-0 invert"
+              className="h-10 w-10 shrink-0 object-contain"
               priority
             />
             <div className={cn('min-w-0 flex-col', collapsed ? 'hidden' : 'hidden md:flex')}>
@@ -684,7 +684,7 @@ export function PatientDashboardShell({
                 type="button"
                 aria-label="Kembali ke halaman sebelumnya"
                 onClick={() => router.back()}
-                className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Kembali

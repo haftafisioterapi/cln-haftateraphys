@@ -220,3 +220,31 @@ See `acceptance-criteria.md` and `recovery-runbook.md`. Highest priority:
 3. Deploy worker + scheduler (external cron), verify heartbeat.
 4. Provision isolated Neon branch and run a real restore drill; measure RPO/RTO.
 5. Add off-site copy + bucket lock, audit immutability evidence, axe/keyboard test.
+
+## 10. Phase 7.3 synthetic provider execution — 2026-12-18
+
+The actual provider run completed a fresh signed/encrypted Full System backup,
+offline-reader verification, official application-ready restore, and recovery
+state reconciliation into the owner-approved isolated Neon/R2 targets. The
+backup reference is `BKP-20261218-M6K8DY`; restore ID is
+`a1bd5ef0-5663-45ca-b871-7209d5b30dff`. The target remains in persistent
+quarantine, generation 3. Restore-to-verified-marker took 18.568 seconds; full
+RTO was not measured because release/cutover did not occur. Recovery point was
+3.68 minutes old during independent readback and must be rechecked at release.
+
+R2 v2 authentication, invalid-signature rejection, target-bucket scoping,
+synthetic PUT/GET/HEAD/LIST, and probe cleanup passed. The offline-reader
+credential independently verified the signed manifest, encrypted/decrypted
+archive hashes, 31-table PostgreSQL archive, and five document artifacts.
+Manifest provenance records migration `0040_revoke_approved_recovery`, package
+identity `0.1.0`, unavailable commit, unknown source-tree state, and
+`crossStoreAtomic=false`.
+
+Provider acceptance remains **NO-GO**: direct SQL/external scheduler/runtime
+containment is unproven; authenticated emergency browser/release, actual
+cutover and rollback, stale emergency exception, Turnstile Siteverify, and
+authorized Brevo delivery were not run. Quarantine and disabled restore flags
+were preserved. See the Phase 7.3 execution addendum in `docs/REMAINING-WORK.md`
+and sanitized evidence JSON for stage-level results. Owner accepted the residual
+Neon ADMIN OPTION risk for this isolated synthetic run only; the membership
+remains present and is not production-approved.

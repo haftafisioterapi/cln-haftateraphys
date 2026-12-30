@@ -108,7 +108,7 @@ function ScrollArea({
           'size-full max-h-[inherit] rounded-[inherit] outline-none transition-[color,box-shadow]',
           // Fokus ring mengikuti token Hafta dan dibuat inset agar tidak
           // terpotong oleh `overflow-hidden` pada Card.
-          'focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-[var(--hafta-300)]/35',
+          'focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-input-ring',
           viewportClassName,
         )}
         tabIndex={viewportProps?.tabIndex ?? (overflowing ? 0 : -1)}

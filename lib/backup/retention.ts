@@ -1,9 +1,9 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { appSettings, auditLogs, backupJobs, backupRestores } from '@/db/schema';
+import { appSettings, backupJobs, backupRestores } from '@/db/schema';
 import { BACKUP_DEFAULT_RETENTION_DAYS } from './config';
 import type { BackupJob } from './jobs';
-import { deleteBackupObjects, loadManifest } from './storage';
+import { removeUnreferencedBackup } from './storage';
 import { notifyBackupOperators } from './notifications';
 import { RETENTION_LIMITS } from '@/lib/validators/backup';
 
@@ -196,6 +196,7 @@ export async function applyRetentionPolicy(options: {
   dryRun: boolean;
   actorUserId?: string | null;
   now?: Date;
+  assertBeforeDelete?: () => Promise<void>;
 }): Promise<RetentionApplyResult> {
   const now = options.now ?? new Date();
   const policy = await loadRetentionPolicy({ strict: true });
@@ -230,64 +231,19 @@ export async function applyRetentionPolicy(options: {
   const details: RetentionApplyResult['details'] = [];
   let deleted = 0;
   let failed = 0;
-  let skipped = 0;
   const toDelete = decision.delete;
 
   for (const job of toDelete) {
     try {
-      let documentKeys: string[] = [];
-      if ((job.type === 'DOCUMENTS' || job.type === 'FULL_SYSTEM') && job.manifestObjectKey) {
-        try {
-          const loaded = await loadManifest(job);
-          documentKeys = loaded.manifest.documents.inventory.map((entry) => entry.backupKey);
-        } catch {
-          // Without the manifest we cannot enumerate document objects. Do not
-          // mark the backup deleted because that would orphan encrypted data.
-          throw new Error('Manifest tidak dapat dibaca; artefak dokumen tidak dapat dibersihkan.');
-        }
-      }
-      const results = await deleteBackupObjects(job, documentKeys);
-      const failedKeys = results.filter((result) => !result.ok);
-      if (failedKeys.length > 0) {
-        throw new Error(`${failedKeys.length} objek gagal dihapus.`);
-      }
-
-      const [updated] = await db
-        .update(backupJobs)
-        .set({
-          deletedAt: now,
-          deletedBy: options.actorUserId ?? null,
-          updatedAt: now,
-          metadata: {
-            ...((job.metadata as Record<string, unknown> | null) ?? {}),
-            retention: {
-              deletedAt: now.toISOString(),
-              reason: decision.reasons[job.id] ?? 'retention',
-              policy,
-            },
-          },
-        })
-        .where(and(eq(backupJobs.id, job.id), isNull(backupJobs.deletedAt)))
-        .returning({ id: backupJobs.id });
-
-      if (!updated) {
-        skipped += 1;
-        details.push({ jobId: job.id, reference: job.reference, ok: false, reason: 'Sudah dihapus.' });
-        continue;
-      }
-
-      await db.insert(auditLogs).values({
-        actorUserId: options.actorUserId ?? null,
-        action: 'backup.deleted',
-        targetType: 'backup',
-        targetId: job.id,
-        meta: {
-          reference: job.reference,
-          type: job.type,
-          reason: decision.reasons[job.id] ?? 'retention',
-          objectCount: results.length,
-        },
+      await options.assertBeforeDelete?.();
+      await removeUnreferencedBackup({
+        job,
+        actorId: options.actorUserId ?? null,
+        minimumVerifiedCopies: job.verificationStatus === 'VERIFIED' && job.status === 'COMPLETED'
+          ? policy.minimumVerifiedCopies : 0,
+        reason: decision.reasons[job.id] ?? 'retention',
       });
+
       deleted += 1;
       details.push({ jobId: job.id, reference: job.reference, ok: true, reason: 'deleted' });
     } catch (error) {
@@ -312,7 +268,7 @@ export async function applyRetentionPolicy(options: {
     considered: jobs.length,
     deleted,
     failed,
-    skipped,
+    skipped: 0,
     dryRun: options.dryRun,
     details,
   };

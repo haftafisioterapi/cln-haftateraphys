@@ -1,0 +1,81 @@
+{
+  "runId": "2026-12-18T00-16-38-970Z-9db7f699-11f9-4d67-8ffe-389c8bd68516",
+  "scope": "recovery",
+  "generatedAt": "2026-12-18T00:30:54.485Z",
+  "exitCode": 0,
+  "status": "PASS",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "c9b9f09edb9c9c45d51fe6ed411814385c3056e0744edbee0b08e9a9603917cf",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "PASS",
+      "detail": "Existing release protocol tests passed, including disposable PostgreSQL transaction failure, concurrency, partial file/database transitions, and safe resumption."
+    },
+    {
+      "name": "stage-01-synthetic-source-fixtures",
+      "result": "PASS",
+      "detail": "Synthetic clinical, identity/MFA, PDF/PNG, historical DUMPING lease, APPROVED request with unconsumed grant, disabled schedule, and disabled freeze fixture are present before snapshot."
+    },
+    {
+      "name": "stage-02-official-full-system-backup",
+      "result": "PASS",
+      "detail": "Shared official worker completed a Full System backup; signed manifest, encrypted archive and document inventory verified."
+    },
+    {
+      "name": "stage-02-official-backup-and-application-ready-restore",
+      "result": "PASS",
+      "detail": "Shared Full System backup BKP-20261218-Q7Z666 verified and restored to a distinct empty local database/bucket; raw snapshot fingerprint matched; canonical PDF/PNG keys, MIME, sizes, SHA-256 and references matched."
+    },
+    {
+      "name": "stage-03-official-reconciliation",
+      "result": "PASS",
+      "detail": "Official shared reconciliation executed against the isolated candidate; historical jobs/leases, request/grant, sessions, schedule and side-effect state reconciled; account/MFA, clinical data, document metadata and audit records retained."
+    },
+    {
+      "name": "stage-04-runtime-identity-and-quarantine-persistence",
+      "result": "PASS",
+      "detail": "Actual isolated Next.js candidate runtime returned health 200; ordinary document POST was rejected 503 and remained rejected 503 after runtime restart. Candidate DB/R2 identities came from the isolated runtime environment."
+    },
+    {
+      "name": "stage-04-post-restore-login-and-mfa",
+      "result": "PASS",
+      "detail": "Restored synthetic Super Admin's historical session was rejected; fresh Better Auth password/MFA login created a new session; authenticated dashboard response was 200. Turnstile Siteverify remains mocked in the isolated runtime copy."
+    },
+    {
+      "name": "stage-05-authenticated-post-restore-documents",
+      "result": "PASS",
+      "detail": "Authenticated post-restore application routes returned PDF/PNG bytes, MIME and SHA-256 from canonical candidate keys; unauthenticated request returned 401 and cross-patient request returned 403."
+    },
+    {
+      "name": "stage-06-quarantine-and-official-release",
+      "result": "PASS",
+      "detail": "Worker claim stayed QUEUED under quarantine; missing-object and MIME-mismatch readiness attempts were rejected; application readiness evidence then passed; official release route required fresh synthetic password and TOTP; file/database state reached DISABLED with generation 10; release audit exists and normal document access returned 200."
+    },
+    {
+      "name": "stage-07-source-state-captured-before-cutover",
+      "result": "PASS",
+      "detail": "Captured source DB/object identity and rollback baseline immediately before cutover; stable-table changes since the earlier backup snapshot: appointments,patients,therapy_progress_records,twoFactor,users."
+    },
+    {
+      "name": "stage-07-disposable-cutover-and-rollback",
+      "result": "PASS",
+      "detail": "Disposable runtime switched to candidate DB/R2 under quarantine, released through official service, then was stopped; rollback restored source database local:127.0.0.1:55001/hafta_e2e_source and local:e2e-local-account/source-documents with a fresh external quarantine (generation 8, file generation 8). Source runtime restarted healthy, the original authenticated session read the source document, and quarantine remained ACTIVE through rollback."
+    },
+    {
+      "name": "stage-08-failure-injection",
+      "result": "PASS",
+      "detail": "Missing object, MIME mismatch, conflicting target, stale generation, unauthorized-origin and unauthorized-role release, scheduler access (503), worker claim, ordinary mutations, and source runtime interruption/restart were denied without opening maintenance or emitting external email."
+    }
+  ]
+}

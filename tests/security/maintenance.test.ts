@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { requireSession } from '@/lib/auth/require-session';
 import {
   decideMaintenance,
   isMaintenanceExemptPath,
@@ -7,6 +8,13 @@ import {
   normalizeBoolean,
 } from '@/lib/maintenance';
 import { isoToJakartaWallClock, jakartaWallClockToIso } from '@/lib/maintenance-time';
+
+const authMocks = vi.hoisted(() => ({
+  headers: vi.fn(),
+  getSession: vi.fn(async () => null),
+}));
+vi.mock('next/headers', () => ({ headers: authMocks.headers }));
+vi.mock('@/lib/auth', () => ({ getAuth: () => ({ api: { getSession: authMocks.getSession } }) }));
 
 const active = readMaintenanceFlags({
   maintenance_mode: 'true',
@@ -60,6 +68,27 @@ describe('maintenance mode', () => {
     for (const path of ['/', '/layanan', '/tentang', '/register', '/dashboard-does-not-exist']) {
       expect(isMaintenanceExemptPath(path), path).toBe(false);
     }
+  });
+});
+
+describe('recovery write freeze at the session boundary', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it('blocks authenticated Server Actions before looking up or refreshing a session', async () => {
+    vi.stubEnv('RECOVERY_WRITE_FREEZE', 'true');
+    authMocks.headers.mockResolvedValue(new Headers({ 'next-action': 'synthetic-action' }));
+    await expect(requireSession()).rejects.toMatchObject({ name: 'ForbiddenError' });
+    expect(authMocks.getSession).not.toHaveBeenCalled();
+  });
+
+  it('continues to check authentication for the recovery API during freeze', async () => {
+    vi.stubEnv('RECOVERY_WRITE_FREEZE', 'true');
+    authMocks.headers.mockResolvedValue(new Headers({ 'x-pathname': '/api/backup/emergency' }));
+    await expect(requireSession()).rejects.toMatchObject({ name: 'UnauthenticatedError' });
+    expect(authMocks.getSession).toHaveBeenCalledOnce();
   });
 });
 

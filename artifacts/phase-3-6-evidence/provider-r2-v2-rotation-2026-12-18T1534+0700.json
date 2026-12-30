@@ -1,0 +1,154 @@
+{
+  "runId": "provider-r2-v2-rotation-2026-12-18T1534+0700",
+  "scope": "phase-7.3-final-r2-credential-rotation-and-runner-readiness",
+  "timestamp": "2026-12-18T15:34:03+07:00",
+  "source": {
+    "repository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+    "branch": "develop",
+    "workingTree": "existing-local-changes-preserved"
+  },
+  "r2Credentials": {
+    "accountId": "232219117ba85401d6ea14ec7bc7d5fe",
+    "endpointHost": "232219117ba85401d6ea14ec7bc7d5fe.r2.cloudflarestorage.com",
+    "distinctAccessKeyIds": true,
+    "distinctSecretValues": true,
+    "credentials": [
+      {
+        "role": "source",
+        "privateFile": "~/.config/hafta/emergency-source-r2-v2.env",
+        "mode": "0600",
+        "variableContract": "R2_*",
+        "bucket": "haftafisio-emergency-source",
+        "ownerDashboardScope": "OWNER_CONFIRMED_OBJECT_READ_WRITE",
+        "ownerDashboardExpiry": "UNKNOWN_NOT_PROVIDED",
+        "signedList": "PASS",
+        "objectCount": 5
+      },
+      {
+        "role": "backup-worker",
+        "privateFile": "~/.config/hafta/emergency-backup-r2-v2.env",
+        "mode": "0600",
+        "variableContractMapping": "R2_* source file fields mapped to BACKUP_R2_* runtime contract",
+        "bucket": "haftafisio-emergency-backups",
+        "ownerDashboardScope": "OWNER_CONFIRMED_OBJECT_READ_WRITE",
+        "ownerDashboardExpiry": "UNKNOWN_NOT_PROVIDED",
+        "signedList": "PASS",
+        "objectCount": 38
+      },
+      {
+        "role": "offline-reader",
+        "privateFile": "~/.config/hafta/emergency-offline-reader-v2.env",
+        "mode": "0600",
+        "variableContractMapping": "R2_* source file fields mapped to BACKUP_R2_* in separate offline CLI config",
+        "bucket": "haftafisio-emergency-backups",
+        "ownerDashboardScope": "OWNER_CONFIRMED_OBJECT_READ_ONLY",
+        "ownerDashboardExpiry": "UNKNOWN_NOT_PROVIDED",
+        "signedList": "PASS",
+        "objectCount": 38,
+        "writeOrDeleteAttempted": false
+      }
+    ],
+    "dataPlaneScope": "LIST only; no write/delete and no operational bucket request"
+  },
+  "revalidatedResources": {
+    "sourceDatabase": {
+      "identity": "ep-weathered-pine-bi8r0c3l.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-emergency-source",
+      "authenticatedReadOnly": true,
+      "clientTlsEncrypted": true,
+      "clientCertificateAuthorized": true,
+      "clinicalRowsQueried": false
+    },
+    "recoveryDatabase": {
+      "identity": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-disaster-recovery",
+      "login": "hafta_recovery_owner",
+      "readOnlyIdentityQuery": true,
+      "clientTlsEncrypted": true,
+      "clientCertificateAuthorized": true,
+      "strictEmpty": {
+        "relations": 0,
+        "routines": 0,
+        "customTypes": 0,
+        "userSchemas": 0,
+        "extensions": 0,
+        "largeObjects": 0,
+        "baseTables": 0,
+        "result": "PASS"
+      },
+      "roleFlags": {
+        "login": true,
+        "superuser": false,
+        "createdb": false,
+        "createrole": false,
+        "inherit": false,
+        "replication": false,
+        "bypassrls": false,
+        "memberships": 0
+      },
+      "effectivePrivileges": {
+        "databaseConnect": true,
+        "databaseCreate": true,
+        "databaseTemporary": false,
+        "publicSchemaUsage": true,
+        "publicSchemaCreate": true
+      }
+    },
+    "recoveryR2Target": {
+      "identity": "232219117ba85401d6ea14ec7bc7d5fe/haftafisio-disaster-recovery",
+      "signedList": "PASS",
+      "objectCount": 0,
+      "ownerDashboardPublicAccess": "DISABLED"
+    }
+  },
+  "isolatedRunner": {
+    "mainConfig": "~/.config/hafta/disaster-recovery-runner.env",
+    "mainConfigMode": "0600",
+    "sourceUsesV2": true,
+    "backupWorkerUsesV2": true,
+    "restoreTarget": "232219117ba85401d6ea14ec7bc7d5fe/haftafisio-disaster-recovery",
+    "targetDatabase": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-disaster-recovery",
+    "restoreActivation": "false",
+    "offlineConfig": "~/.config/hafta/disaster-recovery-offline.env",
+    "offlineConfigMode": "0600",
+    "offlineReaderUsesV2": true,
+    "offlinePolicy": "~/.config/hafta/disaster-recovery-offline-policy.json",
+    "offlinePolicyMode": "0600",
+    "officialOfflineConfigParser": "PASS",
+    "offlineDestinationMode": "APPLICATION_READY",
+    "provisioningAdministratorCredentialIncluded": false,
+    "encryptionKeyId": "sandbox-k1",
+    "encryptionKeyUnchanged": true,
+    "keyringCurrentEntryUnchanged": true,
+    "rollbackSnapshot": "~/.config/hafta/disaster-recovery-runner.env.pre-r2-v2-rotation-20261218T1530+0700.rollback",
+    "rollbackSnapshotMode": "0600"
+  },
+  "oldTokenRevocation": {
+    "recommendation": "NOT_SAFE_TO_RECOMMEND_GLOBALLY_YET",
+    "sourceReferences": ["emergency-sandbox.env", "emergency-sandbox-pre-normalization-20261215T152536.446Z.rollback.env"],
+    "backupWorkerReferences": ["emergency-sandbox.env", "emergency-sandbox-pre-normalization-20261215T152536.446Z.rollback.env"],
+    "offlineReaderReferences": [
+      "emergency-offline-reader.env",
+      "emergency-offline-recovery.env",
+      "phase-3-5-offline-20261215.env",
+      "cutover-test-offline-recovery.env"
+    ],
+    "currentDedicatedRunnerUsesOldIds": false,
+    "historicalPrivateProfilesWereModified": false
+  },
+  "residualAdminOptionRisk": {
+    "status": "PENDING_OWNER_ACCEPTANCE",
+    "removed": false,
+    "adminOption": true,
+    "setOption": false,
+    "inheritOption": false
+  },
+  "safety": {
+    "activeEnvChanged": false,
+    "operationalBucketsContacted": false,
+    "resourceCreated": false,
+    "restorePerformed": false,
+    "cutoverPerformed": false,
+    "emailSent": false,
+    "credentialValuesOrObjectKeysRecorded": false
+  },
+  "actualPhase73RestoreReadiness": "NO_GO_PENDING_OWNER_EXPIRY_CONFIRMATION_OLD_PROFILE_RETIREMENT_AND_ADMIN_OPTION_ACCEPTANCE"
+}

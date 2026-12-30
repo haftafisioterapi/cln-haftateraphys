@@ -60,7 +60,7 @@ function ActionLink({ action, variant }: { action: ErrorAction; variant: 'primar
   const className =
     variant === 'primary'
       ? buttonVariants({ className: 'w-full min-w-[11rem] sm:w-auto' })
-      : 'inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-[var(--hafta-700)] underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35';
+      : 'inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-[var(--hafta-700)] underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring';
 
   if (action.external) {
     return (

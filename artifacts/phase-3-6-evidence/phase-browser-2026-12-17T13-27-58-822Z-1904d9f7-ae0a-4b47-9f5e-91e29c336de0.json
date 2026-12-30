@@ -1,0 +1,136 @@
+{
+  "runId": "2026-12-17T13-27-58-822Z-1904d9f7-ae0a-4b47-9f5e-91e29c336de0",
+  "scope": "browser",
+  "generatedAt": "2026-12-17T13:34:07.114Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "2b514e505db65f3bc9e87e4b5a3ca9c268bc969b7901c61525b51fbce3caa61d",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "PASS",
+      "detail": "Existing release protocol tests passed, including disposable PostgreSQL transaction failure, concurrency, partial file/database transitions, and safe resumption."
+    },
+    {
+      "name": "local-postgresql-actual",
+      "result": "PASS",
+      "detail": "Disposable PostgreSQL started on loopback; source migrated; candidate empty; migration summary=41:30."
+    },
+    {
+      "name": "isolated-node-pg-driver",
+      "result": "PASS",
+      "detail": "Isolated node-postgres connection reaches only the disposable source identity."
+    },
+    {
+      "name": "local-s3-http-runtime",
+      "result": "PASS",
+      "detail": "S3 SDK HTTP operations and object fidelity passed for 67 bytes; temporary object deleted."
+    },
+    {
+      "name": "local-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver 3.7.1 accepts a wrong SigV4 secret because its source explicitly leaves SigV4 calculation unimplemented; no auth-pass is claimed."
+    },
+    {
+      "name": "actual-next-runtime-health",
+      "result": "PASS",
+      "detail": "Isolated Next.js HTTP health 200 on port 32000; runtime project had no application .env."
+    },
+    {
+      "name": "synthetic-email-verification-official-better-auth",
+      "result": "PASS",
+      "detail": "Synthetic signed verification link was accepted by the official Better Auth endpoint; no email was dispatched."
+    },
+    {
+      "name": "source-clinical-workflow-fixture-drift",
+      "result": "PASS",
+      "detail": "Disposable patients/appointments row identity and state comparison around the actor-injected clinical fixture lifecycle: none."
+    },
+    {
+      "name": "connected-clinical-workflow-disposable-postgresql",
+      "result": "PASS",
+      "detail": "Official server actions and read services executed against the migrated disposable PostgreSQL; registration-backed intake, consent, assignment, appointment reschedule/completion, clinical assessment/progress, treatment plan, home program, document upload/download and persisted readback passed with role denial checks."
+    },
+    {
+      "name": "synthetic-better-auth-wrong-password",
+      "result": "PASS",
+      "detail": "Official Better Auth HTTP wrong-password attempt returned 401; credential values suppressed."
+    },
+    {
+      "name": "synthetic-better-auth-login-mfa",
+      "result": "PASS",
+      "detail": "Synthetic Super Admin enrolled MFA and completed a fresh Better Auth HTTP login/MFA flow; session status=200; no secret/session value recorded."
+    },
+    {
+      "name": "synthetic-authenticated-document-routes",
+      "result": "PASS",
+      "detail": "Actual document routes returned the original PDF and PNG bytes with matching MIME/SHA-256; cross-patient access returned 403."
+    },
+    {
+      "name": "source-auth-and-document-routes",
+      "result": "PASS",
+      "detail": "Source runtime has synthetic Super Admin/therapist/patients, official MFA enrollment/login, and authenticated PDF/PNG routes; only Turnstile Siteverify was mocked in the disposable runtime copy."
+    },
+    {
+      "name": "unauthenticated-session-boundary",
+      "result": "PASS",
+      "detail": "Actual isolated Better Auth HTTP session endpoint returned 200 without a session."
+    },
+    {
+      "name": "stage-05-unauthenticated-document-denial",
+      "result": "PASS",
+      "detail": "Actual isolated document route without session returned HTTP 401; no document bytes or storage object were requested."
+    },
+    {
+      "name": "stage-01-synthetic-source-fixtures",
+      "result": "PASS",
+      "detail": "Synthetic clinical, identity/MFA, PDF/PNG, historical DUMPING lease, APPROVED request with unconsumed grant, disabled schedule, and disabled freeze fixture are present before snapshot."
+    },
+    {
+      "name": "stage-02-official-full-system-backup",
+      "result": "PASS",
+      "detail": "Shared official worker completed a Full System backup; signed manifest, encrypted archive and document inventory verified."
+    },
+    {
+      "name": "phase6-synthetic-recovery-history-fixtures",
+      "result": "PASS",
+      "detail": "Twelve terminal synthetic recovery rows were added to the disposable source database for browser pagination; they are not reported as successful restores."
+    },
+    {
+      "name": "source-browser-writer-boundary",
+      "result": "FAIL",
+      "detail": "Disposable browser interval patients/appointments comparison: patients:1,appointments:1; source was sampled immediately before and after authenticated UI checks."
+    },
+    {
+      "name": "actual-authenticated-clinical-server-action-persistence",
+      "result": "FAIL",
+      "detail": "Official authenticated browser Server Action persisted exactly 0 synthetic record(s); session actor and assigned patient binding did not match."
+    },
+    {
+      "name": "phase6-authenticated-browser-walkthrough",
+      "result": "FAIL",
+      "detail": "Disposable Chrome walkthrough used five synthetic roles, 375/768/1440px viewports, dashboard routes, backup detail/schedule/calendar, and patient first-login tour; RESULT 72 PASS 1 FAIL. Screenshots remained in the private disposable temp directory and are removed during cleanup."
+    },
+    {
+      "name": "phase6-browser-acceptance-details",
+      "result": "FAIL",
+      "detail": "FAIL browser-execution-actual-authenticated-clinical-server-action-locator.waitFor: Timeout 20000ms exceeded. Call log:   - waiting for getByRole('dialog') to be visible     43 × locator "
+    },
+    {
+      "name": "full-integrated-recovery-lifecycle",
+      "result": "SKIPPED",
+      "detail": "Browser-only harness mode stopped after disposable browser acceptance; the full lifecycle evidence is retained from the immediately preceding complete run."
+    }
+  ]
+}

@@ -385,7 +385,7 @@ const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
                           title={holiday ? `${holiday.name} (${HOLIDAY_LABEL[holiday.type]})` : undefined}
                           className={cn(
                             'flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-sm transition-colors',
-                            'hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                            'hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                             isDisabled && 'cursor-not-allowed opacity-30 hover:bg-transparent',
                             isSelected && 'bg-accent font-bold text-accent-foreground',
                             !isSelected &&

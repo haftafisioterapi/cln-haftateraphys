@@ -441,7 +441,7 @@ export function PatientMedicalRecordView({
           </p>
           <Link
             href="/dashboard/appointments"
-            className="mt-4 inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--hafta-300)] px-5 text-sm font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+            className="mt-4 inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--hafta-300)] px-5 text-sm font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
           >
             Ajukan Jadwal Terapi
           </Link>
@@ -801,7 +801,7 @@ export function PatientMedicalRecordView({
                   <button
                     type="button"
                     onClick={() => openSession(selectedRecord)}
-                    className="tap-target mt-3 -ml-2.5 inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                    className="tap-target mt-3 -ml-2.5 inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                   >
                     Lihat catatan lengkap
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -831,7 +831,7 @@ export function PatientMedicalRecordView({
                               setActiveMarkerId(id);
                             }}
                             className={cn(
-                              'tap-target inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border pl-1.5 pr-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                              'tap-target inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border pl-1.5 pr-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                               isActive
                                 ? 'border-transparent bg-[var(--hafta-950)] text-white'
                                 : 'border-border text-foreground hover:bg-accent',
@@ -879,7 +879,7 @@ export function PatientMedicalRecordView({
                     aria-label="Perluas Perjalanan Pemulihan"
                     title="Perluas"
                     onClick={() => setWorkspaceExpanded(true)}
-                    className="tap-target flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                    className="tap-target flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                   >
                     <Maximize2 className="h-4 w-4" />
                   </button>
@@ -906,7 +906,7 @@ export function PatientMedicalRecordView({
                     <button
                       type="button"
                       onClick={() => setProgramOpen(true)}
-                      className="tap-target inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                      className="tap-target inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                     >
                       Semua
                       <ChevronRight className="h-3.5 w-3.5" />
@@ -1118,7 +1118,7 @@ export function PatientMedicalRecordView({
                 <button
                   type="button"
                   onClick={() => openSession(record)}
-                  className="flex w-full cursor-pointer items-center gap-3 touch-manipulation py-3 text-left transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                  className="flex w-full cursor-pointer items-center gap-3 touch-manipulation py-3 text-left transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                 >
                   <span className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl bg-[var(--hafta-50)]">
                     <span className="text-sm font-semibold leading-none tabular-nums text-foreground">

@@ -6,10 +6,22 @@ import {
   isCancellable,
   isTerminal,
   nextRetryAt,
+  getRestoredSnapshotJobStatus,
+  RESTORED_SNAPSHOT_RESTORE_TRANSITIONS,
   retryDelayMs,
 } from '@/lib/backup/state';
 
 describe('backup job state machine', () => {
+  it('terminalizes historical snapshot work without forging completion', () => {
+    expect(getRestoredSnapshotJobStatus('QUEUED')).toBe('CANCELLED');
+    expect(getRestoredSnapshotJobStatus('DUMPING')).toBe('FAILED');
+    expect(getRestoredSnapshotJobStatus('CANCEL_REQUESTED')).toBe('CANCELLED');
+    expect(getRestoredSnapshotJobStatus('COMPLETED')).toBeNull();
+    expect(RESTORED_SNAPSHOT_RESTORE_TRANSITIONS).toEqual({
+      REQUESTED: 'CANCELLED', APPROVED: 'REVOKED', RUNNING: 'CANCELLED',
+    });
+  });
+
   it('allows the documented happy path', () => {
     const path = ['QUEUED', 'PROCESSING', 'DUMPING', 'ENCRYPTING', 'UPLOADING', 'VERIFYING', 'COMPLETED'] as const;
     for (let index = 0; index < path.length - 1; index += 1) {

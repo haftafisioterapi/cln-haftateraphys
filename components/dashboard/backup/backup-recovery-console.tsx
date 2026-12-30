@@ -32,15 +32,18 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
   const [detailOpen, setDetailOpen] = useState(false);
 
   const hasActiveJob = Boolean(
-    props.overview?.counts.active || props.history?.items.some((job) => job.canCancel || job.status === 'CANCEL_REQUESTED'),
+    props.overview?.counts.active ||
+    props.schedules.some((schedule) => schedule.jobStatus) ||
+    props.restores.some((restore) => restore.kind === 'TEST' && ['REQUESTED', 'RUNNING'].includes(restore.status)) ||
+    props.history?.items.some((job) => job.canCancel || job.status === 'CANCEL_REQUESTED'),
   );
   useEffect(() => {
-    if (!hasActiveJob || createOpen || detailOpen) return;
+    if ((!hasActiveJob && props.tab !== 'schedule') || createOpen || detailOpen) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') router.refresh();
-    }, 15_000);
+    }, hasActiveJob ? 15_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [hasActiveJob, createOpen, detailOpen, router]);
+  }, [hasActiveJob, createOpen, detailOpen, router, props.tab]);
 
   const activeTab = ['overview', 'history', 'schedule', 'recovery', 'activity'].includes(props.tab)
     ? props.tab
@@ -102,7 +105,7 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
                 <TabsTrigger
                   key={item.value}
                   value={item.value}
-                  className="h-9 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-bold text-muted-foreground data-[state=active]:bg-hafta-org-400 data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-xs"
+                  className="h-9 shrink-0 cursor-pointer gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-bold text-muted-foreground data-[state=active]:bg-hafta-org-400 data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-xs"
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   {item.label}
@@ -138,10 +141,14 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
           {props.overview && <BackupRecoveryPanel
             overview={props.overview}
             restores={props.restores}
+            recoveryHistory={props.recoveryHistory}
             verifiedBackups={props.verifiedBackups}
             permissions={props.permissions}
-            testRestoreEnabled={props.testRestoreEnabled}
+            productionRecoveryAvailable={props.productionRecoveryAvailable}
+            testRestoreAvailability={props.testRestoreAvailability}
             currentUserId={props.currentUserId}
+            emergencyControl={props.emergencyControl}
+            recoveryQuarantine={props.recoveryQuarantine}
           />}
         </TabsContent>
 

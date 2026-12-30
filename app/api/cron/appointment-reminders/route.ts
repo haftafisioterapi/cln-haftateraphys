@@ -1,3 +1,4 @@
+import { isRecoveryWriteBlocked, recoveryFreezeResponse } from '@/lib/maintenance';
 import { NextResponse } from 'next/server';
 import { and, eq, gte, inArray, lt } from 'drizzle-orm';
 import { getDb } from '@/db';
@@ -22,6 +23,7 @@ function formatDateLabel(key: string) {
 }
 
 export async function GET(request: Request) {
+  if (await isRecoveryWriteBlocked()) return recoveryFreezeResponse();
   const secret = process.env.CRON_SECRET?.trim();
   const authorization = request.headers.get('authorization');
   if (!secret || authorization !== `Bearer ${secret}`) {

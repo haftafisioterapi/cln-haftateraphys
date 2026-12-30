@@ -19,7 +19,7 @@ function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
       data-slot="switch"
       className={cn(
         'tap-target relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-[var(--hafta-200)] p-0.5 transition-colors outline-none',
-        'hover:bg-[var(--hafta-300)]/70 focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+        'hover:bg-[var(--hafta-300)]/70 focus-visible:ring-4 focus-visible:ring-input-ring',
         'data-checked:bg-[var(--hafta-300)] data-checked:hover:bg-[var(--hafta-400)]',
         'data-disabled:cursor-not-allowed data-disabled:opacity-50',
         className,

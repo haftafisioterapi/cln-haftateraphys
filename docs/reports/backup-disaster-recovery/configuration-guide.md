@@ -71,10 +71,10 @@ status paket belum diaudit pada environment ini.
 
 ### Bucket backup terpisah
 
-1. Cloudflare Dashboard → R2 → Create bucket: `haftafisio-backups`.
+1. Cloudflare Dashboard → R2 → Create bucket: `haftafisio-db-backups`.
 2. Pastikan **Private**; jangan aktifkan Public Development URL atau custom domain.
 3. Buat API token R2 khusus dengan **Object Read & Write**, dibatasi hanya ke
-   bucket `haftafisio-backups`.
+   bucket `haftafisio-db-backups`.
 4. Buat token kedua untuk bucket dokumen `haftafisio-documents` (jika belum ada),
    dibatasi hanya ke bucket tersebut. Token dokumen **tidak** boleh mengakses
    bucket backup.
@@ -85,7 +85,7 @@ status paket belum diaudit pada environment ini.
 BACKUP_R2_ACCOUNT_ID=<account-id>
 BACKUP_R2_ACCESS_KEY_ID=<backup-token-key>
 BACKUP_R2_SECRET_ACCESS_KEY=<backup-token-secret>
-BACKUP_R2_BUCKET_NAME=haftafisio-backups
+BACKUP_R2_BUCKET_NAME=haftafisio-db-backups
 # Opsional; default https://<account>.r2.cloudflarestorage.com
 BACKUP_R2_ENDPOINT=
 ```
@@ -184,7 +184,7 @@ Endpoint:
 
 ```text
 GET/POST /api/cron/backup-scheduler
-Authorization: Bearer <CRON_SECRET atau BACKUP_WORKER_AUTH_SECRET>
+Authorization: Bearer <CRON_SECRET>
 ```
 
 Panggil setiap 15–60 menit dari cron eksternal (GitHub Actions, Cloudflare Cron,
@@ -195,38 +195,135 @@ Jadwal default dibuat nonaktif. Aktifkan dari tab **Jadwal Backup** setelah
 meninjau worker, bucket, key, dan retensi. Waktu mengikuti `Asia/Jakarta` dan
 disimpan UTC.
 
-## 6. Test restore terisolasi
+## 6. Uji pemulihan terisolasi
 
-1. Buat Neon branch/database terpisah dari production.
-2. Buat role yang dapat membuat schema/tabel pada target.
-3. Set pada aplikasi uji dan worker yang memproses antrean lingkungan uji itu:
+| Tipe backup | Komponen yang diuji | Konfigurasi wajib |
+| --- | --- | --- |
+| Database | Database Neon | Target database uji |
+| Dokumen | Dokumen R2 | Bucket uji R2 |
+| Sistem lengkap | Database, dokumen, dan referensi dokumen pada database hasil restore | Kedua target |
 
-```env
-BACKUP_TEST_RESTORE_ENABLED=true
-BACKUP_TEST_DATABASE_URL=postgresql://<user>:<password>@<isolated-host>/<isolated-db>?sslmode=require
-```
+Aktifkan `BACKUP_TEST_RESTORE_ENABLED=true` pada aplikasi uji dan worker yang
+memproses antrean yang sama. Semua variabel tetap server-only. Konfigurasi
+target yang berubah setelah permintaan dibuat mengharuskan pengajuan baru.
 
-4. Gunakan endpoint langsung dari branch terisolasi dengan data sintetis. Guard
-   worker menolak target dengan host/port/database yang sama, termasuk jika
-   aplikasi memakai alias pooler Neon untuk host tersebut.
-5. Jalankan test restore dari UI. Worker akan:
-   - menolak backup non-VERIFIED;
-   - download + decrypt + `pg_restore --list`;
-   - restore ke target terisolasi;
-   - memeriksa tabel kritis, foreign key, sequence, jumlah user;
-   - mencatat hasil di `backup_restores` dan audit.
-6. Hapus branch/database uji setelah drill sesuai kebijakan.
+Aplikasi, verifier, dan worker memakai urutan pemuatan environment Next.js.
+Samakan `NODE_ENV` dan konfigurasi proses. Untuk memakai endpoint R2 bawaan,
+set `R2_ENDPOINT=` tanpa kutip tambahan. Endpoint HTTPS eksplisit harus berupa
+origin R2 resmi untuk akun dan yurisdiksi bucket.
 
-## 7. Production recovery
+Pemeriksaan `ENCRYPTION` pada verifier memvalidasi keyring aktif. Dashboard
+juga memeriksa kunci yang dibutuhkan backup terpilih dari manifest bertanda tangan.
+Jika record lama belum mencatat ID kunci, aplikasi memakai metadata artefak R2
+atau membaca header envelope untuk objek dokumen lama. Uji pemulihan masih
+memverifikasi payload secara kriptografis. Pertahankan kunci yang tercatat dalam
+artefak lama pada `BACKUP_ENCRYPTION_KEYS` selama artefak itu masih dibutuhkan.
 
-Tidak ada one-click production restore. Alur:
+Status uji nonaktif dan target belum lengkap muncul terpisah dari status enkripsi.
+Uji database memerlukan URL database uji dan identitas allowlist. Uji dokumen
+memerlukan seluruh konfigurasi bucket uji berikut. Uji sistem lengkap memerlukan
+kedua target. Di Ringkasan, titik pemulihan database berasal dari waktu snapshot
+backup database atau sistem lengkap yang memenuhi pemeriksaan sumber. Waktu
+selesainya backup dan waktu drill berhasil ditampilkan terpisah.
 
-request → validasi eligibility → approval Superadmin kedua → maintenance window →
-safety backup → restore ke target baru → verifikasi → cutover approval → cutover →
-post-verification.
+### Target database
 
-Jika hanya ada satu Superadmin, jangan hapus syarat approval secara diam-diam.
-Gunakan compensating control tertulis dan emergency procedure (lihat runbook).
+1. Di Neon, pilih project uji terpisah seperti `hafta-restore-test`. Buat branch dan
+   database khusus drill. Salin endpoint **langsung**, matikan opsi pooled di
+   dialog koneksi, lalu buat role yang dapat membuat dan mengganti objek schema
+   pada database uji. Batasi akses role ke project uji tersebut.
+2. Set `BACKUP_TEST_DATABASE_URL` dengan URL koneksi target dan SSL.
+   Set `BACKUP_TEST_DATABASE_TARGET` dengan identitas
+   `<endpoint-neon-langsung>:5432/<nama-database>`, tanpa username atau password.
+3. Pastikan `DATABASE_URL` aplikasi dan variasi direct/unpooled yang dipakai
+   mencatat endpoint aplikasi sebenarnya. Worker menolak endpoint yang sama
+   sekalipun nama database berbeda atau aplikasi memakai alias pooler.
+4. Pasang `pg_dump`, `pg_restore`, dan `psql` kompatibel pada worker. Restore
+   memakai sertifikat sistem dengan verifikasi hostname. Siapkan volume temp
+   terenkripsi dengan ruang untuk artefak, dump, dan SQL sementara.
+
+Backup baru memakai snapshot transaksi yang sama untuk dump dan fingerprint
+tabel aplikasi di schema `public`. Worker membandingkan definisi tabel, kolom,
+constraint, jumlah baris, dan fingerprint isi. Jumlah sequence schema `public`
+dibandingkan dengan inventaris arsip. Ini belum membuktikan nilai sequence
+satu per satu, role database, atau konfigurasi Neon. Arsip lama tetap dapat
+dipulihkan. Bukti fingerprint snapshot hanya tersedia pada backup yang
+merekamnya.
+
+### Target dokumen
+
+1. Di Cloudflare R2, buat bucket privat khusus drill, misalnya
+   `haftafisio-restore-test`. Biarkan Public Development URL dan Custom Domain
+   nonaktif. Jangan gunakan bucket itu pada konfigurasi aplikasi pasien.
+2. Di **Manage R2 API Tokens**, buat token **Object Read & Write** dengan
+   cakupan hanya untuk bucket uji. Simpan access key dan secret di pengelola
+   secret. Gunakan token terpisah untuk bucket dokumen sumber dan bucket backup.
+3. Set `BACKUP_TEST_R2_ACCOUNT_ID`, `BACKUP_TEST_R2_ACCESS_KEY_ID`,
+   `BACKUP_TEST_R2_SECRET_ACCESS_KEY`, dan `BACKUP_TEST_R2_BUCKET_NAME`.
+   Set `BACKUP_TEST_R2_TARGET` ke `<account-id>/<nama-bucket-uji>`.
+   `BACKUP_TEST_R2_ENDPOINT` opsional untuk bucket default. Bucket regional
+   memerlukan origin R2 yang sesuai dan identitas
+   `<account-id>/<eu|fedramp|us>/<nama-bucket-uji>`.
+4. Buat Object Lifecycle Rule untuk prefix `drills/` dengan masa simpan yang
+   disetujui pemilik data. Aktifkan pula pembersihan multipart upload yang
+   belum selesai. Drill gagal dapat menyisakan objek terisolasi untuk diperiksa
+   hingga aturan lifecycle membersihkannya.
+5. Jalankan `pnpm backup:verify-config`. Saat uji diaktifkan, Recovery, verifier,
+   dan worker menggunakan pemeriksaan yang sama. Token uji harus bisa melakukan
+   listing pada bucket uji dan menerima HTTP 403 ketika mencoba listing kedua
+   bucket operasional. Pemeriksaan ini hanya membuktikan izin listing. Verifikasi
+   cakupan token **Object Read & Write** di Cloudflare sebelum menjalankan drill
+   sintetis untuk membuktikan akses tulis dan baca kembali. [Cakupan token R2](https://developers.cloudflare.com/r2/api/tokens/)
+
+Worker hanya memakai storage R2 dari konfigurasi sumber `R2_*` untuk
+pencadangan dokumen. Tabel dokumen dipakai untuk memeriksa referensi. Listing
+ringkasan Cloudflare dapat berbeda dari listing langsung. Untuk membuktikan
+identitas artefak lama, bandingkan checksum plaintext dari manifest
+terenkripsi yang telah diverifikasi dengan checksum objek sumber yang relevan.
+
+Sistem lengkap menggabungkan hasil kedua komponen pada satu permintaan.
+Capture database dan R2 berjalan pada waktu berbeda. Kesesuaian referensi
+diperiksa pada database hasil restore, tanpa menjalankan aplikasi, cron,
+email, WhatsApp, webhook, atau pengiriman notifikasi pasien di target tersebut.
+
+### Pemeriksaan operasional
+
+Atur `APP_ENV` ke `development`, `staging`, atau `production` pada worker.
+Worker memakai metadata tersebut untuk backup baru. Nama branch Neon tidak
+menentukan lingkungan. Kunci lama dipertahankan di `BACKUP_ENCRYPTION_KEYS`
+selama artefak terkait masih disimpan.
+
+Jalankan worker kontinu dengan `pnpm backup:worker`. Gunakan pemicu cron
+terpisah untuk `/api/cron/backup-scheduler` dan simpan `CRON_SECRET` dalam
+secret manager. Ukur selang jadwal, keterlambatan cron, antrean, dan durasi
+dump, upload, serta verifikasi. Jadwal setiap enam jam sudah menghabiskan
+seluruh anggaran RPO enam jam sebelum memperhitungkan keterlambatan.
+Pantau heartbeat dan waktu setiap tahap dari data operasi sebelum menyatakan
+RPO atau RTO terpenuhi.
+
+Rujukan penyedia [token R2 dengan cakupan bucket](https://developers.cloudflare.com/r2/api/tokens/)
+dan [restore PostgreSQL 18](https://www.postgresql.org/docs/18/app-pgrestore.html).
+
+## 7. Pemulihan produksi
+
+`BACKUP_RECOVERY_APPROVAL_POLICY=DUAL_APPROVAL` adalah default. Catat backup
+sumber, identitas target cutover dari runbook, dampak, dan alasan. Super Admin
+lain harus meninjau permintaan. Permintaan lama tanpa identitas target dapat
+ditarik oleh pemohon. Persetujuan tersebut mencatat persetujuan administratif,
+sementara cutover tetap mengikuti runbook dan langkah verifikasi operasional.
+
+Pemohon dapat membuka **Pemulihan → Riwayat recovery → Tarik permintaan**,
+mengisi alasan minimal sepuluh karakter, dan mengonfirmasi. Hanya permintaan
+produksi yang masih menunggu persetujuan dapat ditarik. Status dan audit
+disimpan dalam transaksi yang sama.
+
+Mode darurat admin tunggal dinonaktifkan. Nilai konfigurasi lain memblokir
+pengajuan dan persetujuan produksi. MFA pada login staf belum memberikan
+bukti re-autentikasi yang terikat ke ID permintaan, backup, dan target serta
+dapat dikonsumsi sekali dengan kedaluwarsa. Sebelum mengaktifkan mode darurat,
+pemilik harus menyetujui kebijakan, mekanisme step-up kuat, konfirmasi target
+dan dampak, backup pengaman, maintenance window, prosedur rollback, audit,
+serta notifikasi aktivasi. Terapkan melalui persetujuan kebijakan terpisah.
 
 ## 8. Deployment checklist
 
@@ -235,7 +332,7 @@ Gunakan compensating control tertulis dan emergency procedure (lihat runbook).
 - [ ] `R2_*` dokumen tetap berfungsi.
 - [ ] Key enkripsi tersimpan di secret manager + salinan recovery offline.
 - [ ] `DIRECT_URL` unpooled, bukan `-pooler`.
-- [ ] `pg_dump`/`pg_restore` tersedia di worker.
+- [ ] `pg_dump`, `pg_restore`, dan `psql` tersedia di worker.
 - [ ] Worker berjalan dan heartbeat muncul.
 - [ ] Cron scheduler memanggil endpoint dan heartbeat muncul.
 - [ ] Manual backup menghasilkan backup VERIFIED.

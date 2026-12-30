@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, Loader2, Play, Plus, Settings2 } from 'lucide-react';
+import { CalendarClock, Loader2, Play, Plus, Settings2, Trash2 } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
@@ -15,10 +15,11 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import { runSchedulerAction, saveScheduleAction, toggleScheduleAction } from '@/server/actions/backup';
+import { deleteScheduleAction, runSchedulerAction, saveScheduleAction, toggleScheduleAction } from '@/server/actions/backup';
 import type { BackupRetentionPolicy } from '@/lib/backup/retention';
 import { formatDateTime } from './backup-format';
-import { HealthBadge, TYPE_LABEL } from './backup-status-badge';
+import { computeScheduleHealth } from '@/lib/backup/readiness';
+import { BackupTypeIcon, HealthBadge, JobStatusBadge, StatusBadge, TYPE_LABEL } from './backup-status-badge';
 import type { BackupPermissions, BackupScheduleView } from './types';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import { Label } from '@/components/ui/label';
 import { BackupRetentionPanel } from './backup-retention-panel';
 
 const FREQUENCY_LABEL: Record<string, string> = {
+  EVERY_4_HOURS: 'Setiap 4 jam',
   EVERY_6_HOURS: 'Setiap 6 jam',
   EVERY_12_HOURS: 'Setiap 12 jam',
   DAILY: 'Setiap hari',
@@ -36,12 +38,13 @@ const FREQUENCY_LABEL: Record<string, string> = {
 };
 
 const TYPE_OPTIONS = [
-  { value: 'DATABASE', label: 'Database' },
-  { value: 'DOCUMENTS', label: 'Dokumen' },
-  { value: 'FULL_SYSTEM', label: TYPE_LABEL.FULL_SYSTEM },
+  { value: 'DATABASE', label: 'Database', icon: <BackupTypeIcon type="DATABASE" /> },
+  { value: 'DOCUMENTS', label: 'Dokumen', icon: <BackupTypeIcon type="DOCUMENTS" /> },
+  { value: 'FULL_SYSTEM', label: TYPE_LABEL.FULL_SYSTEM, icon: <BackupTypeIcon type="FULL_SYSTEM" /> },
 ];
 
 const FREQUENCY_OPTIONS = [
+  { value: 'EVERY_4_HOURS', label: 'Setiap 4 jam' },
   { value: 'EVERY_6_HOURS', label: 'Setiap 6 jam' },
   { value: 'EVERY_12_HOURS', label: 'Setiap 12 jam' },
   { value: 'DAILY', label: 'Setiap hari' },
@@ -113,6 +116,7 @@ export function BackupSchedulePanel({
   const [form, setForm] = useState<ScheduleFormState>(EMPTY_FORM);
   const [toggleTarget, setToggleTarget] = useState<BackupScheduleView | null>(null);
   const [savingToggle, setSavingToggle] = useState<BackupScheduleView | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BackupScheduleView | null>(null);
   const toggleInFlight = useRef(false);
   const [confirmedToggles, setConfirmedToggles] = useState<
     Record<string, Pick<BackupScheduleView, 'enabled' | 'nextRunAt' | 'updatedAt'>>
@@ -186,6 +190,22 @@ export function BackupSchedulePanel({
     }
   }
 
+  function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    startTransition(async () => {
+      const result = await deleteScheduleAction({ id: target.id, updatedAt: target.updatedAt });
+      if (!result.ok) {
+        showToast('error', result.error);
+        if (result.code === 'SCHEDULE_CHANGED') router.refresh();
+        return;
+      }
+      setDeleteTarget(null);
+      showToast('success', 'Jadwal dihapus. Riwayat backup dan audit tetap tersimpan.');
+      router.refresh();
+    });
+  }
+
   function runScheduler() {
     startTransition(async () => {
       const result = await runSchedulerAction();
@@ -241,26 +261,39 @@ export function BackupSchedulePanel({
               const saving = savingToggle?.id === row.id ? savingToggle : null;
               const changing = proposed ?? saving;
               const enabled = changing ? !changing.enabled : schedule.enabled;
+              const health = computeScheduleHealth(
+                schedule.nextRunAt ? new Date(schedule.nextRunAt) : null,
+                new Date(schedule.checkedAt),
+                schedule.enabled,
+              );
               return (
                 <li key={schedule.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="truncate text-sm font-bold text-[var(--hafta-ink)]">{schedule.name}</p>
-                        <HealthBadge status={enabled ? 'ENABLED' : 'DISABLED'} />
+                        <HealthBadge status={schedule.enabled ? 'ENABLED' : 'DISABLED'} />
+                        {schedule.jobStatus ? (
+                          <JobStatusBadge status={schedule.jobStatus} />
+                        ) : health === 'DUE' ? (
+                          <StatusBadge tone="warning" icon="clock">Menunggu scheduler</StatusBadge>
+                        ) : health === 'MISSED' ? (
+                          <StatusBadge tone="danger" icon="alert">Jadwal terlewat</StatusBadge>
+                        ) : schedule.enabled ? <HealthBadge status={health} /> : null}
                         <Badge variant="outline">{TYPE_LABEL[schedule.type] ?? schedule.type}</Badge>
                       </div>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {FREQUENCY_LABEL[schedule.frequency] ?? schedule.frequency} • pukul{' '}
-                        {String(schedule.hour).padStart(2, '0')}:00 WIB
+                        {FREQUENCY_LABEL[schedule.frequency] ?? schedule.frequency}
                         {schedule.frequency === 'WEEKLY' ? ` • ${WEEKDAYS[schedule.weekday]?.label ?? ''}` : ''}
+                        {schedule.hours.length
+                          ? ` • ${schedule.hours.map((hour) => HOURS[hour].label.slice(0, 5)).join(', ')} WIB`
+                          : schedule.frequency !== 'CUSTOM_CRON' && ` • pukul ${HOURS[schedule.hour].label}`}
                       </p>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        Berikutnya:{' '}
                         {changing
                           ? 'Menunggu perubahan'
-                          : schedule.nextRunAt
-                            ? formatDateTime(schedule.nextRunAt)
+                          : schedule.enabled && schedule.nextRunAt
+                            ? `${health === 'SCHEDULED' ? 'Berikutnya' : 'Jatuh tempo'}: ${formatDateTime(schedule.nextRunAt)}`
                             : 'Tidak dijadwalkan'}{' '}
                         • Scheduler terakhir memproses:{' '}
                         {schedule.lastRunAt ? formatDateTime(schedule.lastRunAt) : 'belum pernah'}
@@ -289,6 +322,10 @@ export function BackupSchedulePanel({
                         >
                           <Settings2 className="h-3.5 w-3.5" /> Ubah
                         </Button>
+                        <Button type="button" variant="outline" aria-label={`Hapus jadwal ${schedule.name}`}
+                          onClick={() => setDeleteTarget(schedule)} disabled={pending || !!savingToggle}>
+                          <Trash2 className="h-3.5 w-3.5" /><span className="sr-only sm:not-sr-only">Hapus</span>
+                        </Button>
                       </div>
                     ) : null}
                   </div>
@@ -314,6 +351,18 @@ export function BackupSchedulePanel({
         variant={toggleTarget?.enabled ? 'destructive' : 'default'}
         onConfirm={confirmToggle}
         onCancel={() => setToggleTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Hapus jadwal backup?"
+        description={`Jadwal “${deleteTarget?.name ?? ''}” akan dihapus. Backup yang sudah dibuat dan audit history tidak akan dihapus. Jadwal dengan job aktif akan ditolak oleh server.`}
+        confirmLabel="Hapus jadwal"
+        cancelLabel="Batal"
+        variant="destructive"
+        pending={pending}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
 
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
@@ -346,6 +395,7 @@ export function BackupSchedulePanel({
                   value={form.type}
                   onChange={(value) => setForm((current) => ({ ...current, type: value }))}
                   options={TYPE_OPTIONS}
+                  menuClassName="[&_[role=option]>:first-child]:flex [&_[role=option]>:first-child]:items-center [&_[role=option]>:first-child]:gap-2"
                   disabled={pending}
                 />
               </div>

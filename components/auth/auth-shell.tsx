@@ -31,6 +31,13 @@ const slides = [
 ];
 
 const SLIDE_DURATION_MS = 6500;
+const MFA_NAVIGATION_EVENT = 'hafta:auth-mfa-navigation';
+
+export function setAuthShellMfaActive(active: boolean) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(MFA_NAVIGATION_EVENT, { detail: active }));
+  }
+}
 
 interface AuthShellProps {
   children: ReactNode;
@@ -45,6 +52,7 @@ export function AuthShell({
   backLabel = 'Kembali ke Beranda',
 }: AuthShellProps) {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [mfaActive, setMfaActive] = useState(false);
   // Pause otomatis saat pengguna memilih slide atau mengaktifkan reduced motion.
   const [isPaused, setIsPaused] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -58,6 +66,17 @@ export function AuthShell({
 
     return () => window.clearInterval(interval);
   }, [reduceMotion, isPaused]);
+
+  useEffect(() => {
+    function handleMfaNavigation(event: Event) {
+      if (event instanceof CustomEvent && typeof event.detail === 'boolean') {
+        setMfaActive(event.detail);
+      }
+    }
+
+    window.addEventListener(MFA_NAVIGATION_EVENT, handleMfaNavigation);
+    return () => window.removeEventListener(MFA_NAVIGATION_EVENT, handleMfaNavigation);
+  }, []);
 
   const currentSlide = slides[activeSlide];
 
@@ -156,15 +175,17 @@ export function AuthShell({
       {/* ── PANEL KANAN: FORM ── */}
       <div className="relative flex min-h-dvh flex-col bg-[var(--background)] lg:bg-white">
         <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col px-4 pb-8 pt-4 sm:px-8 sm:pt-8 lg:justify-center lg:px-6 lg:pb-14 lg:pt-10">
-          <nav className="mb-3 sm:mb-5">
-            <Link
-              href={backHref}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-xs font-medium text-stone-600 transition-colors hover:text-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-200)]/40 sm:text-sm"
-            >
-              <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
-              <span>{backLabel}</span>
-            </Link>
-          </nav>
+          {!mfaActive ? (
+            <nav className="mb-3 sm:mb-5">
+              <Link
+                href={backHref}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-xs font-medium text-stone-600 transition-colors hover:text-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-200)]/40 sm:text-sm"
+              >
+                <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+                <span>{backLabel}</span>
+              </Link>
+            </nav>
+          ) : null}
 
           <main className="flex-1 rounded-2xl border border-stone-200/90 bg-white px-5 py-6 shadow-[0_1px_2px_rgba(24,23,0,0.04)] sm:rounded-3xl sm:px-7 sm:py-8 lg:flex-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
             {children}

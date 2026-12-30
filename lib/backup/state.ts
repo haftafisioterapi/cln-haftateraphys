@@ -13,6 +13,28 @@ export type BackupJobStatus =
   | 'CANCEL_REQUESTED'
   | 'CANCELLED';
 
+/** Legal terminalization for transient state restored from an older snapshot. */
+export const RESTORED_SNAPSHOT_JOB_TRANSITIONS: Partial<Record<BackupJobStatus, BackupJobStatus>> = {
+  QUEUED: 'CANCELLED',
+  PROCESSING: 'FAILED',
+  DUMPING: 'FAILED',
+  COMPRESSING: 'FAILED',
+  ENCRYPTING: 'FAILED',
+  UPLOADING: 'FAILED',
+  VERIFYING: 'FAILED',
+  CANCEL_REQUESTED: 'CANCELLED',
+};
+
+export const RESTORED_SNAPSHOT_RESTORE_TRANSITIONS = {
+  REQUESTED: 'CANCELLED',
+  APPROVED: 'REVOKED',
+  RUNNING: 'CANCELLED',
+} as const;
+
+export function getRestoredSnapshotJobStatus(status: BackupJobStatus): BackupJobStatus | null {
+  return RESTORED_SNAPSHOT_JOB_TRANSITIONS[status] ?? null;
+}
+
 export const BACKUP_JOB_STATUSES: readonly BackupJobStatus[] = [
   'QUEUED',
   'PROCESSING',

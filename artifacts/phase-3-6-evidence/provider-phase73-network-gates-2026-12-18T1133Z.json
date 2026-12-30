@@ -1,0 +1,25 @@
+{
+  "runId": "provider-phase73-network-gates-2026-12-18T1133Z",
+  "recordedAtUtc": "2026-12-18T11:33:19Z",
+  "source": {
+    "repository": "cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeTrackedDiffSha256": "5c5df77bd1a2c7e37463897758db83f711fa018d0ff2ec5399d0249cb0d97eed",
+    "pnpmLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "scope": "read-only DNS reachability for explicit isolated target R2 configuration; no provider request",
+  "r2": {
+    "endpointHost": "232219117ba85401d6ea14ec7bc7d5fe.r2.cloudflarestorage.com",
+    "dns": "ENOTFOUND",
+    "sigv4RequestIssued": false,
+    "putGetHeadList": false,
+    "timeoutRetry": "NOT_EXECUTED",
+    "sourceInspection": "R2 operations define AbortSignal timeout; r2-migration has bounded configured retry loop; provider behavior unproven"
+  },
+  "operations": {
+    "credentialsPrinted": false,
+    "bucketMutated": false,
+    "operationalEnvironmentUsed": false
+  }
+}

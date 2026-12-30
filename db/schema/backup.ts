@@ -67,6 +67,7 @@ export const backupRestoreStatusEnum = pgEnum('backup_restore_status', [
   'COMPLETED',
   'FAILED',
   'CANCELLED',
+  'REVOKED',
 ]);
 
 export const backupScheduleFrequencyEnum = pgEnum('backup_schedule_frequency', [
@@ -75,6 +76,7 @@ export const backupScheduleFrequencyEnum = pgEnum('backup_schedule_frequency', [
   'DAILY',
   'WEEKLY',
   'CUSTOM_CRON',
+  'EVERY_4_HOURS',
 ]);
 
 export const backupJobs = pgTable(

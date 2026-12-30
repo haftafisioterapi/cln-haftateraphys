@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { computeRecoveryReadiness, computeScheduleHealth } from '@/lib/backup/readiness';
+import { computeRecoveryReadiness, computeScheduleHealth, evaluateRecoveryPointRpo } from '@/lib/backup/readiness';
 import { applyRetentionPolicy, selectDeletableBackups, DEFAULT_RETENTION_POLICY } from '@/lib/backup/retention';
 import type { BackupJob } from '@/lib/backup/jobs';
 
@@ -83,6 +83,7 @@ describe('recovery readiness', () => {
     latestVerifiedAt: new Date('2026-12-12T09:00:00Z'),
     latestTestRestoreAt: new Date('2026-12-01T00:00:00Z'),
     latestTestRestoreStatus: 'COMPLETED' as const,
+    testRestoreTargetReady: true,
     rpoHours: 6,
     testRestoreMaxAgeDays: 31,
     storageAvailable: true,
@@ -125,6 +126,20 @@ describe('recovery readiness', () => {
     ).toBe('WARNING');
   });
 
+  it('rejects future recovery timestamps as ineligible for freshness and RPO', () => {
+    const result = computeRecoveryReadiness({ ...base, latestVerifiedAt: new Date(NOW.getTime() + 1_000) });
+    expect(result.status).toBe('CRITICAL');
+    expect(result.reasons.join(' ')).toContain('masa depan');
+  });
+
+  it('requires explicit emergency authorization for stale recovery points while rejecting future timestamps', () => {
+    const stale = new Date(NOW.getTime() - 7 * 3_600_000);
+    expect(evaluateRecoveryPointRpo({ recoveryPointAt: stale, now: NOW, rpoHours: 6 }).code).toBe('RPO_EXCEEDED');
+    expect(evaluateRecoveryPointRpo({ recoveryPointAt: stale, now: NOW, rpoHours: 6, acceptEmergencyException: true }))
+      .toMatchObject({ eligible: true, code: 'EMERGENCY_RPO_EXCEPTION' });
+    expect(evaluateRecoveryPointRpo({ recoveryPointAt: new Date(NOW.getTime() + 1), now: NOW, rpoHours: 6 }).eligible).toBe(false);
+  });
+
   it('returns WARNING without a recent successful test restore', () => {
     expect(computeRecoveryReadiness({ ...base, latestTestRestoreAt: null }).status).toBe('WARNING');
     expect(
@@ -135,6 +150,18 @@ describe('recovery readiness', () => {
     ).toBe('WARNING');
   });
 
+  it('does not treat a historical restore as readiness when the current isolated target is unavailable', () => {
+    const result = computeRecoveryReadiness({ ...base, testRestoreTargetReady: false });
+    expect(result.status).toBe('WARNING');
+    expect(result.reasons.join(' ')).toContain('hasil historis tidak membuktikan');
+  });
+
+  it('rejects future test restore timestamps', () => {
+    const result = computeRecoveryReadiness({ ...base, latestTestRestoreAt: new Date(NOW.getTime() + 1_000) });
+    expect(result.status).toBe('WARNING');
+    expect(result.reasons.join(' ')).toContain('test restore berada di masa depan');
+  });
+
   it('only returns VERIFIED with fresh backup, test restore, worker and scheduler', () => {
     expect(computeRecoveryReadiness(base).status).toBe('VERIFIED');
     expect(computeRecoveryReadiness({ ...base, workerHealthy: false }).status).toBe('WARNING');
@@ -143,6 +170,8 @@ describe('recovery readiness', () => {
 
   it('computes schedule health without pretending a missed schedule is healthy', () => {
     expect(computeScheduleHealth(null, NOW, true)).toBe('UNKNOWN');
+    expect(computeScheduleHealth(NOW, NOW, true)).toBe('DUE');
+    expect(computeScheduleHealth(new Date(NOW.getTime() - 3600_000), NOW, true)).toBe('DUE');
     expect(computeScheduleHealth(NOW, NOW, false)).toBe('DISABLED');
     expect(computeScheduleHealth(new Date(NOW.getTime() + 3600_000), NOW, true)).toBe('SCHEDULED');
     expect(computeScheduleHealth(new Date(NOW.getTime() - 60_000), NOW, true)).toBe('DUE');

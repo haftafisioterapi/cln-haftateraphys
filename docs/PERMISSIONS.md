@@ -102,7 +102,7 @@ Default = DENY.
 - `backup:retention:manage`
 - `backup:delete`
 - `backup:restore:test`
-- `backup:restore:request`
+- `backup:restore:request` termasuk menarik permintaan produksi sendiri yang masih menunggu persetujuan.
 - `backup:restore:approve`
 - `backup:restore:production`
 - `backup:audit:view`

@@ -151,7 +151,7 @@ function MedicalRecordCard({
               type="button"
               onClick={() => onPrint(record)}
               aria-label="Cetak atau unduh rekam medis"
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11px] font-semibold text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11px] font-semibold text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
             >
               <Printer className="h-3.5 w-3.5 shrink-0" />
               <span className="whitespace-nowrap">Cetak/Unduh</span>

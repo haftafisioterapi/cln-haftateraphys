@@ -38,7 +38,7 @@ export const downloadBackupSchema = z.object({
   jobId: z.string().uuid('ID backup tidak valid.'),
 });
 
-export const scheduleFrequencySchema = z.enum(['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
+export const scheduleFrequencySchema = z.enum(['EVERY_4_HOURS', 'EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
 
 export const saveScheduleSchema = z.object({
   id: z.string().uuid().optional(),
@@ -60,6 +60,11 @@ export const toggleScheduleSchema = z.object({
   enabled: z.boolean(),
   updatedAt: z.string().datetime(),
   acknowledgeActivation: z.boolean().optional().default(false),
+});
+
+export const deleteScheduleSchema = z.object({
+  id: z.string().uuid(),
+  updatedAt: z.string().datetime(),
 });
 
 export const RETENTION_LIMITS = {
@@ -87,14 +92,25 @@ export const runRetentionSchema = z.object({
 export const restoreRequestSchema = z.object({
   backupJobId: z.string().uuid(),
   kind: z.enum(['TEST', 'PRODUCTION']),
+  targetIdentifier: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,79}$/,
+    'Gunakan identitas target 3–80 karakter berupa huruf, angka, tanda hubung, atau garis bawah.').optional(),
   reason: z.string().trim().min(10, 'Alasan minimal 10 karakter.').max(500),
   idempotencyKey: z.string().trim().min(16).max(128),
 });
 
 export const restoreDecisionSchema = z.object({
   restoreId: z.string().uuid(),
-  decision: z.enum(['APPROVE', 'REJECT']),
+  decision: z.enum(['APPROVE', 'REJECT', 'CANCEL']),
   reason: z.string().trim().max(500).optional().default(''),
+}).refine(({ decision, reason }) => decision === 'APPROVE' || reason.length >= (decision === 'CANCEL' ? 10 : 5), {
+  message: 'Isi alasan pembatalan minimal 10 karakter atau alasan penolakan minimal 5 karakter.',
+});
+
+export const revokeRestoreApprovalSchema = z.object({
+  restoreId: z.string().uuid(),
+  reason: z.string().trim().min(10, 'Alasan pencabutan minimal 10 karakter.').max(500),
+  password: z.string().min(1, 'Masukkan kata sandi untuk autentikasi ulang.').max(1024),
+  code: z.string().regex(/^\d{6}$/, 'Kode autentikator harus terdiri dari 6 digit.'),
 });
 
 export const exportHistorySchema = z.object({

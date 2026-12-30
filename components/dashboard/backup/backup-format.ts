@@ -16,6 +16,17 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   );
 }
 
+export function formatDateTimeWithSeconds(value: string | Date | null | undefined): string {
+  if (!value) return 'Tidak tersedia';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Tidak tersedia';
+  return `${new Intl.DateTimeFormat('id-ID', {
+    timeZone: TIME_ZONE,
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).format(date)} WIB`;
+}
+
 export function formatDate(value: string | Date | null | undefined): string {
   if (!value) return 'Tidak tersedia';
   const date = value instanceof Date ? value : new Date(value);

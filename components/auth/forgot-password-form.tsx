@@ -24,9 +24,8 @@ export function ForgotPasswordForm() {
 
     setError(null);
     startTransition(async () => {
-      const result = await authClient.requestPasswordReset({
+      const result = await authClient.emailOtp.requestPasswordReset({
         email,
-        redirectTo: `${window.location.origin}/reset-password`,
       });
 
       if (result?.error) {
@@ -49,14 +48,13 @@ export function ForgotPasswordForm() {
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-[var(--hafta-ink)]">Periksa email Anda</h1>
         <p className="text-sm leading-relaxed text-stone-600">
-          Jika alamat email terdaftar, kami telah mengirim tautan untuk mengatur ulang kata sandi.
-          Tautan berlaku selama 1 jam.
+          Jika alamat email terdaftar, kami telah mengirim kode untuk mengatur ulang kata sandi. Kode berlaku selama 5 menit.
         </p>
         <Link
-          href="/login"
+          href="/reset-password"
           className="inline-flex h-11 items-center justify-center rounded-xl bg-[var(--hafta-300)] px-5 text-sm font-bold text-[var(--hafta-ink)] transition-colors hover:bg-[var(--hafta-400)]"
         >
-          Kembali ke halaman masuk
+          Masukkan kode reset
         </Link>
       </div>
     );
@@ -69,7 +67,7 @@ export function ForgotPasswordForm() {
           Lupa Kata Sandi
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-stone-600">
-          Masukkan alamat email akun Anda. Kami akan mengirim tautan untuk mengatur ulang kata sandi.
+          Masukkan alamat email akun Anda. Kami akan mengirim kode untuk mengatur ulang kata sandi.
         </p>
       </div>
 
@@ -102,7 +100,7 @@ export function ForgotPasswordForm() {
           className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-ink)] transition-all duration-200 hover:bg-[var(--hafta-400)] active:scale-[0.99] disabled:pointer-events-none disabled:opacity-60"
         >
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          Kirim Tautan Reset
+          Kirim Kode Reset
         </button>
       </form>
 

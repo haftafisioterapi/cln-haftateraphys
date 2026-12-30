@@ -66,9 +66,13 @@ export function decideCopy(params: {
   sourceEtag: string | null;
   targetSize: number | null;
   targetEtag: string | null;
+  targetExists?: boolean;
   overwrite: boolean;
 }): CopyDecision {
-  if (params.targetSize === null) return 'copy';
+  if (params.targetSize === null) {
+    if (params.targetExists) return params.overwrite ? 'overwrite' : 'conflict';
+    return 'copy';
+  }
 
   const sourceEtag = normalizeEtag(params.sourceEtag);
   const targetEtag = normalizeEtag(params.targetEtag);
@@ -139,6 +143,7 @@ export async function planMigration(params: {
       sourceEtag: object.etag,
       targetSize: targetHead?.size ?? null,
       targetEtag: targetHead?.etag ?? null,
+      targetExists: targetHead !== null,
       overwrite: params.overwrite,
     });
 
@@ -189,6 +194,7 @@ async function copyOne(params: {
       sourceEtag: entry.sourceEtag,
       targetSize: targetHead.size,
       targetEtag: targetHead.etag,
+      targetExists: true,
       overwrite,
     });
     if (decision === 'skip-identical') {
@@ -251,19 +257,10 @@ async function copyOne(params: {
   if (!targetHeadAfter) {
     return { ...entry, status: 'failed', error: 'Objek target tidak ditemukan setelah salin.' };
   }
-  if (targetHeadAfter.size !== sourceBuffer.byteLength) {
-    return {
-      ...entry,
-      sourceSha256,
-      targetEtag: targetHeadAfter.etag,
-      status: 'failed',
-      error: 'Ukuran objek target berbeda dengan sumber.',
-    };
-  }
-
   const targetResponse = await getObjectFrom(target, entry.key);
-  const targetSha256 = sha256Hex(await targetResponse.arrayBuffer());
-  if (targetSha256 !== sourceSha256) {
+  const targetBuffer = await targetResponse.arrayBuffer();
+  const targetSha256 = sha256Hex(targetBuffer);
+  if (targetBuffer.byteLength !== sourceBuffer.byteLength || targetSha256 !== sourceSha256) {
     return {
       ...entry,
       sourceSha256,
@@ -341,7 +338,7 @@ export async function verifyMigration(params: {
       if (!targetHead) {
         return { ...entry, status: 'failed', error: 'Objek target hilang.' };
       }
-      if (targetHead.size !== entry.size) {
+      if (targetHead.size !== null && targetHead.size !== entry.size) {
         return {
           ...entry,
           status: 'failed',
@@ -364,8 +361,9 @@ export async function verifyMigration(params: {
         expected = expected ?? sourceHash;
       }
 
-      const targetHash = sha256Hex(await (await getObjectFrom(params.target, entry.key)).arrayBuffer());
-      if (targetHash !== expected) {
+      const targetBytes = await (await getObjectFrom(params.target, entry.key)).arrayBuffer();
+      const targetHash = sha256Hex(targetBytes);
+      if (targetBytes.byteLength !== entry.size || targetHash !== expected) {
         return {
           ...entry,
           sourceSha256: expected,

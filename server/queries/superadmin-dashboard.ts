@@ -28,12 +28,20 @@ import {
   type DataFreshness,
   type IntegrationStatus,
 } from '@/lib/observability/status';
-import { jakartaDayKey, shortDayLabel, OBSERVABILITY_TIMEZONE } from '@/lib/observability/format';
-import { getBackupOverview, type BackupOverview } from '@/server/queries/backup';
+import { formatDateTime, jakartaDayKey, shortDayLabel, OBSERVABILITY_TIMEZONE } from '@/lib/observability/format';
+import { getDatabaseHealth, getBackupOverview, type BackupOverview } from '@/server/queries/backup';
 import { getDashboardStats } from '@/server/queries/dashboard-stats';
 import { getMaintenanceFlags, decideMaintenance } from '@/lib/maintenance';
 import { listObjectsFrom, readR2ConfigFromEnv } from '@/lib/storage/r2';
-import { isEmailConfigured } from '@/lib/email/send-email';
+import { getEmailConfigurationStatus, checkBrevoDelivery, type BrevoEvidence } from '@/lib/email/send-email';
+import { checkSentryIntegration, type SentryHealthSnapshot } from '@/lib/monitoring/sentry-health';
+import {
+  getFullSystemRpoPolicyNote,
+  isBackupFailureUnrecovered,
+  resolveBackupStorageStatus,
+  resolveBackupWorkerHealth,
+  resolveEmailIntegrationStatus,
+} from '@/lib/observability/superadmin-health';
 
 /**
  * Aggregation layer Beranda Superadmin — System Control Center.
@@ -116,12 +124,14 @@ export type IntegrationHealthEntry = {
   /** Menentukan bobot terhadap status sistem keseluruhan. */
   criticality: IntegrationCriticality;
   status: IntegrationStatus;
+  statusLabel?: string;
   /** Konfigurasi lengkap bukan berarti layanan sehat — dipisah eksplisit. */
   configurationReady: boolean;
   detail: string;
   latencyMs: number | null;
   checkedAt: string | null;
   stale: boolean;
+  quiet?: boolean;
   action: { label: string; href: string } | null;
 };
 
@@ -152,7 +162,14 @@ const HEALTH_SUCCESS_TTL_MS = 60_000;
 /** Kegagalan di-cache lebih singkat agar gangguan transien tidak menempel lama. */
 const HEALTH_FAILURE_TTL_MS = 15_000;
 
-type CachedHealth = { at: number; status: IntegrationStatus; detail: string; latencyMs: number | null };
+type CachedHealth = {
+  at: number;
+  status: IntegrationStatus;
+  detail: string;
+  latencyMs: number | null;
+  configurationReady?: boolean;
+  statisticsReachable?: boolean;
+};
 
 let documentStorageCache: CachedHealth | null = null;
 let emailHealthCache: CachedHealth | null = null;
@@ -252,39 +269,73 @@ async function checkDocumentStorage(force = false): Promise<CachedHealth> {
  */
 async function checkEmailIntegration(force = false): Promise<CachedHealth> {
   if (force === false && emailHealthCache) {
-    const ttl = emailHealthCache.status === 'OPERATIONAL' ? HEALTH_SUCCESS_TTL_MS : HEALTH_FAILURE_TTL_MS;
+    const ttl = emailHealthCache.statisticsReachable ? HEALTH_SUCCESS_TTL_MS : HEALTH_FAILURE_TTL_MS;
     if (Date.now() - emailHealthCache.at < ttl) return emailHealthCache;
   }
 
-  if (!isEmailConfigured()) {
+  const emailConfiguration = getEmailConfigurationStatus();
+  if (!emailConfiguration.provider) {
+    const value: CachedHealth = {
+      at: Date.now(), status: 'NOT_CONFIGURED', detail: 'EMAIL_PROVIDER tidak valid.', latencyMs: null,
+      configurationReady: false,
+    };
+    emailHealthCache = value;
+    return value;
+  }
+  if (!emailConfiguration.configured) {
     const value: CachedHealth = {
       at: Date.now(),
       status: 'NOT_CONFIGURED',
       detail: 'Provider email belum dikonfigurasi (EMAIL_PROVIDER_API_KEY / EMAIL_FROM kosong).',
       latencyMs: null,
+      configurationReady: false,
     };
     emailHealthCache = value;
     return value;
   }
 
   const apiKey = process.env.EMAIL_PROVIDER_API_KEY?.trim();
+  const provider = emailConfiguration.provider;
   const started = Date.now();
   try {
     // Pemeriksaan read-only: tidak mengirim email dan tidak membuat resource.
-    const response = await fetch('https://api.resend.com/domains', {
+    const response = await fetch(emailConfiguration.endpoints!.healthUrl, {
+      redirect: 'error',
       method: 'GET',
-      headers: { authorization: `Bearer ${apiKey}` },
+      headers: provider === 'brevo' ? { 'api-key': apiKey! } : { authorization: `Bearer ${apiKey}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
     const latencyMs = Date.now() - started;
 
-    if (response.status === 400 || response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       const value: CachedHealth = {
         at: Date.now(),
         status: 'OUTAGE',
-        detail: 'Provider email menolak kredensial yang dikonfigurasi.',
+        detail: 'Credential provider email tidak valid.',
         latencyMs,
+        configurationReady: true,
+      };
+      emailHealthCache = value;
+      return value;
+    }
+
+    if (provider === 'resend') {
+      const value: CachedHealth = {
+      at: Date.now(), status: 'UNKNOWN',
+      detail: 'API Resend dapat dijangkau; bukti pengiriman yang diterima aplikasi belum tersedia.',
+        latencyMs,
+      configurationReady: true,
+      };
+      emailHealthCache = value;
+      return value;
+    }
+
+    if (response.status === 403) {
+      const value: CachedHealth = {
+        at: Date.now(), status: 'UNKNOWN',
+        detail: 'Endpoint statistik menolak scope API key. Ini tidak membuktikan izin pengiriman transactional ditolak.',
+        latencyMs, configurationReady: true,
       };
       emailHealthCache = value;
       return value;
@@ -293,9 +344,12 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
     if (!response.ok) {
       const value: CachedHealth = {
         at: Date.now(),
-        status: 'DEGRADED',
-        detail: `Provider email merespons status ${response.status} pada pemeriksaan konfigurasi.`,
+        status: response.status >= 500 ? 'OUTAGE' : 'DEGRADED',
+        detail: response.status >= 500
+          ? 'Provider email sedang tidak tersedia.'
+          : `Provider email menolak pemeriksaan (HTTP ${response.status}).`,
         latencyMs,
+        configurationReady: true,
       };
       emailHealthCache = value;
       return value;
@@ -303,9 +357,11 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
 
     const value: CachedHealth = {
       at: Date.now(),
-      status: 'OPERATIONAL',
-      detail: 'Kredensial dan API email dapat dihubungi. Telemetri pengiriman belum tersedia.',
+      status: 'UNKNOWN',
+      statisticsReachable: true,
+      detail: 'API statistik Brevo dapat diakses.',
       latencyMs,
+      configurationReady: true,
     };
     emailHealthCache = value;
     return value;
@@ -318,16 +374,47 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
         ? 'Pemeriksaan provider email melewati batas waktu; status belum dapat dipastikan.'
         : 'Provider email tidak dapat dihubungi pada pemeriksaan terakhir.',
       latencyMs: null,
+      configurationReady: true,
     };
     emailHealthCache = value;
     return value;
   }
 }
 
+/** Last application-audited provider acceptance; never reads the recipient or token. */
+async function loadLastEmailAcceptedAt() {
+  const [row] = await getDb()
+    .select({ createdAt: auditLogs.createdAt, action: auditLogs.action,
+      messageId: sql<string | null>`case when ${auditLogs.meta}->>'provider' = 'brevo'
+        then ${auditLogs.meta}->>'providerMessageId' end`,
+    })
+    .from(auditLogs)
+    .where(and(
+      inArray(auditLogs.action, ['user.password-reset-requested', 'user.verification-requested',
+        'recovery.notification-email-accepted', 'email.provider-accepted', 'email.provider-rejected']),
+      sql`${auditLogs.meta}->>'provider' = 'brevo'`,
+      sql`(${auditLogs.meta}->>'emailSent' = 'true' OR ${auditLogs.action} = 'email.provider-rejected')`,
+    ))
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(1);
+  const at = row?.createdAt.toISOString() ?? null;
+  if (row?.action === 'email.provider-rejected') {
+    return { at: null, delivery: { outcome: 'rejected' as const, eventAt: at,
+      checkedAt: Date.now(), httpStatus: null } };
+  }
+  const delivery = row?.messageId ? await checkBrevoDelivery(row.messageId) : null;
+  return { at, delivery };
+}
+
 type IntegrationInput = {
+  database: BackupOverview['database'];
   backup: BackupOverview | null;
   documentStorage: CachedHealth;
   email: CachedHealth;
+  lastEmailAcceptedAt: string | null;
+  delivery: BrevoEvidence | null;
+  sentry: SentryHealthSnapshot | null;
+  auditAvailable: boolean;
   maintenanceActive: boolean;
   maintenanceUntil: string | null;
   now: Date;
@@ -338,42 +425,25 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
   const entries: IntegrationHealthEntry[] = [];
 
   // 1. Neon PostgreSQL — bukti: koneksi read-only terukur.
-  if (backup) {
-    entries.push({
-      id: 'neon-postgres',
-      name: 'Neon PostgreSQL',
-      description: 'Database utama: konektivitas dan latensi kueri.',
-      category: 'database',
-      criticality: 'critical',
-      status:
-        backup.database.status === 'CONNECTED'
-          ? 'OPERATIONAL'
-          : backup.database.status === 'DEGRADED'
-            ? 'DEGRADED'
-            : 'OUTAGE',
-      configurationReady: Boolean(backup.config.databaseConfigured),
-      detail: backup.database.detail,
-      latencyMs: backup.database.latencyMs,
-      checkedAt: now.toISOString(),
-      stale: false,
-      action: { label: 'Lihat pemeliharaan', href: ALERT_ACTION_TARGETS.maintenance },
-    });
-  } else {
-    entries.push({
-      id: 'neon-postgres',
-      name: 'Neon PostgreSQL',
-      description: 'Database utama: konektivitas dan latensi kueri.',
-      category: 'database',
-      criticality: 'critical',
-      status: 'UNKNOWN',
-      configurationReady: Boolean(process.env.DATABASE_URL),
-      detail: 'Pemeriksaan konektivitas tidak menghasilkan bukti pada permintaan ini.',
-      latencyMs: null,
-      checkedAt: null,
-      stale: false,
-      action: null,
-    });
-  }
+  entries.push({
+    id: 'neon-postgres',
+    name: 'Neon PostgreSQL',
+    description: 'Database utama: konektivitas dan latensi kueri.',
+    category: 'database',
+    criticality: 'critical',
+    status:
+      input.database.status === 'CONNECTED'
+        ? 'OPERATIONAL'
+        : input.database.status === 'DEGRADED'
+          ? 'DEGRADED'
+          : 'OUTAGE',
+    configurationReady: Boolean(process.env.DATABASE_URL),
+    detail: input.database.detail,
+    latencyMs: input.database.latencyMs,
+    checkedAt: now.toISOString(),
+    stale: false,
+    action: { label: 'Lihat pemeliharaan', href: ALERT_ACTION_TARGETS.maintenance },
+  });
 
   // 2. Cloudflare R2 — bucket dokumen.
   entries.push({
@@ -394,24 +464,28 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
   // 3. Cloudflare R2 — bucket backup.
   if (backup) {
     const storageCheckedAt = backup.storage.checkedAt;
+    const storage = resolveBackupStorageStatus({
+      configured: backup.config.backupStorageConfigured,
+      probe: backup.storage.status,
+      latencyMs: backup.storage.latencyMs,
+    });
+    const archiveHealth = backup.latestCompleted?.verificationStatus === 'VERIFIED'
+      ? 'Arsip terakhir terverifikasi.'
+      : backup.latestCompleted?.verificationStatus === 'FAILED'
+        ? 'Verifikasi integritas arsip terakhir gagal.'
+        : backup.latestCompleted
+          ? 'Verifikasi integritas arsip terakhir belum selesai.'
+          : 'Kesehatan integritas arsip belum diketahui.';
     entries.push({
       id: 'r2-backups',
       name: 'Cloudflare R2 · Backup',
       description: 'Penyimpanan arsip backup terenkripsi (bucket terpisah).',
       category: 'storage',
       criticality: 'critical',
-      status:
-        backup.storage.status === 'CONNECTED'
-          ? 'OPERATIONAL'
-          : backup.storage.status === 'DEGRADED'
-            ? 'DEGRADED'
-            : backup.storage.status === 'DISCONNECTED'
-              ? 'OUTAGE'
-              : backup.config.backupStorageConfigured
-                ? 'UNKNOWN'
-                : 'NOT_CONFIGURED',
+      status: storage.status,
+      statusLabel: storage.label,
       configurationReady: backup.config.backupStorageConfigured,
-      detail: backup.storage.detail,
+      detail: `${backup.storage.detail} ${archiveHealth}`,
       latencyMs: backup.storage.latencyMs,
       checkedAt: storageCheckedAt,
       stale: resolveFreshness(storageCheckedAt, FRESHNESS_THRESHOLDS_MS.systemHealth, now) === 'stale',
@@ -434,34 +508,31 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     });
   }
 
-  // 4. Worker backup — bukti: heartbeat job.
+  // 4. Worker backup — heartbeat aktivitas dipisah dari scheduler yang dapat idle.
+  const workerHealth = backup
+    ? resolveBackupWorkerHealth({
+        now,
+        activeJobs: backup.counts.active,
+        workerConfigured: backup.config.workerConfigured,
+        workerHeartbeatAt: backup.worker.lastHeartbeatAt,
+        schedulerHeartbeatAt: backup.scheduler.lastHeartbeatAt,
+        latestSuccessfulAt: backup.lastSuccessful?.completedAt ?? null,
+        latestFailureAt: backup.latestFailureAt,
+      })
+    : null;
   entries.push({
     id: 'backup-worker',
     name: 'Worker Backup',
     description: 'Eksekutor job backup di luar siklus request web.',
     category: 'worker',
     criticality: 'important',
-    status: !backup
-      ? 'UNKNOWN'
-      : backup.worker.healthy
-        ? 'OPERATIONAL'
-        : backup.worker.lastHeartbeatAt
-          ? 'OUTAGE'
-          : 'UNKNOWN',
-    configurationReady: Boolean(backup?.worker.healthy || backup?.config.workerConfigured),
-    detail: !backup
-      ? 'Status worker tidak dapat diverifikasi pada permintaan ini.'
-      : backup.worker.healthy
-        ? 'Heartbeat worker diterima dalam batas waktu.'
-        : backup.worker.lastHeartbeatAt
-          ? 'Heartbeat worker sudah kedaluwarsa.'
-          : 'Heartbeat worker belum tercatat.',
+    status: workerHealth?.status ?? 'UNKNOWN',
+    statusLabel: workerHealth?.statusLabel,
+    configurationReady: workerHealth?.configurationReady ?? false,
+    detail: workerHealth?.detail ?? 'Status worker tidak dapat diverifikasi pada permintaan ini.',
     latencyMs: null,
-    checkedAt: backup?.worker.lastHeartbeatAt ?? null,
-    stale: backup?.worker.lastHeartbeatAt
-      ? resolveFreshness(backup.worker.lastHeartbeatAt, ALERT_THRESHOLDS.workerHeartbeatStaleMinutes * 60_000, now) ===
-        'stale'
-      : false,
+    checkedAt: workerHealth?.checkedAt ?? null,
+    stale: workerHealth?.stale ?? false,
     action: { label: 'Lihat jadwal', href: ALERT_ACTION_TARGETS.backupSchedule },
   });
 
@@ -497,38 +568,57 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     action: { label: 'Atur jadwal', href: ALERT_ACTION_TARGETS.backupSchedule },
   });
 
-  // 6. Email transaksional (Resend).
+  // 6. Email transaksional — config, endpoint probe, dan audited send acceptance terpisah.
+  const emailStatus = resolveEmailIntegrationStatus({
+    configured: Boolean(input.email.configurationReady),
+    endpointStatus: input.email.statisticsReachable ? 'OPERATIONAL' : input.email.status,
+    acceptedAt: input.lastEmailAcceptedAt,
+    delivery: input.delivery,
+    now,
+  });
+  const delivery = input.delivery;
+  const acceptance = !input.lastEmailAcceptedAt && delivery?.outcome === 'rejected' ? 'Permintaan terakhir gagal.' : input.lastEmailAcceptedAt
+    ? `Permintaan diterima provider pada ${formatDateTime(input.lastEmailAcceptedAt)}.`
+    : input.auditAvailable ? 'Belum ada penerimaan tercatat.' : 'Audit pengiriman tidak tersedia.';
+  const outcome = { delivered: 'Diterima server tujuan', deferred: 'Ditunda', blocked: 'Diblokir',
+    bounced: 'Dikembalikan', rejected: 'Ditolak', unknown: 'Belum terverifikasi' };
+  const deliveryDetail = delivery?.eventAt
+    ? `${outcome[delivery.outcome]} pada ${formatDateTime(delivery.eventAt)}.${emailStatus.deliveryFresh ? '' : ' Bukti lebih dari 24 jam. Belum ada bukti pengiriman terbaru.'}`
+    : delivery?.httpStatus === 403 ? 'Izin baca event Brevo ditolak.'
+    : delivery && delivery.httpStatus !== 200 ? 'Pemeriksaan event Brevo tidak berhasil.'
+    : 'Hasil pengiriman belum terverifikasi.';
   entries.push({
     id: 'transactional-email',
     name: 'Email Transaksional',
     description: 'Notifikasi email akun dan verifikasi.',
     category: 'email',
     criticality: 'optional',
-    status: input.email.status,
-    configurationReady: input.email.status !== 'NOT_CONFIGURED',
-    detail: input.email.detail,
+    status: emailStatus.status,
+    quiet: Boolean(input.email.statisticsReachable && delivery?.eventAt && !emailStatus.deliveryFresh),
+    configurationReady: Boolean(input.email.configurationReady),
+    detail: `${input.email.detail} ${acceptance} ${deliveryDetail}`,
     latencyMs: input.email.latencyMs,
-    checkedAt: new Date(input.email.at).toISOString(),
+    checkedAt: new Date(Math.min(input.email.at, delivery?.checkedAt ?? input.email.at)).toISOString(),
     stale: resolveFreshness(new Date(input.email.at), FRESHNESS_THRESHOLDS_MS.systemHealth, now) === 'stale',
     action: { label: 'Lihat pengaturan', href: ALERT_ACTION_TARGETS.settings },
   });
 
-  // 7. Monitoring error (Sentry) — hanya kesiapan konfigurasi.
+  const sentry = input.sentry;
   entries.push({
     id: 'error-monitoring',
     name: 'Monitoring Error',
     description: 'Pelaporan error server dan browser.',
     category: 'monitoring',
     criticality: 'optional',
-    status: 'UNKNOWN',
-    configurationReady: Boolean(process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN),
-    detail:
-      (process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN)
-        ? 'Konfigurasi terdeteksi. Verifikasi pengiriman event belum tersedia di dashboard.'
-        : 'DSN monitoring belum dikonfigurasi; error tidak terkirim ke dashboard monitoring.',
-    latencyMs: null,
-    checkedAt: null,
-    stale: false,
+    status: sentry?.status ?? 'UNKNOWN',
+    configurationReady: sentry?.configurationReady ?? false,
+    detail: sentry?.latestEventAt && (sentry.stale || sentry.status === 'OPERATIONAL')
+      ? `Proyek Sentry terverifikasi. Event terakhir yang teramati pada ${formatDateTime(sentry.latestEventAt)} (${sentry.stale ? 'lebih dari 24 jam' : 'dalam 24 jam terakhir'}).`
+      : sentry?.detail ?? 'Pemeriksaan penerimaan event Sentry tidak tersedia.',
+    latencyMs: sentry?.latencyMs ?? null,
+    checkedAt: sentry ? new Date(sentry.at).toISOString() : null,
+    stale: sentry?.stale ?? false,
+    quiet: sentry?.projectVerification === 'PROJECT_VERIFIED' && (sentry.stale || sentry.matchedEventCount === 0),
     action: null,
   });
 
@@ -989,6 +1079,8 @@ export type BackupRecoverySummary = {
     fileSizeBytes: number | null;
     verificationStatus: string;
   } | null;
+  latestFailureAt: string | null;
+  failureAfterLastSuccessful: boolean;
   nextScheduled: { name: string; type: string; nextRunAt: string; health: string } | null;
   automaticBackup: { enabled: boolean; enabledSchedules: number; totalSchedules: number };
   integrity: {
@@ -998,7 +1090,12 @@ export type BackupRecoverySummary = {
   };
   testRestore: { lastCompletedAt: string | null; lastStatus: 'COMPLETED' | 'FAILED' | null; reference: string | null };
   readiness: { status: string; reasons: string[] };
-  rpo: { targetHours: number; recoveryPointAgeHours: number | null; satisfied: boolean | null };
+  rpo: {
+    targetHours: number;
+    recoveryPointAgeHours: number | null;
+    satisfied: boolean | null;
+    schedulePolicyNote: string | null;
+  };
   rto: { targetHours: number; lastDrillAvailable: boolean };
   worker: { configured: boolean; healthy: boolean; lastHeartbeatAt: string | null };
   scheduler: { healthy: boolean; lastHeartbeatAt: string | null };
@@ -1029,13 +1126,15 @@ function mapBackupSummary(
       ? null
       : overview.metrics.lastRecoveryPointAgeHours <= overview.rpoHours;
 
-  const integrityStatus: BackupRecoverySummary['integrity']['status'] = overview.latestVerified
-    ? 'VERIFIED'
-    : overview.latestCompleted?.verificationStatus === 'FAILED'
+  const integrityStatus: BackupRecoverySummary['integrity']['status'] = overview.latestCompleted
+    ? overview.latestCompleted.verificationStatus === 'FAILED'
       ? 'FAILED'
-      : overview.latestCompleted
-        ? 'PENDING'
-        : 'UNKNOWN';
+      : overview.latestCompleted.verificationStatus === 'VERIFIED'
+        ? 'VERIFIED'
+        : 'PENDING'
+    : overview.latestVerified
+      ? 'VERIFIED'
+      : 'UNKNOWN';
 
   return {
     state: lastSuccessful ? 'ok' : 'empty',
@@ -1048,6 +1147,11 @@ function mapBackupSummary(
           verificationStatus: lastSuccessful.verificationStatus,
         }
       : null,
+    latestFailureAt: overview.latestFailureAt,
+    failureAfterLastSuccessful: isBackupFailureUnrecovered(
+      overview.latestFailureAt,
+      lastSuccessful?.completedAt ?? null,
+    ),
     nextScheduled: overview.nextScheduled
       ? {
           name: overview.nextScheduled.name,
@@ -1076,6 +1180,10 @@ function mapBackupSummary(
       targetHours: overview.rpoHours,
       recoveryPointAgeHours: overview.metrics.lastRecoveryPointAgeHours,
       satisfied: rpoSatisfied,
+      schedulePolicyNote: getFullSystemRpoPolicyNote({
+        rpoHours: overview.rpoHours,
+        enabledSchedules: overview.enabledSchedules,
+      }),
     },
     rto: { targetHours: overview.rtoHours, lastDrillAvailable: Boolean(overview.testRestore.lastCompletedAt) },
     worker: {
@@ -1176,6 +1284,22 @@ export function buildAttentionAlerts(input: {
   if (input.backup) {
     const backup = input.backup;
 
+    if (backup.rpo.schedulePolicyNote) {
+      alerts.push({
+        id: 'backup.rpo-policy',
+        domain: 'recovery',
+        severity: 'P3',
+        title: 'Tinjau interval backup Full System',
+        description: backup.rpo.schedulePolicyNote,
+        impact: 'Recovery point dapat melewati target RPO sebelum jadwal berikutnya.',
+        service: 'Backup & Recovery',
+        detectedAt: backup.checkedAt,
+        state: 'OPEN',
+        action: { label: 'Lihat jadwal', href: ALERT_ACTION_TARGETS.backupSchedule },
+        evidence: 'Interval jadwal aktif dibandingkan dengan target RPO.',
+      });
+    }
+
     if (!backup.configuration.backupStorageConfigured || !backup.configuration.encryptionConfigured) {
       alerts.push({
         id: 'config.backup-incomplete',
@@ -1242,23 +1366,23 @@ export function buildAttentionAlerts(input: {
       });
     }
 
-    if (backup.counts.failed > 0) {
+    if (backup.failureAfterLastSuccessful) {
       alerts.push({
         id: 'backup.failed-recent',
         domain: 'backup',
         severity: backup.readiness.status === 'CRITICAL' ? 'P1' : 'P2',
-        title: 'Ada job backup gagal',
-        description: `${backup.counts.failed} job backup berstatus FAILED tercatat.`,
-        impact: 'Perlindungan data bergantung pada job berikutnya; akar kegagalan perlu diperiksa.',
+        title: 'Kegagalan backup terbaru belum pulih',
+        description: `Job FAILED pada ${formatDateTime(backup.latestFailureAt)} lebih baru dari backup sukses terakhir.`,
+        impact: 'Perlindungan backup terakhir perlu diperiksa; job sukses yang lebih baru akan menutup indikator aktif ini.',
         service: 'Backup & Recovery',
-        detectedAt: null,
+        detectedAt: backup.latestFailureAt,
         state: 'OPEN',
         action: { label: 'Lihat riwayat backup', href: ALERT_ACTION_TARGETS.backupHistory },
-        evidence: `count(backup_jobs.status = FAILED) = ${backup.counts.failed}.`,
+        evidence: 'Timestamp job FAILED terbaru dibandingkan dengan timestamp job COMPLETED terbaru; riwayat tetap disimpan.',
       });
     }
 
-    if (backup.configuration.workerConfigured && !backup.worker.healthy) {
+    if (backup.counts.active > 0 && !backup.worker.healthy) {
       alerts.push({
         id: 'backup.worker-unavailable',
         domain: 'backup',
@@ -1276,7 +1400,7 @@ export function buildAttentionAlerts(input: {
       });
     }
 
-    if (backup.configuration.workerConfigured && !backup.scheduler.healthy) {
+    if (backup.automaticBackup.enabled && !backup.scheduler.healthy) {
       alerts.push({
         id: 'backup.scheduler-unavailable',
         domain: 'backup',
@@ -1341,6 +1465,21 @@ export function buildAttentionAlerts(input: {
   }
 
   if (input.system) {
+    for (const entry of input.system.integrations.filter((item) => item.status === 'UNKNOWN' && !item.quiet)) {
+      alerts.push({
+        id: `health.unverified.${entry.id}`,
+        domain: 'configuration',
+        severity: 'P3',
+        title: `${entry.name} belum terverifikasi`,
+        description: entry.detail,
+        impact: 'Ketersediaan layanan belum dapat dipastikan dari bukti aplikasi.',
+        service: entry.name,
+        detectedAt: entry.checkedAt,
+        state: 'UNKNOWN',
+        action: entry.action,
+        evidence: entry.detail,
+      });
+    }
     const database = input.system.integrations.find((entry) => entry.id === 'neon-postgres');
     if (database && database.status === 'OUTAGE') {
       alerts.push({
@@ -1392,8 +1531,17 @@ export function buildAttentionAlerts(input: {
       });
     }
 
+    const monitoring = input.system.integrations.find((entry) => entry.id === 'error-monitoring');
+    if (monitoring && ['DEGRADED', 'OUTAGE', 'NOT_CONFIGURED'].includes(monitoring.status)) {
+      alerts.push({
+        id: 'config.monitoring', domain: 'configuration', severity: 'P3',
+        title: 'Periksa pemantauan error', description: monitoring.detail,
+        impact: 'Penerimaan event belum dapat dipastikan.', service: monitoring.name,
+        detectedAt: monitoring.checkedAt, state: 'OPEN', action: monitoring.action, evidence: monitoring.detail,
+      });
+    }
     const email = input.system.integrations.find((entry) => entry.id === 'transactional-email');
-    if (email && email.status === 'OUTAGE') {
+    if (email && (email.status === 'OUTAGE' || email.status === 'DEGRADED')) {
       alerts.push({
         id: 'config.email-outage',
         domain: 'configuration',
@@ -1405,7 +1553,7 @@ export function buildAttentionAlerts(input: {
         detectedAt: email.checkedAt,
         state: 'OPEN',
         action: { label: 'Lihat pengaturan', href: ALERT_ACTION_TARGETS.settings },
-        evidence: 'Pemeriksaan kredensial/API email gagal.',
+        evidence: email.detail,
       });
     }
 
@@ -1506,6 +1654,8 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     clinicalResult,
     documentsResult,
     emailResult,
+    emailEvidenceResult,
+    sentryResult,
   ] = await Promise.all([
     capabilities.canViewBackup ? safeSection(() => getBackupOverview()) : null,
     safeSection(() => loadUserDistribution(now)),
@@ -1515,6 +1665,8 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     safeSection(() => loadClinicalSummary(now)),
     safeSection(() => checkDocumentStorage()),
     safeSection(() => checkEmailIntegration()),
+    safeSection(() => loadLastEmailAcceptedAt()),
+    safeSection(() => checkSentryIntegration()),
   ]);
 
   const backupOverview = backupResult && backupResult.ok ? backupResult.data : null;
@@ -1548,19 +1700,31 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
   const emailHealth: CachedHealth =
     emailResult && emailResult.ok
       ? emailResult.data
-      : { at: Date.now(), status: 'UNKNOWN', detail: 'Pemeriksaan provider email gagal dijalankan.', latencyMs: null };
+      : {
+          at: Date.now(), status: 'UNKNOWN', detail: 'Pemeriksaan provider email gagal dijalankan.',
+          latencyMs: null, configurationReady: false,
+        };
+  const lastEmailAcceptedAt = emailEvidenceResult?.ok ? emailEvidenceResult.data.at : null;
 
   const integrations = buildIntegrations({
+    database: backupOverview?.database ?? await getDatabaseHealth(),
     backup: backupOverview,
     documentStorage,
     email: emailHealth,
+    lastEmailAcceptedAt,
+    auditAvailable: Boolean(emailEvidenceResult?.ok),
+    delivery: emailEvidenceResult?.ok ? emailEvidenceResult.data.delivery : null,
+    sentry: sentryResult?.ok ? sentryResult.data : null,
     maintenanceActive: maintenance.active,
     maintenanceUntil: maintenance.until,
     now,
   });
 
   const status = aggregateIntegrationStatus(
-    integrations.map((entry) => ({ status: entry.status, criticality: entry.criticality })),
+    integrations.map((entry) => ({
+      status: entry.stale && entry.status === 'OPERATIONAL' ? 'UNKNOWN' : entry.status,
+      criticality: entry.criticality,
+    })),
   );
   const system: SystemHealthSummary = {
     state: integrations.length === 0 ? 'unknown' : 'ok',
@@ -1577,14 +1741,15 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
       unknown: integrations.filter((entry) => entry.status === 'UNKNOWN').length,
     },
     checkedAt: now.toISOString(),
-    stale: false,
+    stale: integrations.some((entry) => entry.stale),
     maintenance,
-    monitoringConfigured: integrations.some((entry) => entry.status !== 'NOT_CONFIGURED'),
+    monitoringConfigured: integrations.find((entry) => entry.id === 'error-monitoring')?.configurationReady ?? false,
     errors: backupSectionError ? [backupSectionError] : [],
   };
   if (backupSectionError) errors.push(backupSectionError);
   if (documentsResult && !documentsResult.ok) errors.push(documentsResult.error);
   if (emailResult && !emailResult.ok) errors.push(emailResult.error);
+  if (emailEvidenceResult && !emailEvidenceResult.ok) errors.push(emailEvidenceResult.error);
 
   const users: UserDistribution = usersResult.ok
     ? usersResult.data
@@ -1625,12 +1790,14 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     : {
         state: capabilities.canViewBackup ? 'unavailable' : 'not_configured',
         lastSuccessful: null,
+        latestFailureAt: null,
+        failureAfterLastSuccessful: false,
         nextScheduled: null,
         automaticBackup: { enabled: false, enabledSchedules: 0, totalSchedules: 0 },
         integrity: { status: 'UNKNOWN', reference: null, verifiedAt: null },
         testRestore: { lastCompletedAt: null, lastStatus: null, reference: null },
         readiness: { status: 'UNKNOWN', reasons: [emptySectionError(capabilities.canViewBackup).message] },
-        rpo: { targetHours: 0, recoveryPointAgeHours: null, satisfied: null },
+        rpo: { targetHours: 0, recoveryPointAgeHours: null, satisfied: null, schedulePolicyNote: null },
         rto: { targetHours: 0, lastDrillAvailable: false },
         worker: { configured: false, healthy: false, lastHeartbeatAt: null },
         scheduler: { healthy: false, lastHeartbeatAt: null },
@@ -1648,7 +1815,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
       };
 
   const alerts = buildAttentionAlerts({
-    backup: capabilities.canViewBackup ? backup : null,
+    backup: backupOverview ? backup : null,
     system,
     security: securityResult.ok ? securityResult.data : null,
     maintenance,

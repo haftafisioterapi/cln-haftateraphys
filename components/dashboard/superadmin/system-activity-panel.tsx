@@ -64,7 +64,7 @@ export function SystemActivityPanel({ trend }: { trend: SystemActivityTrend }) {
               aria-pressed={period === value}
               onClick={() => setPeriod(value)}
               className={cn(
-                'inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                'inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                 period === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >

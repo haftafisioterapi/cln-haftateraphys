@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection } from '@/lib/backup/postgres';
 import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
@@ -6,7 +6,7 @@ import { PERMISSIONS } from '@/lib/permissions/constants';
 import { canAccessDashboardPath } from '@/lib/permissions/dashboard-routes';
 import { getDashboardNavigationFlat } from '@/lib/permissions/dashboard-navigation';
 import { createPresignedGetUrl } from '@/lib/storage/r2';
-import { getDirectDatabaseUrl, getEncryptionKeyring, resetBackupConfigCache } from '@/lib/backup/config';
+import { getBackupConfigStatus, getDirectDatabaseDiagnostic, getDirectDatabaseUrl, getEncryptionKeyring, getProductionRecoveryPolicy, resetBackupConfigCache } from '@/lib/backup/config';
 
 const PROD_URL =
   'postgresql://neondb_owner:super-secret-password@ep-prod-123.eu-central-1.aws.neon.tech/hafta?sslmode=require';
@@ -18,6 +18,7 @@ describe('postgres connection handling', () => {
     delete process.env.DIRECT_URL;
     delete process.env.DATABASE_URL_UNPOOLED;
     delete process.env.BACKUP_TEST_RESTORE_ENABLED;
+    delete process.env.BACKUP_TEST_DATABASE_TARGET;
   });
 
   it('parses a connection URL without exposing the password', () => {
@@ -40,13 +41,22 @@ describe('postgres connection handling', () => {
     expect(() => assertIsolatedRestoreTarget(PROD_URL)).toThrow(/identik/);
 
     const isolated = 'postgresql://user:pass@ep-test-456.eu-central-1.aws.neon.tech/hafta_test?sslmode=require';
-    expect(() => assertIsolatedRestoreTarget(isolated)).not.toThrow();
+    expect(() => assertIsolatedRestoreTarget(isolated)).toThrow(/BACKUP_TEST_DATABASE_TARGET/);
+    process.env.BACKUP_TEST_DATABASE_TARGET = 'ep-test-456.eu-central-1.aws.neon.tech:5432/hafta_test';
+    expect(assertIsolatedRestoreTarget(isolated)).toBe(process.env.BACKUP_TEST_DATABASE_TARGET);
   });
 
   it('treats pooled and direct Neon hosts as the same restore target', () => {
     process.env.DATABASE_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
     process.env.BACKUP_TEST_RESTORE_ENABLED = 'true';
     expect(() => assertIsolatedRestoreTarget(PROD_URL)).toThrow(/identik/);
+  });
+
+  it('rejects different database names on the same Neon endpoint', () => {
+    process.env.DATABASE_URL = PROD_URL;
+    process.env.BACKUP_TEST_RESTORE_ENABLED = 'true';
+    process.env.BACKUP_TEST_DATABASE_TARGET = 'ep-prod-123.eu-central-1.aws.neon.tech:5432/other';
+    expect(() => assertIsolatedRestoreTarget(PROD_URL.replace('/hafta?', '/other?'))).toThrow(/identik/);
   });
 
   it.each([
@@ -58,6 +68,36 @@ describe('postgres connection handling', () => {
     'not-a-connection',
   ])('refuses invalid direct database configuration %#', (value) => {
     process.env.DIRECT_URL = value;
+    expect(getDirectDatabaseUrl()).toBeNull();
+  });
+
+  it('reports a pooled candidate without describing it as missing', () => {
+    process.env.DIRECT_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'POOLED_ENDPOINT', selectedVariable: 'DIRECT_URL' });
+    expect(getBackupConfigStatus()).toMatchObject({
+      directDatabaseConfigured: false,
+      directDatabaseDiagnostic: 'POOLED_ENDPOINT',
+    });
+  });
+
+  it.each([
+    ['malformed URL', 'not-a-connection', 'INVALID_URL'],
+    ['unsupported TLS mode', PROD_URL.replace('sslmode=require', 'sslmode=disable'), 'INVALID_TLS_CONFIG'],
+  ] as const)('classifies a direct candidate with %s', (_description, value, status) => {
+    process.env.DIRECT_URL = value;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status, selectedVariable: 'DIRECT_URL' });
+  });
+
+  it('skips an invalid direct candidate and selects the next valid unpooled candidate', () => {
+    process.env.DIRECT_DATABASE_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
+    process.env.DIRECT_URL = PROD_URL;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'CONFIG_VALID', selectedVariable: 'DIRECT_URL' });
+    expect(getDirectDatabaseUrl()).toBe(PROD_URL);
+  });
+
+  it('does not use DATABASE_URL as a direct backup connection fallback', () => {
+    process.env.DATABASE_URL = PROD_URL;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'MISSING', selectedVariable: null });
     expect(getDirectDatabaseUrl()).toBeNull();
   });
 
@@ -189,4 +229,15 @@ describe('short-lived presigned download', () => {
     );
     expect(url.expiresSeconds).toBe(900);
   });
+});
+
+it('fails closed for an emergency approval policy without request-bound step-up authentication', () => {
+  vi.stubEnv('BACKUP_RECOVERY_APPROVAL_POLICY', 'EMERGENCY_SINGLE_ADMIN');
+  try {
+    expect(getProductionRecoveryPolicy()).toBe('UNAVAILABLE');
+    vi.stubEnv('BACKUP_RECOVERY_APPROVAL_POLICY', 'DUAL_APPROVAL');
+    expect(getProductionRecoveryPolicy()).toBe('DUAL_APPROVAL');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

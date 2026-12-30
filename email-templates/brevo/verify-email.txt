@@ -1,0 +1,11 @@
+Verifikasi email
+
+Halo {{params.USER_NAME}},
+
+Konfirmasi alamat email Anda untuk mengamankan akun Hafta Fisioterapi.
+
+Verifikasi email: {{params.VERIFICATION_URL}}
+
+Tautan berlaku selama {{params.EXPIRES_IN}}.
+
+Pesan otomatis dari Hafta Fisioterapi. Jangan membagikan tautan autentikasi, kode verifikasi, atau kata sandi kepada siapa pun.

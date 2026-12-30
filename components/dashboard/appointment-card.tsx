@@ -313,7 +313,7 @@ function AppointmentDropdown({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Aksi jadwal"
-        className="inline-flex h-11 w-11 aspect-square shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+        className="inline-flex h-11 w-11 aspect-square shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
       >
         <MoreVertical className="h-4 w-4 shrink-0" />
       </DropdownMenuTrigger>

@@ -97,9 +97,10 @@ function DropdownMenuContent({
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
+          style={{ maxHeight: 'var(--available-height)', minWidth: '8rem', boxSizing: 'border-box' }}
           className={cn(
             // Animasi opacity-only: transform tetap milik Positioner engine.
-            'hafta-scrollbar-inset max-h-(--available-height) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:overflow-hidden',
+            'hafta-scrollbar-inset max-h-(--available-height) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl bg-clip-padding bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:overflow-hidden',
             className,
           )}
           {...props}

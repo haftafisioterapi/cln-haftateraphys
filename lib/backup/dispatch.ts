@@ -15,12 +15,23 @@ export async function dispatchBackupWorker(jobId: string): Promise<{ dispatched:
   }
 
   try {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${secret}`,
+      'content-type': 'application/json',
+    };
+    const protectionBypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
+    if (process.env.VERCEL === '1' && protectionBypass && process.env.VERCEL_URL) {
+      const target = new URL(url);
+      if (target.origin === `https://${process.env.VERCEL_URL}`) {
+        // The project-level SSO protection blocks server-to-server Preview
+        // dispatch unless this same-deployment bypass is present. The worker
+        // still validates its separate BACKUP_WORKER_AUTH_SECRET bearer.
+        headers['x-vercel-protection-bypass'] = protectionBypass;
+      }
+    }
     const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${secret}`,
-        'content-type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({ jobId }),
       cache: 'no-store',
       signal: AbortSignal.timeout(5_000),

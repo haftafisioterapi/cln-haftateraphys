@@ -94,6 +94,20 @@ describe('aggregateIntegrationStatus', () => {
     ).toBe('DEGRADED');
   });
 
+  it('keeps a missing critical check visible alongside a healthy service', () => {
+    expect(aggregateIntegrationStatus([
+      { status: 'UNKNOWN', criticality: 'critical' },
+      { status: 'OPERATIONAL', criticality: 'important' },
+    ])).toBe('UNKNOWN');
+  });
+
+  it('preserves degradation of an important service', () => {
+    expect(aggregateIntegrationStatus([
+      { status: 'OPERATIONAL', criticality: 'critical' },
+      { status: 'DEGRADED', criticality: 'important' },
+    ])).toBe('DEGRADED');
+  });
+
   it('returns UNKNOWN when every primary signal is unknown', () => {
     expect(
       aggregateIntegrationStatus([

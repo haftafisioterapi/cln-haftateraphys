@@ -1,8 +1,23 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
       "path": "/api/cron/appointment-reminders",
       "schedule": "0 1 * * *"
     }
-  ]
+  ],
+  "schedules": {
+    "backup-scheduler": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Jakarta",
+      "path": "/api/cron/backup-scheduler",
+      "requestMethod": "GET"
+    }
+  },
+  "functions": {
+    "app/api/backup/worker/route.ts": {
+      "maxDuration": 300,
+      "regions": ["sin1"]
+    }
+  }
 }

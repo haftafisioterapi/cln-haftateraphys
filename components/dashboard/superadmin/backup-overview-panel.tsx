@@ -124,7 +124,7 @@ export function BackupOverviewPanel({
             ) : null}
             <Link
               href="/dashboard/backup-recovery?tab=history"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11px] font-bold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11px] font-bold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
               Lihat Riwayat
@@ -162,6 +162,16 @@ export function BackupOverviewPanel({
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
+          ) : null}
+
+          {backup.failureAfterLastSuccessful && backup.latestFailureAt ? (
+            <p
+              role="status"
+              className="rounded-xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] px-2.5 py-2 text-[10px] leading-relaxed text-[var(--hafta-700)]"
+            >
+              Job backup gagal terbaru ({formatDateTime(backup.latestFailureAt)}) terjadi setelah backup sukses terakhir.
+              Riwayat kegagalan tetap tersedia di riwayat backup.
+            </p>
           ) : null}
 
           <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -252,6 +262,16 @@ export function BackupOverviewPanel({
               tone={backup.rto.lastDrillAvailable ? 'positive' : 'unknown'}
             />
           </dl>
+
+          {backup.rpo.schedulePolicyNote ? (
+            <p
+              className="rounded-xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] px-2.5 py-2 text-[10px] leading-relaxed text-[var(--hafta-700)]"
+              title={backup.rpo.schedulePolicyNote}
+            >
+              Kebijakan jadwal perlu ditinjau: Full System harian berjalan lebih jarang dari target RPO.
+              Target RPO dan jadwal tidak diubah.
+            </p>
+          ) : null}
 
           <ul className="flex flex-wrap gap-1">
             {[

@@ -1,0 +1,146 @@
+{
+  "runId": "2026-12-17T13-24-32-913Z-19bb9311-8d6b-4476-830a-03eb94bda46a",
+  "scope": "browser",
+  "generatedAt": "2026-12-17T13:27:29.148Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "6a69c63e44060f546f04b52c2ae7252c7101a93f7c96dc0c770805d741dd7735",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "PASS",
+      "detail": "Existing release protocol tests passed, including disposable PostgreSQL transaction failure, concurrency, partial file/database transitions, and safe resumption."
+    },
+    {
+      "name": "local-postgresql-actual",
+      "result": "PASS",
+      "detail": "Disposable PostgreSQL started on loopback; source migrated; candidate empty; migration summary=41:30."
+    },
+    {
+      "name": "isolated-node-pg-driver",
+      "result": "PASS",
+      "detail": "Isolated node-postgres connection reaches only the disposable source identity."
+    },
+    {
+      "name": "local-s3-http-runtime",
+      "result": "PASS",
+      "detail": "S3 SDK HTTP operations and object fidelity passed for 67 bytes; temporary object deleted."
+    },
+    {
+      "name": "local-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver 3.7.1 accepts a wrong SigV4 secret because its source explicitly leaves SigV4 calculation unimplemented; no auth-pass is claimed."
+    },
+    {
+      "name": "actual-next-runtime-health",
+      "result": "PASS",
+      "detail": "Isolated Next.js HTTP health 200 on port 32000; runtime project had no application .env."
+    },
+    {
+      "name": "synthetic-email-verification-official-better-auth",
+      "result": "PASS",
+      "detail": "Synthetic signed verification link was accepted by the official Better Auth endpoint; no email was dispatched."
+    },
+    {
+      "name": "source-clinical-workflow-fixture-drift",
+      "result": "PASS",
+      "detail": "Disposable patients/appointments row identity and state comparison around the actor-injected clinical fixture lifecycle: none."
+    },
+    {
+      "name": "connected-clinical-workflow-disposable-postgresql",
+      "result": "PASS",
+      "detail": "Official server actions and read services executed against the migrated disposable PostgreSQL; registration-backed intake, consent, assignment, appointment reschedule/completion, clinical assessment/progress, treatment plan, home program, document upload/download and persisted readback passed with role denial checks."
+    },
+    {
+      "name": "synthetic-better-auth-wrong-password",
+      "result": "PASS",
+      "detail": "Official Better Auth HTTP wrong-password attempt returned 401; credential values suppressed."
+    },
+    {
+      "name": "synthetic-better-auth-login-mfa",
+      "result": "PASS",
+      "detail": "Synthetic Super Admin enrolled MFA and completed a fresh Better Auth HTTP login/MFA flow; session status=200; no secret/session value recorded."
+    },
+    {
+      "name": "synthetic-authenticated-document-routes",
+      "result": "PASS",
+      "detail": "Actual document routes returned the original PDF and PNG bytes with matching MIME/SHA-256; cross-patient access returned 403."
+    },
+    {
+      "name": "source-auth-and-document-routes",
+      "result": "PASS",
+      "detail": "Source runtime has synthetic Super Admin/therapist/patients, official MFA enrollment/login, and authenticated PDF/PNG routes; only Turnstile Siteverify was mocked in the disposable runtime copy."
+    },
+    {
+      "name": "unauthenticated-session-boundary",
+      "result": "PASS",
+      "detail": "Actual isolated Better Auth HTTP session endpoint returned 200 without a session."
+    },
+    {
+      "name": "stage-05-unauthenticated-document-denial",
+      "result": "PASS",
+      "detail": "Actual isolated document route without session returned HTTP 401; no document bytes or storage object were requested."
+    },
+    {
+      "name": "stage-01-synthetic-source-fixtures",
+      "result": "PASS",
+      "detail": "Synthetic clinical, identity/MFA, PDF/PNG, historical DUMPING lease, APPROVED request with unconsumed grant, disabled schedule, and disabled freeze fixture are present before snapshot."
+    },
+    {
+      "name": "stage-02-official-full-system-backup",
+      "result": "PASS",
+      "detail": "Shared official worker completed a Full System backup; signed manifest, encrypted archive and document inventory verified."
+    },
+    {
+      "name": "phase6-synthetic-recovery-history-fixtures",
+      "result": "PASS",
+      "detail": "Twelve terminal synthetic recovery rows were added to the disposable source database for browser pagination; they are not reported as successful restores."
+    },
+    {
+      "name": "stage-08-failure-injection",
+      "result": "FAIL",
+      "detail": "Shared recovery stage stopped safely at phase6-synthetic-recovery-history-fixtures; sanitized diagnostic=[REDA[REDACTED]TED]annot use a pool after calling end on the pool; ; frames= at /Users/mac/Documents/CODE/cln-haftateraphys/scripts/recovery-e2e/node_modules/.pnpm/pg-pool@3.14.0_pg@8.16.3/node_modules/pg-pool/index.js:45:11 |  at process.processTicksAndRejections (path hidden) |  at async captu; raw payload and credentials suppressed."
+    },
+    {
+      "name": "stage-04-post-restore-login-and-mfa",
+      "result": "BLOCKED",
+      "detail": "Post-restore candidate runtime/authentication prerequisite failed before this stage; no unexecuted result is claimed."
+    },
+    {
+      "name": "stage-05-authenticated-post-restore-documents",
+      "result": "BLOCKED",
+      "detail": "Post-restore authenticated document stage was not reached."
+    },
+    {
+      "name": "stage-06-quarantine-and-official-release",
+      "result": "BLOCKED",
+      "detail": "Official application readiness/release stage was not completed."
+    },
+    {
+      "name": "stage-07-disposable-cutover-and-rollback",
+      "result": "BLOCKED",
+      "detail": "Controlled disposable rollback stage was not reached."
+    },
+    {
+      "name": "external-writer-containment",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "Local harness controls its own disposable PostgreSQL, Next.js process and worker; provider schedulers and external/direct SQL writers require provider-specific operational containment verification."
+    },
+    {
+      "name": "provider-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver local HTTP storage does not validate SigV4; actual provider credential authentication is a separate gate."
+    }
+  ]
+}

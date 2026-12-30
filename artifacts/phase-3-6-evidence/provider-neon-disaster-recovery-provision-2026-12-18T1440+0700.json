@@ -1,0 +1,128 @@
+{
+  "runId": "provider-neon-disaster-recovery-provision-2026-12-18T1440+0700",
+  "scope": "phase-7.3-dedicated-recovery-target-provisioning",
+  "timestamp": "2026-12-18T14:40:23+07:00",
+  "source": {
+    "repository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTree": "dirty-existing-local-changes-preserved"
+  },
+  "neon": {
+    "result": "PROVISIONED_AND_VERIFIED",
+    "ownerEvidence": {
+      "verification": "OWNER_DASHBOARD_VERIFIED",
+      "organization": "Bagian Corps",
+      "project": "hafta-cutover-test",
+      "projectId": "patient-cherry-01338223",
+      "branch": "disaster-recovery",
+      "branchId": "br-morning-night-bi24fmu6",
+      "region": "Singapore",
+      "pooling": "disabled",
+      "expiry": "2027-01-17T14:00:00+07:00"
+    },
+    "independentDataPlane": {
+      "directEndpointTls": "PASS",
+      "identityDatabase": "hafta-cutover-test",
+      "identityLogin": "neondb_owner",
+      "endpointHost": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech",
+      "port": 5432,
+      "targetDatabaseIdentity": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-disaster-recovery",
+      "branchIdAssociation": "owner dashboard evidence; no control-plane API query"
+    },
+    "database": {
+      "name": "hafta-disaster-recovery",
+      "owner": "hafta_recovery_owner",
+      "template": "template0",
+      "createdOutsideTransaction": true,
+      "runtimeRoleLogin": "PASS",
+      "roleFlags": {
+        "login": true,
+        "superuser": false,
+        "createdb": false,
+        "createrole": false,
+        "inherit": false,
+        "replication": false,
+        "bypassrls": false,
+        "membershipCount": 0,
+        "neonSuperuserMembership": false
+      },
+      "effectivePrivileges": {
+        "databaseConnect": true,
+        "databaseCreate": true,
+        "databaseTemporary": false,
+        "publicSchemaUsage": true,
+        "publicSchemaCreate": true,
+        "publicDatabaseAcl": []
+      },
+      "strictEmptiness": {
+        "relations": 0,
+        "routines": 0,
+        "customTypes": 0,
+        "userSchemas": 0,
+        "extensions": 0,
+        "largeObjects": 0,
+        "baseTables": 0,
+        "result": "PASS"
+      },
+      "trustedRestoreExtension": {
+        "name": "btree_gist",
+        "version": "1.8",
+        "trusted": true
+      },
+      "evidenceDatabaseIsolation": {
+        "sameBranchConnect": false,
+        "sameBranchTemporary": false,
+        "sameBranchLoginAttempt": "DENIED_SQLSTATE_42501",
+        "parentEvidenceBranchLoginAttempt": "DENIED_SQLSTATE_28P01"
+      },
+      "provisionerMembershipOnTargetRole": {
+        "member": "neondb_owner",
+        "grantor": "cloud_admin",
+        "adminOption": true,
+        "setOption": false,
+        "inheritOption": false,
+        "revokeByProvisioningLogin": "did not remove Neon-managed membership",
+        "status": "owner-side review before restore; runtime target role itself has zero memberships"
+      }
+    },
+    "provisioningCredential": {
+      "path": "~/.config/hafta/disaster-recovery-provisioning.env",
+      "usedForRuntime": false,
+      "secretRecorded": false,
+      "ownerAction": "retire after provisioning and owner review"
+    }
+  },
+  "r2": {
+    "bucket": "haftafisio-disaster-recovery",
+    "endpointIdentity": "232219117ba85401d6ea14ec7bc7d5fe.r2.cloudflarestorage.com/haftafisio-disaster-recovery",
+    "signedList": "PASS",
+    "objectCount": 0,
+    "publicAccess": "OWNER_DASHBOARD_VERIFIED_DISABLED",
+    "credentialScopeAndExpiry": "owner dashboard evidence; not independently checked by LIST"
+  },
+  "privateConfiguration": {
+    "directory": "~/.config/hafta",
+    "directoryMode": "0700",
+    "databaseConfig": "disaster-recovery-db.env",
+    "databaseConfigMode": "0600",
+    "isolatedRunnerConfig": "disaster-recovery-runner.env",
+    "runnerConfigMode": "0600",
+    "runtimeRestoreFlag": "false",
+    "adminCredentialIncluded": false,
+    "targetR2Allowlist": "232219117ba85401d6ea14ec7bc7d5fe/haftafisio-disaster-recovery"
+  },
+  "safety": {
+    "operationalEnvironmentChanged": false,
+    "operationalDatabaseTouched": false,
+    "restorePerformed": false,
+    "cutoverPerformed": false,
+    "emailSent": false,
+    "credentialValuesOrMedicalDataRecorded": false
+  },
+  "warnings": [
+    "Neon rejects psql \\password hashed form; the new target password was set using the required plaintext ALTER ROLE form sent only in memory over verified TLS.",
+    "A one-way ADMIN OPTION membership remains from the Neon-managed grantor to neondb_owner; SET and INHERIT are false. Owner-side review/retirement is required before restore under strict zero-administrator-association policy."
+  ],
+  "actualProviderAcceptance": "NOT_RUN"
+}

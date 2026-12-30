@@ -34,7 +34,7 @@ export function RecentActivityPanel({ activity }: { activity: RecentSystemActivi
       action={
         <Link
           href="/dashboard/audit-logs"
-          className="inline-flex h-8 items-center gap-1 rounded-full border border-border/70 bg-[var(--hafta-50)] px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="inline-flex h-8 items-center gap-1 rounded-full border border-border/70 bg-[var(--hafta-50)] px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           Lihat Semua
           <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -70,7 +70,7 @@ export function RecentActivityPanel({ activity }: { activity: RecentSystemActivi
               <li key={item.id}>
                 <Link
                   href={item.detailHref}
-                  className="flex items-start gap-2.5 rounded-2xl bg-[var(--hafta-50)]/60 px-2.5 py-2 transition-colors hover:bg-[var(--hafta-100)]/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                  className="flex items-start gap-2.5 rounded-2xl bg-[var(--hafta-50)]/60 px-2.5 py-2 transition-colors hover:bg-[var(--hafta-100)]/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                 >
                   <span
                     className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-card text-foreground"

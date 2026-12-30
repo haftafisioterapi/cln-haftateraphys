@@ -100,6 +100,11 @@ describe('decideCopy (non-destruktif)', () => {
     expect(decideCopy({ ...base, targetSize: null, targetEtag: null })).toBe('copy');
   });
 
+  it('does not assume an existing object with missing HEAD size is absent', () => {
+    expect(decideCopy({ ...base, targetSize: null, targetEtag: null, targetExists: true })).toBe('conflict');
+    expect(decideCopy({ ...base, targetSize: null, targetEtag: null, targetExists: true, overwrite: true })).toBe('overwrite');
+  });
+
   it('melewati objek identik', () => {
     expect(decideCopy(base)).toBe('skip-identical');
     expect(normalizeEtag('W/"etag-1"')).toBe('etag-1');

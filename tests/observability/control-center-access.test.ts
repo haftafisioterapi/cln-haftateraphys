@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { assertSuperadminControlCenterRole } from '@/server/queries/superadmin-dashboard';
 import { ForbiddenError } from '@/lib/permissions';
+
+vi.mock('server-only', () => ({}));
 
 describe('System Control Center access guard', () => {
   it('allows SUPER_ADMIN', () => {

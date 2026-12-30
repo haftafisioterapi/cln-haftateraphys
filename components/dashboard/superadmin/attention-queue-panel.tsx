@@ -118,7 +118,7 @@ export function AttentionQueuePanel({ attention }: { attention: AttentionQueue }
                   </p>
 
                   <details className="mt-1.5 group">
-                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-semibold text-[var(--hafta-org-700)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 rounded-full">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-semibold text-[var(--hafta-org-700)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring rounded-full">
                       <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" aria-hidden="true" />
                       Bukti
                     </summary>
@@ -130,7 +130,7 @@ export function AttentionQueuePanel({ attention }: { attention: AttentionQueue }
                   {alert.action ? (
                     <Link
                       href={alert.action.href}
-                      className="mt-1.5 inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                      className="mt-1.5 inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                     >
                       {alert.action.label}
                       <ArrowUpRight className="h-3 w-3" aria-hidden="true" />

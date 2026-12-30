@@ -30,14 +30,14 @@ export function Footer() {
         <div className="py-12 md:py-16">
           <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
             <div className="lg:col-span-1">
-              <Link href="/" className="inline-block">
+              <Link href="/" className="inline-flex rounded-md bg-white px-2 py-1.5">
                 <Image
-                  src="/images/logos/logos-text.png"
+                  src="/images/logos/hafta-fisioterapi-logos.webp"
                   alt="Hafta Fisioterapi"
-                  width={144}
-                  height={96}
+                  width={176}
+                  height={51}
                   quality={100}
-                  className="h-20 w-auto brightness-0 invert"
+                  className="h-auto w-44"
                 />
               </Link>
               <p className="mt-4 text-sm leading-relaxed text-stone-300">

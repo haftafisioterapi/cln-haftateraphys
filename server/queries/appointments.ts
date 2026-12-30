@@ -1,10 +1,10 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, lte, or } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { appointmentNotificationReads, appointments, patients, patientAssignments, profiles, users } from '@/db/schema';
 import { requireSession } from '@/lib/auth/require-session';
 import { ForbiddenError, hasPermission, PERMISSIONS } from '@/lib/permissions';
+import { recoveryCoordinationLock, recoveryFreezeInactive, recoveryQuarantineInactive } from '@/lib/backup/recovery-coordination';
 import { isNoShowDue, localDateKey } from '@/server/appointment-status';
-import { syncNextTherapyAt } from '@/server/queries/next-therapy-sync';
 
 export type AppointmentView = {
   id: string;
@@ -84,29 +84,64 @@ export async function expireMissedAppointments(): Promise<void> {
   lastNoShowSweepAt = now;
   try {
     const db = getDb();
-    const candidates = await db
-      .select({
-        id: appointments.id,
-        patientId: appointments.patientId,
-        scheduledDate: appointments.scheduledDate,
-        startTime: appointments.startTime,
-      })
-      .from(appointments)
-      .where(
-        and(
+    const affectedPatientIds = await db.transaction(async (tx) => {
+      // Freeze activation and all cooperating application writers use this
+      // same transaction lock. Re-read candidates only after acquiring it so
+      // the sweep cannot cross the activation boundary.
+      await tx.execute(recoveryCoordinationLock);
+      const candidates = await tx
+        .select({
+          id: appointments.id,
+          patientId: appointments.patientId,
+          scheduledDate: appointments.scheduledDate,
+          startTime: appointments.startTime,
+        })
+        .from(appointments)
+        .where(
+          and(
+            inArray(appointments.status, ['SCHEDULED', 'CONFIRMED']),
+            lte(appointments.scheduledDate, localDateKey(new Date(now))),
+          ),
+        );
+      const expired = candidates.filter((row) => isNoShowDue(row.scheduledDate, row.startTime, new Date(now)));
+      if (expired.length === 0) return [] as string[];
+      const updated = await tx
+        .update(appointments)
+        .set({ status: 'NO_SHOW', updatedAt: new Date(now) })
+        .where(and(
+          inArray(appointments.id, expired.map((row) => row.id)),
+          recoveryFreezeInactive,
+          recoveryQuarantineInactive,
           inArray(appointments.status, ['SCHEDULED', 'CONFIRMED']),
-          lte(appointments.scheduledDate, localDateKey(new Date(now))),
-        ),
-      );
-    const expired = candidates.filter((row) => isNoShowDue(row.scheduledDate, row.startTime, new Date(now)));
-    if (expired.length === 0) return;
-    await db
-      .update(appointments)
-      .set({ status: 'NO_SHOW', updatedAt: new Date(now) })
-      .where(inArray(appointments.id, expired.map((row) => row.id)));
-    for (const patientId of new Set(expired.map((row) => row.patientId))) {
-      await syncNextTherapyAt(patientId);
-    }
+        ))
+        .returning({ patientId: appointments.patientId });
+      const affectedPatientIds = [...new Set(updated.map((row) => row.patientId))];
+      for (const patientId of affectedPatientIds) {
+        const todayKey = localDateKey(new Date(now));
+        const nowTimeText = `${String(new Date(now).getHours()).padStart(2, '0')}:${String(new Date(now).getMinutes()).padStart(2, '0')}`;
+        const [next] = await tx
+          .select({ scheduledDate: appointments.scheduledDate, startTime: appointments.startTime })
+          .from(appointments)
+          .where(and(
+            eq(appointments.patientId, patientId),
+            inArray(appointments.status, ['SCHEDULED', 'CONFIRMED']),
+            or(
+              gt(appointments.scheduledDate, todayKey),
+              and(eq(appointments.scheduledDate, todayKey), gte(appointments.startTime, nowTimeText)),
+            ),
+          ))
+          .orderBy(asc(appointments.scheduledDate), asc(appointments.startTime))
+          .limit(1);
+        let nextTherapyAt: Date | null = null;
+        if (next) {
+          const [year, month, day] = next.scheduledDate.slice(0, 10).split('-').map(Number);
+          const [hours, minutes] = next.startTime.split(':').map(Number);
+          nextTherapyAt = new Date(year, (month ?? 1) - 1, day ?? 1, hours ?? 0, minutes ?? 0);
+        }
+        await tx.update(patients).set({ nextTherapyAt, updatedAt: new Date(now) }).where(eq(patients.id, patientId));
+      }
+      return affectedPatientIds;
+    });
   } catch {
     // Sweep bersifat non-kritis: bila gagal, pembacaan jadwal tetap jalan
     // dan percobaan berikutnya dilakukan setelah jeda 60 detik.

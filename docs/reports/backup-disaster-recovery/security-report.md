@@ -110,3 +110,31 @@ the external secret manager configuration.
    window can still cause drift. Verification fails if a referenced document is
    missing, but it is not a transactional snapshot across DB and R2.
 7. No load/pentest evidence; no measured RPO/RTO.
+
+## 8. Phase 7.3 provider security execution — 2026-12-18
+
+- Actual R2 SigV4 accepted the valid scoped token, rejected an invalid signature,
+  and returned 403 when the recovery-target token attempted LIST on the named
+  source and backup buckets. A unique synthetic object passed PUT/GET/HEAD/LIST,
+  then only that run-created probe was deleted. HEAD did not include a usable
+  content length; GET byte count/hash and MIME were verified. Client abort
+  propagation passed, but provider-side timeout behavior remains unverified.
+- The fresh Full System backup was independently read using the offline-reader
+  token. Manifest signature, encrypted and plaintext archive hashes, key ID,
+  PostgreSQL archive listing, and five document artifact hashes were verified.
+  No atomic cross-store snapshot is claimed.
+- Application-ready restore and reconciliation completed; quarantine is ACTIVE
+  and persisted after a fresh process. Historical sessions were invalidated.
+  No release, cutover, or rollback was performed.
+- Direct SQL, provider scheduler, older-runtime, and in-flight writer
+  containment remain **BLOCKED** pending control-plane evidence. Application
+  quarantine is not provider/database containment.
+- Owner explicitly accepted the residual Neon ADMIN OPTION risk only for this
+  isolated synthetic exercise. The membership remains and is not accepted for
+  production. A recovery-role password was rotated after accidental disclosure
+  in tool output; the former password now fails authentication, private configs
+  were updated, and no credential is in sanitized evidence.
+- Actual Turnstile and Brevo delivery remain unverified. No email was sent.
+
+Overall provider security acceptance is **NO-GO** until containment and the
+remaining authenticated provider gates are completed.

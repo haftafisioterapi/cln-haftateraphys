@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-16T20:36:16.247Z",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "PASS",
+      "detail": "Existing release protocol tests passed, including disposable PostgreSQL transaction failure, concurrency, partial file/database transitions, and safe resumption."
+    },
+    {
+      "name": "local-postgresql-actual",
+      "result": "PASS",
+      "detail": "Disposable PostgreSQL started on loopback; source migrated; candidate empty; migration summary=41:30."
+    },
+    {
+      "name": "isolated-node-pg-driver",
+      "result": "PASS",
+      "detail": "Isolated node-postgres connection reaches only the disposable source identity."
+    },
+    {
+      "name": "local-s3-http-runtime",
+      "result": "PASS",
+      "detail": "S3 SDK HTTP operations and object fidelity passed for 67 bytes; temporary object deleted."
+    },
+    {
+      "name": "local-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver 3.7.1 accepts a wrong SigV4 secret because its source explicitly leaves SigV4 calculation unimplemented; no auth-pass is claimed."
+    },
+    {
+      "name": "actual-next-runtime-health",
+      "result": "BLOCKED",
+      "detail": "Disposable Next.js runtime health unavailable: runtime module resolution failed; dbDiagnostic=not available; Cannot find module '@sentry/nextjs/config'; sanitized diagnostic=ivate/var/folders/_f/6v3d19qs51sbhhv8cm87zt640000gn/T/hafta-recovery-e2e-tCnArI/runtime-project/node_modules/.pnpm/next@16.3.0_@babel+core@7.29.7_@opentelemetry+api@1.10.0_@playwright+test@1.65.1_@types_3b9ede9c07cd83371c7c9fa9ecf13185/node_modules/next/dist/server/lib/start-server.js'   ] } \u001b[?25h ."
+    },
+    {
+      "name": "full-integrated-recovery-lifecycle",
+      "result": "BLOCKED",
+      "detail": "Stopped at actual candidate application readiness. Backup→restore→reconciliation→post-restore auth/document routes→authorized release→cutover/rollback were not executed."
+    },
+    {
+      "name": "post-restore-authenticated-doc-routes",
+      "result": "BLOCKED",
+      "detail": "No post-restore candidate runtime was ready; no authentication, ownership, preview, or download result is claimed."
+    },
+    {
+      "name": "candidate-authentication-mfa",
+      "result": "BLOCKED",
+      "detail": "Post-restore synthetic Better Auth login/MFA was not exercised because candidate runtime health failed."
+    }
+  ]
+}

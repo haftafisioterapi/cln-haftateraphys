@@ -108,7 +108,7 @@ function SummaryCardFrame({
         href={ctaHref}
         aria-label={ctaLabel ?? cta}
         className={cn(
-          'mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+          'mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
           ACCENT_CTA[accent],
         )}
       >
@@ -303,6 +303,11 @@ export function BackupStatusCard({ backup }: { backup: BackupRecoverySummary }) 
                   ? 'Dalam RPO'
                   : 'Melewati RPO'}
             </MetadataBadge>
+            {backup.rpo.schedulePolicyNote ? (
+              <MetadataBadge tone="warning" title={backup.rpo.schedulePolicyNote}>
+                Full System harian &gt; RPO
+              </MetadataBadge>
+            ) : null}
           </div>
         </>
       )}

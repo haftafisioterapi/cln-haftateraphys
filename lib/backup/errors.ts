@@ -1,4 +1,4 @@
-import { readBackupR2Config, readDocumentR2Config } from './config';
+import { readBackupR2Config, readDocumentR2Config, TestRestoreTargetError } from './config';
 
 /** Remove credentials/endpoints/reset tokens before persisting or displaying. */
 export function sanitizeBackupError(error: unknown): string {
@@ -28,8 +28,11 @@ export function sanitizeBackupError(error: unknown): string {
   }
   const encryptionKey = process.env.BACKUP_ENCRYPTION_KEY?.trim();
   if (encryptionKey) secrets.add(encryptionKey);
-  const workerSecret = process.env.BACKUP_WORKER_AUTH_SECRET?.trim();
-  if (workerSecret) secrets.add(workerSecret);
+  for (const key of ['BACKUP_WORKER_AUTH_SECRET', 'CRON_SECRET', 'BACKUP_TEST_R2_ACCESS_KEY_ID',
+    'BACKUP_TEST_R2_SECRET_ACCESS_KEY', 'BACKUP_TEST_R2_ENDPOINT', 'BACKUP_TEST_DATABASE_URL']) {
+    const value = process.env[key]?.trim();
+    if (value) secrets.add(value);
+  }
 
   for (const secret of secrets) {
     if (secret && secret.length >= 6) message = message.split(secret).join('[redacted]');
@@ -49,6 +52,7 @@ export function sanitizeBackupError(error: unknown): string {
 }
 
 export type BackupErrorCode =
+  | TestRestoreTargetError['code']
   | 'CONFIG_MISSING'
   | 'PG_DUMP_UNAVAILABLE'
   | 'PG_DUMP_FAILED'
@@ -67,6 +71,7 @@ export type BackupErrorCode =
   | 'UNKNOWN';
 
 export function classifyBackupError(error: unknown): BackupErrorCode {
+  if (error instanceof TestRestoreTargetError) return error.code;
   const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
   if (message.includes('configuration') || message.includes('belum dikonfigurasi')) {
     return 'CONFIG_MISSING';

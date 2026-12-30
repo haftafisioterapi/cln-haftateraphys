@@ -183,7 +183,7 @@ export function AnatomyInteractiveStage() {
                       type="button"
                       aria-label="Tutup detail"
                       onClick={() => setActivePointId(null)}
-                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -239,7 +239,7 @@ export function AnatomyInteractiveStage() {
                 aria-pressed={bmiMode === mode}
                 onClick={() => selectBmiMode(mode)}
                 className={cn(
-                  'flex min-h-7 cursor-pointer items-center rounded-full px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                  'flex min-h-7 cursor-pointer items-center rounded-full px-2.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                   bmiMode === mode ? 'bg-[#111827] text-white' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -256,7 +256,7 @@ export function AnatomyInteractiveStage() {
                 aria-label={`${bmiConfig.label} ${tick} ${bmiConfig.unit}`}
                 onClick={() => setBmiValue(tick)}
                 className={cn(
-                  'flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                  'flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                   bmiValue === tick ? 'bg-[#111827] text-white' : 'text-muted-foreground hover:bg-slate-100',
                 )}
               >
@@ -274,7 +274,7 @@ export function AnatomyInteractiveStage() {
           type="button"
           aria-label="Reset tampilan"
           onClick={resetView}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <RotateCcw className="h-4 w-4" />
         </button>
@@ -284,7 +284,7 @@ export function AnatomyInteractiveStage() {
           aria-pressed={pointerMode}
           onClick={() => setPointerMode((mode) => !mode)}
           className={cn(
-            'flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+            'flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
             pointerMode ? 'bg-[#111827] text-white' : 'text-muted-foreground hover:bg-slate-100 hover:text-foreground',
           )}
         >
@@ -294,7 +294,7 @@ export function AnatomyInteractiveStage() {
           type="button"
           aria-label="Perbesar"
           onClick={zoomIn}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <ZoomIn className="h-4 w-4" />
         </button>
@@ -302,7 +302,7 @@ export function AnatomyInteractiveStage() {
           type="button"
           aria-label="Perkecil"
           onClick={zoomOut}
-          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-slate-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <ZoomOut className="h-4 w-4" />
         </button>

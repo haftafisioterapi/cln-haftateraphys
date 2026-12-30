@@ -65,7 +65,7 @@ export function SmartFilterMenu({
         disabled={disabled}
         aria-label={ariaLabel ?? label}
         className={cn(
-          'tap-target inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:text-[13px]',
+          'tap-target inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:text-[13px]',
           count > 0
             ? 'border-[var(--hafta-200)] bg-[var(--hafta-50)] text-foreground'
             : 'border-border bg-card text-foreground hover:bg-accent',

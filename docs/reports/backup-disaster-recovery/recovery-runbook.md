@@ -1,131 +1,199 @@
 # Hafta Disaster Recovery Runbook
 
-> Status: **canonical runbook**. Last exercised end-to-end: **not yet** (blocked by
-> missing isolated target and worker infrastructure). Do not mark production ready
-> until this runbook has been executed and evidenced.
+> RST-T-20261213-7A66D3 memulihkan 31 tabel. Drill tersebut mendahului
+> pengukuran ekuivalensi snapshot. Pemeriksaan read-only BKP-20261213-BAGTGR
+> mengonfirmasi manifest, checksum arsip, dan bukti satu snapshot untuk 30
+> tabel public. Ekuivalensi terhadap hasil restore backup ini belum diuji.
+> Drill Neon dan R2 end-to-end untuk dokumen dan sistem lengkap masih terbuka.
 
-## 0. Prerequisites (keep offline)
+## Recovery point eligibility and worker attempts
 
-- Salinan `BACKUP_ENCRYPTION_KEY` + key id lama/aktif di dua lokasi aman terpisah.
-- Kredensial R2 backup read (bukan write) untuk operator darurat.
-- Akses Neon project/branch dan kredensial database target.
-- PostgreSQL client tools (`pg_restore`) versi kompatibel.
-- Repo ini pada commit yang sesuai + `pnpm install` (tanpa perlu aplikasi hidup).
-- Kontak incident owner dan approver.
+- Planned cutover requires a verified recovery point at or below the configured
+  six-hour RPO. A future or missing snapshot timestamp is ineligible; reconcile
+  clock/provenance before proceeding.
+- Emergency recovery may use an older verified point only when the authorized
+  operator explicitly accepts the RPO exception during Write Freeze activation.
+  The application records the exception, measured age, reason, operator, and
+  audit event. This does not prove provider writer containment or authorize
+  cutover by itself.
+- Each retry writes to an attempt-specific archive, manifest, and document
+  prefix. The job row publishes only the current lease holder's artifact keys.
+  Unreferenced attempt objects require lifecycle cleanup; object presence alone
+  is not evidence of a successful backup.
 
-Verifikasi tanpa membuka aplikasi:
+## 0. Prasyarat yang disimpan di luar aplikasi
 
-```bash
-pnpm backup:verify-config
-```
+- Simpan salinan keyring AES-256-GCM beserta ID key aktif dan historis di vault terpisah.
+- Gunakan akses read-only ke bucket backup `haftafisio-db-backups` untuk restore offline.
+  Bucket dokumen aktif adalah `haftafisio-documents`. Bucket drill yang telah
+  dikonfigurasi adalah `haftafisio-restore-test`. Siapkan bucket privat baru
+  beserta token khusus untuk kandidat cutover.
+- Simpan identitas endpoint Neon dan bucket operasional terakhir yang diketahui
+  di vault. Siapkan akun operator penyedia dengan sesi baru dan MFA. Siapkan
+  role Neon target, PostgreSQL client yang kompatibel, dan checkout repo sesuai format backup.
+- Simpan daftar Super Admin aktif yang ditinjau pemilik, persetujuan kebijakan,
+  kontak keamanan, dan lokasi log insiden di luar database Hafta. Catat perubahan
+  roster agar keputusan saat outage punya dasar yang dapat diperiksa.
 
-## 1. Skenario: Hafta tidak dapat dibuka / Superadmin tidak dapat login
+## 1. Aktifkan write freeze
 
-1. Jangan menghapus database atau bucket.
-2. Cek status Neon dan Cloudflare di dashboard penyedia.
-3. Jika aplikasi/DB rusak, lanjut ke skenario restore database.
-4. Jika hanya auth yang rusak, jangan restore database produksi secara penuh;
-   gunakan akses operator/provider dan perbaiki auth, lalu audit.
+1. Buat ID insiden dan beri tahu kontak keamanan lewat kanal independen. Catat
+   recovery point yang dipilih, dampak, estimasi menit kehilangan data,
+   target kandidat, dan rencana rollback.
+2. Hentikan akses tulis di ingress, cron, worker operasional, integrasi, dan
+   penulis langsung ke DB/R2. Tunggu request serta job yang masih aktif selesai
+   dan verifikasi versi deployment lama telah berhenti. Terapkan fence di
+   penyedia sesuai kebutuhan. Pertahankan akses baca sumber untuk safety backup.
+3. Setel `RECOVERY_WRITE_FREEZE=true` di web dan worker yang diizinkan. Periksa
+   respons 503 pada request tulis dan cron. Proxy hanya mengizinkan jalur login
+   terbatas, recovery, status, dan pemeliharaan. Worker hanya mengklaim job uji
+   restore dan safety backup. Kontrol aplikasi ini memeriksa pekerjaan baru.
+4. Pertahankan freeze di seluruh tahapan sampai verifikasi pascacutover selesai
+   atau rollback diputuskan.
 
-## 2. Skenario: primary database rusak / data korup
+## 2. Persetujuan dan staging online
 
-### 2.1 Tentukan recovery point
+### Dual Approval
 
-1. Buka katalog dari bucket backup (tidak butuh aplikasi):
+Jika ada dua atau lebih Super Admin aktif, ajukan permintaan produksi.
+Super Admin lain memberi persetujuan pada permintaan tersebut. Pisahkan
+persetujuan aplikasi dari keputusan cutover di kanal insiden.
 
-```bash
-pnpm backup:catalog
-# atau
-pnpm backup:catalog -- --json > /tmp/hafta-catalog.json
-```
+### Single Super Admin Emergency Recovery
 
-2. Pilih `reference` dengan `signatureValid: true`, tipe `DATABASE`/`FULL_SYSTEM`,
-   `recoveryPointAt` terbaru yang masih memenuhi RPO.
-3. Catat reference, recovery point, checksum, key id.
+1. Setelah pemilik mengotorisasi prosedur, deployment incident-scoped dapat
+   mengisi `BACKUP_EMERGENCY_OWNER_APPROVAL` dengan ID persetujuan, mengatur
+   `BACKUP_SINGLE_ADMIN_EMERGENCY_ENABLED=true`, dan tetap memakai
+   `BACKUP_RECOVERY_APPROVAL_POLICY=DUAL_APPROVAL`. Konfigurasikan mailbox
+   independen pada `BACKUP_EMERGENCY_INCIDENT_EMAIL` serta provider email
+   existing. Setelan default emergency tetap `false`.
+2. Siapkan cabang Neon langsung dan/atau bucket privat khusus kandidat, di luar
+   resource yang dipakai aplikasi atau drill lama. Cocokkan canonical target:
+   `host:5432/database` dan/atau `account[/jurisdiction]/bucket`, digabung
+   dengan ` + ` untuk sistem lengkap. Isi `BACKUP_EMERGENCY_TARGET` dengan
+   nilai exact. Isi `BACKUP_EMERGENCY_TARGET_IDENTIFIER` dengan ID mesin yang
+   cocok dengan format target permintaan (huruf/angka/tanda hubung/garis bawah, tanpa spasi),
+   misalnya `emergency-drill-sandbox`. `BACKUP_EMERGENCY_TARGET_LABEL` hanya
+   untuk label manusia dan boleh mengandung spasi atau tanda baca. Nilai
+   identifier yang sama harus dimasukkan pada form permintaan. Setel allowlist
+   dan kredensial uji pada `BACKUP_TEST_DATABASE_*` dan/atau
+   `BACKUP_TEST_R2_*`.
+3. Buat permintaan produksi dan hentikan semua worker sebelum mengantrikan
+   drill kandidat. Setelah freeze terkonfirmasi, jalankan worker recovery.
+   Worker mewajibkan kandidat kosong dan mencatat checksum manifest pada bukti
+   drill yang berhasil. Drill biasa dan drill dengan manifest berbeda tidak
+   memenuhi syarat cutover darurat.
+4. Gunakan klien HTTPS tepercaya dari origin Hafta dengan cookie sesi operator
+   untuk `POST /api/backup/emergency`. Kirim JSON `action: "ISSUE"`, UUID
+   `restoreId`, `backup` reference, `target` kanonik, `incident`, `reason`,
+   `rollbackPlan`, `estimatedDataLossMinutes`, `password` dan `code` TOTP baru.
+   Operator perlu sesi berusia minimal 90 detik. Simpan respons grant di memori
+   klien saja. Matikan perekaman request body atau header di proxy/instrumentasi.
+5. Setelah safety backup tercatat selesai terverifikasi dan drill target lulus,
+   kirim `action: "CONSUME"` dengan konfirmasi, alasan, rencana rollback,
+   estimasi, ID insiden, backup dan target yang identik. Tambahkan `grant` dan
+   UUID `drillId`. Grant hanya berlaku selama 10 menit dan dapat digunakan
+   sekali. Jika habis, mulai ulang step-up dengan TOTP baru. Apabila safety backup
+   gagal atau verifikasi belum tercatat, hentikan cutover dan periksa worker.
+6. `AUTHORIZED_MANUAL_CUTOVER_ONLY` mencatat keputusan emergency. Cocokkan
+   audit dengan notifikasi insiden. Jika respons menampilkan
+   `MANUAL_NOTIFICATION_REQUIRED`, kirim notifikasi di kanal independen
+   dan catat bukti pengiriman sebelum cutover.
+7. Selagi freeze aktif, gunakan control plane insiden yang masih mengacu pada
+   database dan konfigurasi sumber untuk mencatat hasil manual melalui
+   `action: "CLOSE"`. Kirim data konfirmasi yang sama, password dan TOTP baru,
+   `outcome` (`CUTOVER_VERIFIED`, `ABORTED`, atau `ROLLED_BACK`), dan
+   `outcomeEvidence` dari log insiden. Jika control plane sumber tidak tersedia,
+   simpan hasil di luar Hafta untuk rekonsiliasi. Nonaktifkan kebijakan
+   emergency ketika insiden berakhir.
 
-### 2.2 Siapkan target baru
+## 3. Recovery offline saat database atau autentikasi gagal
 
-- Buat Neon branch/database **baru** (jangan menimpa production sebagai default).
-- Buat role yang dapat restore schema.
-- Jangan arahkan aplikasi produksi ke target sebelum verifikasi + approval.
+1. Jika hanya autentikasi terganggu, perbaiki autentikasi lewat akses provider
+   dan audit kejadian. Evaluasi restore hanya jika backup diperlukan.
+2. Aktifkan freeze di penyedia. Verifikasi roster dan otorisasi melalui catatan
+   independen. Untuk 2+ admin, pertahankan dua persetujuan yang tercatat. Untuk
+   satu admin, gunakan persetujuan pemilik yang sudah tersimpan, reautentikasi dan
+   MFA provider baru, dan kanal insiden independen untuk mencatat keputusan.
+   Jika bukti roster atau otorisasi hilang, hentikan sebelum penulisan atau cutover.
+3. Jika sumber dapat dibaca, buat safety backup dari setiap sumber yang akan
+   diganti dan verifikasi artefaknya sebelum cutover. Jika sumber gagal
+   diakses, simpan bukti kegagalan dan persetujuan menerima risiko tanpa safety
+   backup pada kanal independen. Arsipkan sumber asli saat kembali tersedia.
+4. Pilih backup terverifikasi melalui katalog. Dalam mode offline, jalankan CLI
+   dengan file env privat dan policy identitas yang terpisah:
 
-### 2.3 Decrypt + validasi arsip (dry-run)
+   ```bash
+   pnpm backup:catalog -- --offline-env-file "$OFFLINE_ENV" --offline-policy-file "$OFFLINE_POLICY"
+   pnpm backup:restore -- --offline-env-file "$OFFLINE_ENV" --offline-policy-file "$OFFLINE_POLICY" \
+     --reference BKP-YYYYMMDD-XXXXXX
+   ```
 
-```bash
-export BACKUP_R2_ACCOUNT_ID=...
-export BACKUP_R2_ACCESS_KEY_ID=...
-export BACKUP_R2_SECRET_ACCESS_KEY=...
-export BACKUP_R2_BUCKET_NAME=haftafisio-backups
-export BACKUP_ENCRYPTION_KEY=...
-export BACKUP_ENCRYPTION_KEY_ID=...
+   Kedua file wajib canonical, regular, dan hanya dapat dibaca pemilik. Offline
+   bootstrap menghapus environment turunan proses, tidak memuat `.env`, lalu
+   memvalidasi allowlist sebelum mengimpor service. Jalankan target preflight
+   read-only sebelum pemulihan:
 
-pnpm backup:restore -- --reference BKP-YYYYMMDD-XXXXXX --decrypt-to ./restore.dump
-```
+   ```bash
+   pnpm backup:restore -- --offline-env-file "$OFFLINE_ENV" --offline-policy-file "$OFFLINE_POLICY" \
+     --offline-preflight-targets
+   ```
 
-Perintah ini:
+   Policy harus disimpan terpisah dari credential dan mencantumkan canonical
+   identity database source/candidate, R2 source/backup/candidate, serta satu
+   target yang diizinkan. Preflight memeriksa TLS dan channel binding Neon,
+   inventaris target database read-only, bucket target kosong, dan penolakan
+   akses target token ke setiap protected bucket. Hentikan jika ada hasil yang
+   tidak sesuai. CLI offline tidak memerlukan `DATABASE_URL`, source R2
+   credential, Better Auth, Brevo, worker, scheduler, atau runtime Next.js.
+   Katalog dan dry-run tetap read-only; tidak ada restore yang dilakukan.
+5. Siapkan target baru dan kosong yang berbeda dari resource operasional.
+   Untuk jalur offline, credential tujuan ditempatkan pada file env privat;
+   identitas source, protected resources, dan allowlist target berada di file
+   policy credential-free yang terpisah. Jangan menaruh source credential ke
+   environment offline. Restore database memeriksa ulang target dan menolak
+   schema/object user non-system sebelum menjalankan `pg_restore` dalam transaksi.
+   Restore dokumen memeriksa scope target credential dengan LIST-only sebelum
+   penulisan.
 
-- menemukan manifest, memverifikasi HMAC signature;
-- mengunduh arsip terenkripsi dan memverifikasi checksum;
-- mendekripsi dan memverifikasi checksum plaintext;
-- menjalankan `pg_restore --list` untuk memastikan arsip dapat dibaca.
+   ```bash
+   pnpm backup:restore -- --offline-env-file "$OFFLINE_ENV" --offline-policy-file "$OFFLINE_POLICY" \
+     --reference "$REF" --execute --authorize-offline-execution --incident "$INCIDENT" \
+     --confirm-backup "$REF" --confirm-target "$CANONICAL_TARGET"
+   ```
 
-Jika signature/checksum gagal: **berhenti**. Coba recovery point lain; jangan
-melewati verifikasi.
+   CLI memerlukan authorization flag eksplisit, ID insiden, reference backup,
+   dan canonical target yang cocok persis dengan policy independen. Database
+   kosong diperiksa kembali dalam transaksi restore.
+   Dokumen ditulis ke `drills/<restore-id>/` dengan verifikasi baca balik,
+   jumlah objek dan byte. Sistem lengkap juga memeriksa referensi database.
+   Kegagalan setelah salah satu komponen diterapkan harus diperlakukan sebagai
+   pemulihan parsial. Isolasi target dan gunakan target baru untuk percobaan ulang.
+6. Simpan ID restore, hasil verifikasi, cap waktu, persetujuan dan notifikasi
+   dalam log independen. Rekonsiliasi ke audit Hafta setelah layanan pulih.
 
-### 2.4 Restore ke target terisolasi
+## Verifikasi, cutover manual, dan rollback
 
-```bash
-export BACKUP_TEST_RESTORE_ENABLED=true
-pnpm backup:restore -- \
-  --reference BKP-YYYYMMDD-XXXXXX \
-  --target 'postgresql://user:pass@isolated-host/db?sslmode=require' \
-  --execute
-```
-
-Guard menolak target yang host/port/database-nya sama dengan database aplikasi.
-
-### 2.5 Verifikasi target
-
-Wajib sebelum cutover:
-
-- `SELECT count(*)` tabel kritis: `users`, `patients`, `patient_documents`,
-  `appointments`, `therapy_progress_records`, `audit_logs`.
-- Foreign key dan unique constraint valid (`pg_constraint`).
-- Sequence tidak berada di belakang max(id).
-- Login staff pada salinan (environment terpisah, tanpa email/webhook keluar).
-- Upload/download dokumen pada salinan (isolated bucket/prefix).
-- Cek referensi `patient_documents.storage_key` ada pada backup dokumen/full system.
-- Smoke test fitur kritis (login, pasien, appointment, rekam medis, dokumen).
-- **Matikan** email, WhatsApp, cron, webhook, dan notifikasi eksternal pada salinan.
-
-### 2.6 Cutover (butuh approval)
-
-1. Maintenance window / mode pemeliharaan.
-2. Safety backup sebelum perubahan (bila memungkinkan).
-3. Dua approver (atau compensating control tertulis bila hanya satu Superadmin).
-4. Update `DATABASE_URL`/`DIRECT_URL` ke target yang sudah diverifikasi.
-5. Jalankan migrasi yang diperlukan.
-6. Smoke test production.
-7. Catat waktu cutover, recovery point, dan hasil.
-8. Simpan database lama untuk rollback sampai verifikasi stabil.
-
-### 2.7 Rollback
-
-- Kembalikan environment variable ke database lama.
-- Jangan menghapus target baru sampai rollback window berakhir.
-- Audit keputusan rollback.
-
-## 3. Skenario: dokumen hilang / bucket dokumen rusak
-
-1. Pilih backup `DOCUMENTS` atau `FULL_SYSTEM` terverifikasi.
-2. Manifest berisi mapping `sourceKey → backupKey`, checksum, ukuran, content type.
-3. Dekripsi objek dengan key id pada manifest, verifikasi SHA-256.
-4. Upload ke bucket/prefix target yang terisolasi terlebih dahulu.
-5. Bandingkan inventaris dengan `patient_documents.storage_key`.
-6. Baru lakukan cutover bucket/prefix setelah verifikasi.
-
-> Saat ini tidak ada CLI bulk document restore. Ini outstanding work P1. Jangan
-> mengklaim pemulihan dokumen selesai tanpa verifikasi objek.
+- Cocokkan sidik jari snapshot, inventory, row count, constraint dan sequence.
+  Periksa nilai sequence terhadap data untuk tabel yang memakai sequence.
+- Untuk dokumen saja, bandingkan inventaris hasil pemulihan dengan referensi
+  DB operasional secara read-only sebelum cutover. Bila DB tidak tersedia dan
+  referensi tidak bisa dibuktikan, pilih backup sistem lengkap atau tunda.
+  Untuk kedua jalur dokumen, tempatkan objek terverifikasi di bucket serving
+  privat baru dengan key relatif asli, tanpa awalan `drills/<restore-id>/`.
+  Verifikasi kembali checksum, jumlah, dan referensi setelah penyalinan.
+- Uji koneksi, login akun synthetic dan alur klinis kritis pada lingkungan
+  terisolasi. Jaga pengiriman email, WhatsApp, webhook dan cron tetap mati.
+  Catat manifest dan target yang sama dengan keputusan pemulihan. Lakukan
+  pemeriksaan identitas terakhir tepat sebelum mengubah konfigurasi.
+- Simpan konfigurasi dan resource asli untuk rollback. Persetujuan cutover
+  manual harus tercatat sebelum perpindahan DB dan/atau bucket. Untuk sistem
+  lengkap, pindahkan keduanya saat masih freeze. Hindari write pada kandidat
+  sampai pemeriksaan akhir lolos. Catat waktu dan hasil lalu buka akses bertahap.
+- Saat rollback, tutup akses tulis lagi, hentikan worker, dan kembalikan secara
+  terkoordinasi konfigurasi DB/bucket lama. Verifikasi kesehatan sumber lama.
+  Jika kandidat sudah menerima write, rekonsiliasi sebelum membuka layanan.
+  Jika sumber lama belum sehat, pertahankan freeze dan eskalasi.
 
 ## 4. Skenario: worker tidak tersedia
 

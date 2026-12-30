@@ -1,5 +1,5 @@
 import { createAuthClient } from 'better-auth/react';
-import { twoFactorClient } from 'better-auth/client/plugins';
+import { emailOTPClient, twoFactorClient } from 'better-auth/client/plugins';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL;
 const useLocalOrigin =
@@ -9,7 +9,7 @@ const useLocalOrigin =
 export const authClient = createAuthClient({
   // Local sign-in and sign-up use the same origin as the Turnstile widget.
   ...(appUrl && !useLocalOrigin ? { baseURL: appUrl } : {}),
-  plugins: [twoFactorClient()],
+  plugins: [emailOTPClient(), twoFactorClient()],
 });
 
 export const { getSession, signIn, signUp, signOut, useSession } = authClient;

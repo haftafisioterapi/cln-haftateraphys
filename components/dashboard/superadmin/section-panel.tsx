@@ -70,7 +70,7 @@ export function PanelLink({
       href={href}
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-[var(--hafta-50)] px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+        'inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/70 bg-[var(--hafta-50)] px-2.5 text-[11px] font-bold text-foreground transition-colors hover:bg-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
         className,
       )}
     >
