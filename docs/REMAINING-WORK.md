@@ -1343,9 +1343,25 @@ tidak dihitung PASS. Tidak ada test yang dilewati dihitung PASS.
 
 ### 8. Monitoring error produksi
 
-- [ ] Integrasi Sentry/OpenTelemetry.
-- [ ] Redaksi ketat: tanpa nama, kontak, diagnosis, isi rekam medis, token, cookie.
-- [ ] Hubungkan digest error boundary dengan referensi insiden.
+- [x] Integrasi Sentry/OpenTelemetry.
+- Bukti: `@sentry/nextjs` + `withSentryConfig` di `next.config.ts`,
+      `sentry.server.config.ts`/`sentry.edge.config.ts`,
+      `instrumentation.ts`/`instrumentation-client.ts`,
+      `Sentry.captureException` pada `app/global-error.tsx`, dan health check
+      event masuk `lib/monitoring/sentry-health.ts` di Control Center Super
+      Admin (test: `tests/monitoring/sentry-health.test.ts`).
+- [x] Redaksi ketat: tanpa nama, kontak, diagnosis, isi rekam medis, token, cookie.
+- Bukti: `lib/monitoring/scrub.ts` membuang user/header/cookie/body/query string
+      dan meredaksi email/telepon/NIK pada `message`/`extra`/`contexts`/`tags`;
+      `dataCollection` mematikan pesan exception, breadcrumb `console`, dan
+      variabel stack. Test: `tests/security/sentry-scrub.test.ts`,
+      `tests/security/csp-sentry.test.ts`.
+- [x] Hubungkan digest error boundary dengan referensi insiden.
+- Bukti: suffix referensi `HF-{kode}-{suffix}` diturunkan dari `error.digest`
+      (`createIncidentReference` di `components/errors/error-state.tsx` dan
+      `global-fatal-fallback.tsx`) sehingga referensi yang diberikan pasien dapat
+      dicocokkan dengan digest di log server dan event Sentry yang sama; halaman
+      insiden tidak pernah menampilkan digest mentah (lihat `docs/ERROR-SYSTEM.md` §6).
 - Acceptance: error produksi dapat ditelusuri tanpa data pasien.
 
 ## Prioritas P2 — peningkatan
