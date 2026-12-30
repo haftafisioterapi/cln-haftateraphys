@@ -350,9 +350,11 @@ Desktop (≥1280px): 4 summary card sejajar; dua kolom 8:4 —
 Ringkasan Operasional Klinik berada paling bawah (lebar penuh, overview
 sekunder). Di bawah 1280px (tablet dan mobile) 4 summary card menjadi satu
 baris scroller horizontal dengan snap dan tanpa grid — grid 4 kolom hanya aktif
-pada ≥1280px. Panel di bawahnya pada tablet/mobile memakai urutan prioritas:
-antrean temuan → infrastruktur → tren → distribusi → aktivitas → backup →
-ringkasan klinik.
+pada ≥1280px. Pada pointer halus (jendela desktop yang dikecilkan) scroller
+dilengkapi dua tombol panah di tepi kiri/kanan; tablet dan mobile tidak
+menampilkan panah karena sudah bisa digeser dengan jari. Panel di bawahnya pada
+tablet/mobile memakai urutan prioritas: antrean temuan → infrastruktur → tren →
+distribusi → aktivitas → backup → ringkasan klinik.
 
 ### 15.3 Section & data source
 
