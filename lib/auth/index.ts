@@ -8,22 +8,19 @@ import { accounts, sessions, twoFactor as twoFactorTable, users, verifications }
 import { createAuditLog } from '@/lib/audit';
 import { sendEmailWithResult } from '@/lib/email/send-email';
 import { renderHaftaEmail } from '@/lib/email/template';
+import { getAuthOriginPolicy } from '@/lib/auth/origin-policy';
 
 function createAuth() {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  const authUrl = process.env.BETTER_AUTH_URL || appUrl;
-  const useLocalOrigin =
-    process.env.NODE_ENV === 'development' &&
-    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/.test(authUrl);
+  const originPolicy = getAuthOriginPolicy(
+    process.env.NODE_ENV === 'production' ? 'production' : 'development',
+  );
 
   return betterAuth({
-    ...(useLocalOrigin && {
-      baseURL: {
-        allowedHosts: ['localhost', 'localhost:*', '127.0.0.1', '127.0.0.1:*'],
-        protocol: 'http' as const,
-        fallback: authUrl,
-      },
-    }),
+    baseURL: {
+      allowedHosts: originPolicy.allowedHosts,
+      protocol: originPolicy.protocol,
+      fallback: originPolicy.fallback,
+    },
     rateLimit: {
       enabled: process.env.NODE_ENV !== 'development',
       window: 60, // 60 detik per window
@@ -116,6 +113,8 @@ function createAuth() {
       database: {
         generateId: false,
       },
+      // Do not accept client-controlled forwarded host/protocol values.
+      trustedProxyHeaders: false,
     },
     session: {
       expiresIn: 60 * 60 * 24 * 7,
@@ -160,7 +159,7 @@ function createAuth() {
         },
       },
     },
-    trustedOrigins: [appUrl],
+    trustedOrigins: originPolicy.trustedOrigins,
   });
 }
 

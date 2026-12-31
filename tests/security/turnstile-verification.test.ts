@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { verifyTurnstileToken } from '@/lib/security/turnstile/verify-turnstile';
+import { resolveTurnstileAllowedHostnames } from '@/lib/security/turnstile/server-config';
 
 const REAL_SITE_KEY = '0x4AAAAAAAproductionKey';
 const REAL_SECRET = 'production-secret-value';
@@ -42,6 +43,20 @@ describe('verifikasi server-side Turnstile', () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('mengonfigurasi hostname Production Hafta yang disetujui tanpa localhost', () => {
+    configureProduction();
+    vi.stubEnv(
+      'TURNSTILE_ALLOWED_HOSTNAMES',
+      'haftafisioterapi.web.id,www.haftafisioterapi.web.id,cln-haftafisioterapi.vercel.app',
+    );
+
+    expect(resolveTurnstileAllowedHostnames()).toEqual([
+      'haftafisioterapi.web.id',
+      'www.haftafisioterapi.web.id',
+      'cln-haftafisioterapi.vercel.app',
+    ]);
   });
 
   it('menolak token yang tidak ada tanpa memanggil Cloudflare', async () => {
