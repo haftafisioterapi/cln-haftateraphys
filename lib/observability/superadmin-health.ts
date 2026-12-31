@@ -95,16 +95,25 @@ export function resolveEmailIntegrationStatus(input: {
   configured: boolean;
   endpointStatus: IntegrationStatus;
   acceptedAt: string | null;
+  failedAt?: string | null;
+  delivery?: Pick<import('@/lib/email/send-email').BrevoEvidence, 'eventAt' | 'outcome'> | null;
   now: Date;
 }) {
   if (!input.configured) {
     return { status: 'NOT_CONFIGURED' as const, deliveryFresh: false };
   }
-  const deliveryFresh = isRecent(input.acceptedAt, input.now, 24 * 60 * 60_000);
-  if (input.endpointStatus === 'OUTAGE') {
-    return { status: 'OUTAGE' as const, deliveryFresh };
+  const deliveryFresh = isRecent(input.delivery?.eventAt ?? null, input.now, 24 * 60 * 60_000);
+  if (input.endpointStatus === 'OUTAGE' || input.endpointStatus === 'DEGRADED') {
+    return { status: input.endpointStatus, deliveryFresh };
   }
-  if (deliveryFresh) return { status: 'OPERATIONAL' as const, deliveryFresh };
+  if (input.failedAt && isRecent(input.failedAt, input.now, 24 * 60 * 60_000)
+    && (!input.acceptedAt || Date.parse(input.failedAt) >= Date.parse(input.acceptedAt))) {
+    return { status: 'DEGRADED' as const, deliveryFresh };
+  }
+  if (deliveryFresh && input.delivery && input.delivery.outcome !== 'unknown') {
+    if (input.delivery.outcome !== 'delivered') return { status: 'DEGRADED' as const, deliveryFresh };
+    if (input.acceptedAt && input.endpointStatus === 'OPERATIONAL') return { status: 'OPERATIONAL' as const, deliveryFresh };
+  }
   return { status: 'UNKNOWN' as const, deliveryFresh };
 }
 
@@ -116,5 +125,8 @@ export function getFullSystemRpoPolicyNote(input: {
     schedule.type === 'FULL_SYSTEM' && schedule.frequency === 'DAILY');
   if (!fullSystemDaily || input.rpoHours >= 24) return null;
   const time = `${String(fullSystemDaily.hour).padStart(2, '0')}:00 ${fullSystemDaily.timezone || 'Asia/Jakarta'}`;
+  if (input.enabledSchedules.some((s) => s.type === 'DATABASE' && s.frequency === 'EVERY_4_HOURS')) {
+    return `Database dijadwalkan setiap 4 jam. RPO ${input.rpoHours} jam dinilai dari titik pemulihan terverifikasi. Full System berjalan harian pukul ${time}, sehingga intervalnya tetap 24 jam.`;
+  }
   return `Kebijakan perlu ditinjau: Full System berjalan harian pukul ${time} (interval 24 jam), lebih jarang dari target RPO ${input.rpoHours} jam. Target dan jadwal tidak diubah.`;
 }

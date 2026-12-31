@@ -13,7 +13,7 @@ import { PERMISSIONS } from '@/lib/permissions/constants';
 import { canAccessDashboardPath } from '@/lib/permissions/dashboard-routes';
 import { getDashboardNavigationFlat } from '@/lib/permissions/dashboard-navigation';
 import { createPresignedGetUrl } from '@/lib/storage/r2';
-import { getDirectDatabaseUrl, getEncryptionKeyring, getProductionRecoveryPolicy, resetBackupConfigCache } from '@/lib/backup/config';
+import { getBackupConfigStatus, getDirectDatabaseDiagnostic, getDirectDatabaseUrl, getEncryptionKeyring, getProductionRecoveryPolicy, resetBackupConfigCache } from '@/lib/backup/config';
 
 const PROD_URL =
   'postgresql://neondb_owner:super-secret-password@ep-prod-123.eu-central-1.aws.neon.tech/hafta?sslmode=require';
@@ -94,6 +94,36 @@ describe('postgres connection handling', () => {
     'not-a-connection',
   ])('refuses invalid direct database configuration %#', (value) => {
     process.env.DIRECT_URL = value;
+    expect(getDirectDatabaseUrl()).toBeNull();
+  });
+
+  it('reports a pooled candidate without describing it as missing', () => {
+    process.env.DIRECT_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'POOLED_ENDPOINT', selectedVariable: 'DIRECT_URL' });
+    expect(getBackupConfigStatus()).toMatchObject({
+      directDatabaseConfigured: false,
+      directDatabaseDiagnostic: 'POOLED_ENDPOINT',
+    });
+  });
+
+  it.each([
+    ['malformed URL', 'not-a-connection', 'INVALID_URL'],
+    ['unsupported TLS mode', PROD_URL.replace('sslmode=require', 'sslmode=disable'), 'INVALID_TLS_CONFIG'],
+  ] as const)('classifies a direct candidate with %s', (_description, value, status) => {
+    process.env.DIRECT_URL = value;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status, selectedVariable: 'DIRECT_URL' });
+  });
+
+  it('skips an invalid direct candidate and selects the next valid unpooled candidate', () => {
+    process.env.DIRECT_DATABASE_URL = PROD_URL.replace('ep-prod-123.', 'ep-prod-123-pooler.');
+    process.env.DIRECT_URL = PROD_URL;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'CONFIG_VALID', selectedVariable: 'DIRECT_URL' });
+    expect(getDirectDatabaseUrl()).toBe(PROD_URL);
+  });
+
+  it('does not use DATABASE_URL as a direct backup connection fallback', () => {
+    process.env.DATABASE_URL = PROD_URL;
+    expect(getDirectDatabaseDiagnostic()).toEqual({ status: 'MISSING', selectedVariable: null });
     expect(getDirectDatabaseUrl()).toBeNull();
   });
 

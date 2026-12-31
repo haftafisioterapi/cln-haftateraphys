@@ -1,0 +1,106 @@
+{
+  "runId": "provider-r2-dr-target-2026-12-18",
+  "scope": "independent read-only data-plane verification of owner-provisioned R2 target",
+  "generatedAt": "2026-12-18T06:48:56Z",
+  "sourceRepository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+  "branch": "develop",
+  "config": {
+    "path": "~/.config/hafta/disaster-recovery-r2.env",
+    "regularFile": true,
+    "mode": "0600",
+    "ownerMatchesCurrentUser": true,
+    "parsed": true,
+    "fallbackEnvironmentUsed": false,
+    "secretValuesPrintedOrStored": false
+  },
+  "target": {
+    "bucket": "haftafisio-disaster-recovery",
+    "identity": "232219117ba85401d6ea14ec7bc7d5fe.r2.cloudflarestorage.com/haftafisio-disaster-recovery",
+    "expectedBucketMatches": true,
+    "sigV4SignedList": "PASS",
+    "objectCount": 0,
+    "empty": true,
+    "objectKeysReadOrRecorded": false
+  },
+  "ownerDashboardEvidence": {
+    "status": "OWNER_DASHBOARD_VERIFIED",
+    "publicAccess": "Disabled",
+    "sizeBytes": 0,
+    "storageClass": "Standard",
+    "tokenName": "hafta-disaster-recovery-restore",
+    "permission": "Object Read & Write",
+    "scope": "haftafisio-disaster-recovery only",
+    "issued": "2026-12-18",
+    "expires": "2027-01-17"
+  },
+  "ownerSuppliedNeonEvidence": {
+    "organization": "Bagian Corps",
+    "restoreTestProject": {
+      "name": "hafta-restore-test",
+      "projectId": "wild-hall-89428137",
+      "sourceBranch": "emergency-source",
+      "sourceBranchId": "br-mute-sky-bixcincs",
+      "sourceBranchExpiry": "2027-01-17 03:11 (dashboard display; timezone not inferred)",
+      "candidateBranch": "emergency-candidate",
+      "candidateBranchExpiry": "2027-01-17 03:17 (dashboard display; timezone not inferred)"
+    },
+    "preferredProject": {
+      "name": "hafta-cutover-test",
+      "projectId": "patient-cherry-01338223"
+    },
+    "newTargetDatabase": "hafta-disaster-recovery",
+    "dedicatedRole": "hafta_recovery_owner"
+  },
+  "focusedExistingBranchAclCheck": {
+    "database": "hafta-cutover-test",
+    "method": "read-only PostgreSQL catalog query",
+    "publicDatabasePrivileges": [
+      "CONNECT",
+      "TEMPORARY"
+    ],
+    "publicSchemaPrivileges": [
+      "USAGE"
+    ],
+    "publicTableDmlPrivileges": [],
+    "decision": "same-branch strict no-write boundary not met because target login would inherit PUBLIC TEMPORARY; use a dedicated Neon branch so original evidence branch remains inaccessible"
+  },
+  "restoreGuardAssessment": {
+    "directNeonEndpointRequired": true,
+    "directPort": "5432",
+    "tlsRequired": true,
+    "poolerRejected": true,
+    "endpointMustDifferFromConfiguredApplicationBranches": true,
+    "exactHostPortDatabaseAllowlistRequired": true,
+    "databaseMustBeEmpty": true,
+    "applicationReadyOfflineRestoreStrictEmptyGuard": true,
+    "pgRestoreUsesNoOwnerNoPrivileges": true,
+    "migrationExtension": "btree_gist (trusted; target DB owner CREATE privilege is sufficient where Neon provides the extension)"
+  },
+  "credentialExpiryDecision": {
+    "source": "hafta-emergency-source",
+    "expiry": "2026-12-21",
+    "authenticatedInPreviousPreflight": true,
+    "rotation": "reissue only if execution starts or may cross expiry"
+  },
+  "credentialExpiryDecisionBackupWorker": {
+    "source": "hafta-emergency-backup-worker",
+    "expiry": "2026-12-21",
+    "authenticatedInPreviousPreflight": true,
+    "rotation": "reissue only if execution starts or may cross expiry"
+  },
+  "credentialExpiryDecisionOfflineReader": {
+    "source": "hafta-emergency-offline-reader",
+    "expiry": "2026-12-21",
+    "authenticatedInPreviousPreflight": true,
+    "rotation": "reissue only if execution starts or may cross expiry"
+  },
+  "safety": {
+    "neonProvisioningPerformed": false,
+    "roleOrPrivilegeChanged": false,
+    "restoreOrCutoverPerformed": false,
+    "activeEnvironmentChanged": false,
+    "operationalResourceContacted": false,
+    "emailSent": false,
+    "historicalEvidenceDeletedOrOverwritten": false
+  }
+}

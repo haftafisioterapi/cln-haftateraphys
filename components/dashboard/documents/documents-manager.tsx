@@ -490,7 +490,7 @@ export function DocumentsManager({
                   type="button"
                   onClick={() => void handlePreview(document)}
                   className={cn(
-                    'group flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-3.5 text-left transition-colors hover:border-[var(--hafta-300)] hover:bg-[var(--hafta-50)]/40 focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                    'group flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-3.5 text-left transition-colors hover:border-[var(--hafta-300)] hover:bg-[var(--hafta-50)]/40 focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                     canUpload || canArchive ? 'pr-14' : '',
                   )}
                 >
@@ -615,7 +615,7 @@ export function DocumentsManager({
                   event.preventDefault();
                   applyFiles(event.dataTransfer.files);
                 }}
-                className="flex min-h-[104px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-border bg-[var(--hafta-50)]/40 px-4 py-4 text-center transition-colors hover:bg-[var(--hafta-50)] focus-within:border-[var(--hafta-950)] focus-within:ring-4 focus-within:ring-[var(--hafta-300)]/35"
+                className="flex min-h-[104px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-border bg-[var(--hafta-50)]/40 px-4 py-4 text-center transition-colors hover:bg-[var(--hafta-50)] focus-within:border-input-focus focus-within:ring-4 focus-within:ring-input-ring"
               >
                 <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                 <span className="text-xs font-semibold text-foreground">
@@ -763,7 +763,7 @@ export function DocumentsManager({
               ) : null}
               <DialogClose
                 aria-label="Tutup pratinjau dokumen"
-                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <X className="h-4 w-4" />
               </DialogClose>

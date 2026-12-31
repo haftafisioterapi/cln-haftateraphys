@@ -6,7 +6,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { getDb } from '@/db';
 import { accounts, sessions, twoFactor as twoFactorTable, users, verifications } from '@/db/schema';
 import { createAuditLog } from '@/lib/audit';
-import { sendEmail } from '@/lib/email/send-email';
+import { sendEmailWithResult } from '@/lib/email/send-email';
 import { renderHaftaEmail } from '@/lib/email/template';
 
 function createAuth() {
@@ -80,7 +80,7 @@ function createAuth() {
             code: otp,
             note: 'Kode berlaku selama 5 menit. Jika Anda tidak meminta kode ini, abaikan email ini.',
           });
-          const sent = await sendEmail({
+          const delivery = await sendEmailWithResult({
             to: email,
             subject: isPasswordReset ? 'Kode reset kata sandi Hafta Fisioterapi' : 'Kode verifikasi email Hafta Fisioterapi',
             template: isPasswordReset
@@ -90,13 +90,20 @@ function createAuth() {
           });
 
           if (user) {
-            await createAuditLog({
+            const recorded = await createAuditLog({
               action: isPasswordReset ? 'user.password-reset-requested' : 'user.verification-requested',
               targetType: 'user',
               targetId: user.id,
-              meta: { emailSent: sent },
+              meta: {
+                emailSent: delivery.accepted,
+                provider: delivery.provider,
+                providerHttpStatus: delivery.httpStatus,
+                providerMessageId: delivery.providerMessageId,
+                failureCode: delivery.failureCode,
+              },
               userId: user.id,
             });
+            if (!recorded) console.error('[auth-email] audit pengiriman OTP tidak tersimpan.');
           }
         },
       }),

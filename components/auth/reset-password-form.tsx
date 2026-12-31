@@ -125,8 +125,8 @@ export function ResetPasswordForm() {
 
         {codeRequested ? (
           <>
-            <OtpInput id="reset-password-code" label="Kode reset 6 digit" value={code} onChange={setCode} disabled={pending} error={Boolean(fieldError)} />
-            {fieldError ? <p role="alert" className="text-xs font-medium text-[var(--hafta-red-600)]">{fieldError}</p> : null}
+            <OtpInput id="reset-password-code" label="Kode reset 6 digit" value={code} onChange={setCode} disabled={pending} error={Boolean(fieldError)} errorId={fieldError ? 'reset-password-code-error' : undefined} />
+            {fieldError ? <p id="reset-password-code-error" className="text-xs font-medium text-[var(--hafta-red-600)]">{fieldError}</p> : null}
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-stone-500">Kode hanya dapat digunakan satu kali.</p>
               <button type="button" onClick={requestCode} disabled={pending} className="shrink-0 text-xs font-bold text-[var(--hafta-700)] underline underline-offset-2 disabled:opacity-50">

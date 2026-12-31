@@ -185,6 +185,6 @@ export function computeScheduleHealth(nextRunAt: Date | null, now: Date, enabled
   if (!nextRunAt) return 'UNKNOWN' as const;
   const lateMs = now.getTime() - nextRunAt.getTime();
   if (lateMs > 60 * 60_000) return 'MISSED' as const;
-  if (lateMs > 0) return 'DUE' as const;
+  if (lateMs >= 0) return 'DUE' as const;
   return 'SCHEDULED' as const;
 }

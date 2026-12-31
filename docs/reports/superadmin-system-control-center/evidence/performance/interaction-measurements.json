@@ -1,0 +1,14 @@
+{
+  "interaction": {
+    "label": "Klik tab 30 Hari",
+    "clickToSettledMs": 1106,
+    "eventEntryDurationsMs": [
+      104,
+      104,
+      104
+    ]
+  },
+  "consoleErrorsOnDashboard": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ]
+}

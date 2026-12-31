@@ -6,6 +6,7 @@ import { Check, CheckCircle2, Circle, Copy, LoaderCircle } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NumberInput } from '@/components/ui/number-input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -287,7 +288,7 @@ export function EmergencyRecoveryControl({
           </div>
           <div className="space-y-1">
             <Label htmlFor="emergency-loss">Estimasi kehilangan data (menit)</Label>
-            <Input id="emergency-loss" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={7} value={effectiveDataLoss}
+            <NumberInput id="emergency-loss" min={0} max={5_256_000} value={effectiveDataLoss}
               readOnly={persistedLifecycle} onChange={(event) => setDataLoss(event.target.value.replace(/\D/g, '').slice(0, 7))} />
           </div>
           <div className="space-y-1 sm:col-span-2">

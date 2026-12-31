@@ -66,6 +66,7 @@ function SelectTrigger({ ref, className, children, ...props }: SelectPrimitive.T
       className={cn(
         'group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 py-2 text-left text-sm text-foreground transition-colors outline-none',
         'hover:border-input-hover/50 focus-visible:border-input-focus focus-visible:ring-4 focus-visible:ring-input-ring',
+        'aria-expanded:border-input-focus aria-expanded:ring-4 aria-expanded:ring-input-ring',
         'data-disabled:cursor-not-allowed data-disabled:opacity-60 data-placeholder:text-muted-foreground',
         className,
       )}
@@ -127,6 +128,7 @@ function SelectContent({
         <SelectPrimitive.Popup
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
+          style={{ maxHeight: 'var(--available-height)', boxSizing: 'border-box' }}
           className={cn(
             'hafta-scrollbar-inset relative isolate max-h-(--available-height) w-(--anchor-width) min-w-[var(--anchor-width)] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl border border-stone-200/90 bg-white p-1.5 text-[var(--hafta-ink)] shadow-[0_12px_32px_rgba(24,23,0,0.14)] outline-none data-[align-trigger=true]:animate-none data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 duration-100',
             className,
@@ -159,7 +161,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
       className={cn(
         'relative flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-3 py-2.5 pr-8 text-left text-xs font-medium text-stone-600 transition-colors outline-none sm:text-[13px]',
         'focus:bg-stone-100 focus:text-[var(--hafta-ink)] data-highlighted:bg-stone-100 data-highlighted:text-[var(--hafta-ink)]',
-        'data-selected:border-stone-200 data-selected:bg-[#F4F4F1] data-selected:font-bold data-selected:text-[var(--hafta-ink)]',
+        'data-selected:border-[var(--hafta-300)] data-selected:bg-[var(--hafta-50)] data-selected:font-bold data-selected:text-[var(--hafta-ink)]',
         'data-disabled:cursor-not-allowed data-disabled:opacity-40',
         className,
       )}

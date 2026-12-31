@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { getAuth } from '@/lib/auth';
 import { requireSession } from '@/lib/auth/require-session';
-import { isEmailConfigured, sendEmail } from '@/lib/email/send-email';
+import { createAuditLog } from '@/lib/audit';
+import { isEmailConfigured, sendEmailWithResult } from '@/lib/email/send-email';
 import { renderHaftaEmail } from '@/lib/email/template';
 import { getRecoveryFreezeState } from '@/lib/maintenance';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
@@ -281,6 +282,25 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
   `;
 
   const recipient = policy.recipient;
+  async function notifyRecovery(inputEmail: Parameters<typeof sendEmailWithResult>[0]) {
+    const delivery = await sendEmailWithResult(inputEmail);
+    const recorded = await createAuditLog({
+      action: delivery.accepted ? 'recovery.notification-email-accepted' : 'recovery.notification-email-failed',
+      targetType: 'backup_restore',
+      targetId: input.restoreId,
+      userId: operator,
+      meta: {
+        emailSent: delivery.accepted,
+        provider: delivery.provider,
+        providerHttpStatus: delivery.httpStatus,
+        providerMessageId: delivery.providerMessageId,
+        failureCode: delivery.failureCode,
+      },
+    });
+    if (!recorded) console.error('[recovery-email] audit pengiriman notifikasi tidak tersimpan.');
+    return delivery.accepted;
+  }
+
   async function notify(stage: string) {
     const message = `Insiden ${input.incident}, permintaan ${request.reference}, backup ${input.backup}. ${stage}`;
     const email = renderHaftaEmail({
@@ -288,7 +308,7 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
       paragraphs: [message],
       note: 'Pemberitahuan ini bukan konfirmasi bahwa pemulihan atau cutover produksi telah selesai.',
     });
-    if (!await sendEmail({
+    if (!await notifyRecovery({
       to: recipient,
       subject: 'Hafta · insiden pemulihan',
       template: { name: 'recoveryIncident', params: { INCIDENT_MESSAGE: message } },
@@ -522,7 +542,7 @@ async function handleEmergencyRecoveryInternal(raw: unknown, headers: Headers, s
     paragraphs: [message],
     note: 'Pencatatan otorisasi tidak mengeksekusi atau mengonfirmasi cutover produksi.',
   });
-  const notified = await sendEmail({
+  const notified = await notifyRecovery({
     to: recipient,
     subject: 'Hafta · otorisasi pemulihan tercatat',
     template: { name: 'recoveryAuthorized', params: { AUTHORIZATION_MESSAGE: message } },

@@ -17,6 +17,7 @@ import {
   getBackupHistory,
   getBackupOverview,
   getBackupRestores,
+  getBackupRestoreHistory,
   getVerifiedBackups,
 } from '@/server/queries/backup';
 
@@ -91,7 +92,7 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
   const overviewPromise = tab === 'overview' || tab === 'recovery'
     ? testTargets.then((availability) => getBackupOverview({ testRestoreAvailability: availability }))
     : Promise.resolve(null);
-  const [overview, history, scheduleRows, restores, verifiedBackups, retentionPolicy, auditLogs, testRestoreAvailability] = await Promise.all([
+  const [overview, history, scheduleRows, restores, recoveryHistory, verifiedBackups, retentionPolicy, auditLogs, testRestoreAvailability] = await Promise.all([
     overviewPromise,
     tab === 'history' ? getBackupHistory({
       page: Number(first('page')) || 1,
@@ -109,6 +110,13 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
     tab === 'recovery'
       ? getBackupRestores(50, recoveryFreezeState?.status === 'ACTIVE' ? recoveryFreezeState.record.requestId : null)
       : [],
+    tab === 'recovery' ? getBackupRestoreHistory({
+      page: Number(first('rpage')) || 1,
+      perPage: 10,
+      search: first('rq'),
+      status: first('rstatus'),
+      kind: first('rkind'),
+    }) : Promise.resolve({ items: [], page: 1, pageCount: 1, totalCount: 0, perPage: 10, search: '', status: '', kind: '' }),
     tab === 'recovery' ? testTargets.then((targets) => getVerifiedBackups(50, targets)) : [],
     tab === 'schedule' ? loadRetentionPolicy() : null,
     tab === 'activity' && hasPermission(role, PERMISSIONS.BACKUP_AUDIT_VIEW) ? getBackupAuditLogs(100) : [],
@@ -152,7 +160,7 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
       freezeRequestId: freezeState.status === 'ACTIVE' ? freezeState.record.requestId : null,
       freezeIncident: freezeState.status === 'ACTIVE' ? freezeState.record.incident : null,
       activeSuperAdmins: active.rows[0]?.count ?? 0,
-      canonicalTarget: policy?.target ?? null,
+      canonicalTarget: policy?.targetIdentifier ?? null,
       ownerAuthorizationConfigured: Boolean(process.env.BACKUP_EMERGENCY_OWNER_APPROVAL?.trim()),
       safetyBackups: safetyRows.filter((row) => Boolean(row.restoreId)).map((row) => ({
         restoreId: row.restoreId!, reference: row.reference, status: row.status, verificationStatus: row.verificationStatus,
@@ -172,6 +180,9 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
           name: schedule.name,
           type: schedule.type,
           frequency: schedule.frequency,
+          hours: schedule.hours,
+          jobStatus: schedule.jobStatus,
+          checkedAt: new Date().toISOString(),
           hour: schedule.hour,
           weekday: schedule.weekday,
           enabled: schedule.enabled,
@@ -182,6 +193,7 @@ export default async function BackupRecoveryPage({ searchParams }: { searchParam
           updatedAt: schedule.updatedAt.toISOString(),
         }))}
         restores={restores}
+        recoveryHistory={recoveryHistory}
         auditLogs={auditLogs}
         verifiedBackups={verifiedBackups}
         retentionPolicy={retentionPolicy}

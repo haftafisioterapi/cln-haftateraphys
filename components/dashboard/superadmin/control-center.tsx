@@ -10,6 +10,7 @@ import { IntegrationHealthPanel } from './integration-health-panel';
 import { RecentActivityPanel } from './recent-activity-panel';
 import { SystemActivityPanel } from './system-activity-panel';
 import { UserDistributionPanel } from './user-distribution-panel';
+import { SummaryCardsScroller } from './summary-cards-scroller';
 import { BackupStatusCard, SecurityCard, SystemStatusCard, UsersCard } from './summary-cards';
 
 function todayLabel(): string {
@@ -100,20 +101,23 @@ export function SuperadminControlCenter({ data, userName }: { data: SuperadminDa
 
       <h2 className="sr-only">Ringkasan sistem</h2>
 
-      <section aria-label="Ringkasan cepat sistem" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="order-1 min-w-0">
+      {/* Mobile/tablet/laptop kecil: satu baris scroller (snap), tanpa grid.
+          Grid 4 kolom baru aktif di ≥1280px (kontrak §15.2); tombol panah hanya
+          muncul untuk pointer halus (jendela desktop yang dikecilkan). */}
+      <SummaryCardsScroller>
+        <div className="order-1 min-w-0 w-[80vw] max-w-[20rem] shrink-0 snap-start xl:w-auto xl:max-w-none">
           <SystemStatusCard system={data.system} />
         </div>
-        <div className="order-2 min-w-0 lg:order-3">
+        <div className="order-2 min-w-0 w-[80vw] max-w-[20rem] shrink-0 snap-start xl:order-3 xl:w-auto xl:max-w-none">
           <SecurityCard security={data.security} />
         </div>
-        <div className="order-3 min-w-0 lg:order-4">
+        <div className="order-3 min-w-0 w-[80vw] max-w-[20rem] shrink-0 snap-start xl:order-4 xl:w-auto xl:max-w-none">
           <BackupStatusCard backup={data.backup} />
         </div>
-        <div className="order-4 min-w-0 lg:order-2">
+        <div className="order-4 min-w-0 w-[80vw] max-w-[20rem] shrink-0 snap-start xl:order-2 xl:w-auto xl:max-w-none">
           <UsersCard users={data.users} />
         </div>
-      </section>
+      </SummaryCardsScroller>
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
         <span className="inline-flex items-center gap-1">

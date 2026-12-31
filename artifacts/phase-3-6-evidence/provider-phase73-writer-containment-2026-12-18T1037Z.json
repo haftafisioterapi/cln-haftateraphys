@@ -1,0 +1,124 @@
+{
+  "runId": "provider-phase73-writer-containment-2026-12-18T1037Z",
+  "scope": "provider writer containment continuation; read-only database comparison; quarantine-compatible work only",
+  "recordedAtUtc": "2026-12-18T10:37:49Z",
+  "sourceIdentity": {
+    "repository": "cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeTrackedDiffSha256": "22aac095343e2b598b280f8d2b55f1ccfb2e3cbc84593744e84b7dd358e8d273",
+    "pnpmLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "resources": {
+    "syntheticSource": {
+      "project": "hafta-restore-test",
+      "projectId": "wild-hall-89428137",
+      "branch": "emergency-source",
+      "database": "hafta-emergency-source"
+    },
+    "recoveryTarget": {
+      "project": "hafta-cutover-test",
+      "projectId": "patient-cherry-01338223",
+      "branch": "disaster-recovery",
+      "database": "hafta-disaster-recovery"
+    },
+    "restoreId": "a1bd5ef0-5663-45ca-b871-7209d5b30dff",
+    "backupId": "BKP-20261218-M6K8DY",
+    "quarantine": {
+      "status": "ACTIVE/RECONCILED",
+      "generation": 3
+    }
+  },
+  "sourceReader": {
+    "databaseRole": "hafta_source_reader",
+    "result": "VERIFIED_READ_ONLY_PRIOR_EXECUTION",
+    "login": true,
+    "elevatedFlags": false,
+    "memberships": 0,
+    "connectOnlyToSource": true,
+    "publicTablesSelect": 30,
+    "effectiveDmlTables": 0,
+    "schemaCreate": false,
+    "tls": "TLS 1.3 prior login; this comparison used system CA trust and verify-full"
+  },
+  "sourceR2Reader": {
+    "result": "VERIFIED_LIST_GET_PRIOR_EXECUTION",
+    "bucket": "haftafisio-emergency-source",
+    "objects": 5,
+    "bytes": 12077,
+    "sha256KeyMimeFingerprint": "04e03a1bd4ee54c9f061e6aed033ac86e259ad79ac91663db09a4fda12323412",
+    "writeOrDeleteAttempted": false
+  },
+  "tableDiscrepancies": {
+    "app_settings": {
+      "sourceRows": 4,
+      "targetRows": 8,
+      "delta": "4 target-only settings timestamped 2026-12-18T09:16:48Z and 09:19:17Z; key hashes only; aligned with recovery processing, semantic attribution intentionally not asserted"
+    },
+    "audit_logs": {
+      "sourceRows": 100,
+      "targetRows": 100,
+      "delta": "source has later backup.completed; target has recovery.snapshot_reconciled at 09:19:17Z"
+    },
+    "backup_job_events": {
+      "delta": "source contains one additional post-point completion/encrypt/upload/verify lifecycle; target contains quarantine-interruption failure event"
+    },
+    "backup_jobs": {
+      "delta": "source has one additional completed Full System backup; restored snapshot contains its in-flight job as FAILED/PENDING plus its earlier failed job"
+    },
+    "backup_verifications": {
+      "sourceRows": 8,
+      "targetRows": 7,
+      "delta": "source fresh manifest verification checked at 09:11:35.325Z is absent in snapshot target"
+    },
+    "notifications": {
+      "sourceRows": 44,
+      "targetRows": 42,
+      "delta": "two source-only rows in one title-hash group; newest at 09:11:35.558Z, time-aligned with post-point backup completion; exact row/job linkage not inspected"
+    },
+    "sessions": {
+      "sourceRows": 10,
+      "targetRows": 10,
+      "delta": "source rows retain future expiries; target rows were expired at 09:19:17.516867Z by recovery session protection"
+    }
+  },
+  "recoveryPoint": {
+    "authenticManifestUtc": "2026-12-18T09:11:20.928Z",
+    "observedUtc": "2026-12-18T10:37:49Z",
+    "ageMinutes": 86.47,
+    "plannedRpoHours": 6,
+    "releaseBoundaryUtc": "2026-12-18T15:11:20.928Z",
+    "releaseRecheckRequired": true
+  },
+  "turnstile": {
+    "latest": "PARTIAL",
+    "priorInvalidSiteverifyRejected": true,
+    "validWidgetChallenge": false,
+    "hostnameActionExpiryReplay": false
+  },
+  "browser": {
+    "status": "NOT_EXECUTED",
+    "freshBetterAuthMfaBrowserSession": false,
+    "reason": "no isolated provider-bound browser runtime was started; quarantine unchanged"
+  },
+  "providerTimeoutRetry": {
+    "status": "NOT_PROVEN",
+    "clientAbortEvidenceOnly": true
+  },
+  "containment": {
+    "status": "BLOCKED",
+    "managedNeonRolesTouched": false,
+    "sourceWriterCredentialsRevoked": false,
+    "schedulesDisabled": false,
+    "activeSessionsAndInflightFullyContained": false
+  },
+  "operations": {
+    "restoreRepeated": false,
+    "targetResetOrOverwrite": false,
+    "quarantineReleased": false,
+    "cutover": false,
+    "sourceOrTargetMutation": false,
+    "emailDispatched": false
+  },
+  "result": "NO_GO_RELEASE_CONTAINMENT_AND_RELEASE_GATES_OPEN"
+}

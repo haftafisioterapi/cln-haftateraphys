@@ -4,9 +4,9 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, ShieldCheck, ShieldOff } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { setUserSuspension } from '@/server/actions/user-suspension';
-import { cn } from '@/lib/utils';
 
 export function UserSuspensionButton({
   userId,
@@ -38,27 +38,33 @@ export function UserSuspensionButton({
 
   return (
     <>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         disabled={pending || disabled}
+        aria-describedby={disabled ? `suspension-self-${userId}` : undefined}
         onClick={() => setConfirmOpen(true)}
-        title={disabled ? 'Tidak dapat mengubah status akun sendiri' : undefined}
-        className={cn(
-          'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        className={
           suspended
-            ? 'border-[var(--hafta-grn-200)] bg-card text-[var(--hafta-grn-700)] hover:bg-[var(--hafta-grn-50)]'
-            : 'border-red-200 bg-card text-red-700 hover:bg-red-50',
-        )}
+            ? 'border-[var(--hafta-grn-200)] text-[var(--hafta-grn-700)] hover:bg-[var(--hafta-grn-50)]'
+            : 'border-[var(--hafta-red-200)] text-[var(--hafta-red-700)] hover:bg-[var(--hafta-red-50)]'
+        }
       >
         {pending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         ) : suspended ? (
-          <ShieldCheck className="h-3.5 w-3.5" />
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
         ) : (
-          <ShieldOff className="h-3.5 w-3.5" />
+          <ShieldOff className="h-4 w-4" aria-hidden="true" />
         )}
         {pending ? 'Memproses…' : suspended ? 'Aktifkan' : 'Tangguhkan'}
-      </button>
+      </Button>
+      {disabled ? (
+        <span id={`suspension-self-${userId}`} className="sr-only">
+          Tidak dapat mengubah status akun sendiri.
+        </span>
+      ) : null}
 
       <ConfirmDialog
         isOpen={confirmOpen}

@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAuditLog } from '@/lib/audit';
+vi.mock('@/lib/audit', () => ({ createAuditLog: vi.fn() }));
 import {
   BREVO_TRANSACTIONAL_TEMPLATE_IDS,
+  checkBrevoDelivery,
   getEmailConfigurationStatus,
   getEmailProvider,
   isEmailConfigured,
   sendEmail,
+  sendEmailWithResult,
 } from '@/lib/email/send-email';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -87,6 +91,22 @@ describe('transactional email provider routing', () => {
     expect(body.params).not.toHaveProperty('VERIFICATION_URL');
   });
 
+  it.each(['Name <broken>', 'Name\n<sender@example.test>', 'Name <sender@example.test>>'])(
+    'rejects malformed Brevo sender %j before requesting delivery', async (sender) => {
+      vi.stubEnv('EMAIL_PROVIDER', 'brevo');
+      vi.stubEnv('EMAIL_PROVIDER_API_KEY', 'synthetic');
+      vi.stubEnv('EMAIL_FROM', sender);
+      const fetcher = vi.fn();
+      vi.stubGlobal('fetch', fetcher);
+
+      const result = await sendEmailWithResult({ ...baseMessage, template: {
+        name: 'recoveryIncident', params: { INCIDENT_MESSAGE: 'Synthetic.' },
+      } });
+      expect(result).toMatchObject({ accepted: false, failureCode: 'sender_invalid' });
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects invalid provider and blocks recipients outside sandbox allowlist', async () => {
     vi.stubEnv('EMAIL_PROVIDER', 'other');
     expect(isEmailConfigured()).toBe(false);
@@ -130,5 +150,40 @@ describe('transactional email provider routing', () => {
     vi.stubEnv('EMAIL_PROVIDER', 'invalid');
     expect(getEmailProvider()).toBeNull();
     expect(getEmailConfigurationStatus().endpoints).toBeNull();
+  });
+});
+
+describe('Brevo delivery evidence', () => {
+  it('keeps only a provider receipt and never resends when audit fails', async () => {
+    vi.stubEnv('EMAIL_PROVIDER', 'brevo');
+    vi.stubEnv('EMAIL_PROVIDER_API_KEY', 'synthetic');
+    vi.stubEnv('EMAIL_FROM', 'sender@example.test');
+    vi.stubEnv('EMAIL_SANDBOX_MODE', 'false');
+    const messageId = '<receipt@example.test>';
+    const fetcher = vi.fn(async () => Response.json({ messageId }, { status: 201 }));
+    vi.stubGlobal('fetch', fetcher);
+    vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('unavailable'));
+    expect(await sendEmail({ ...baseMessage, template: {
+      name: 'recoveryIncident', params: { INCIDENT_MESSAGE: 'Synthetic.' },
+    } })).toBe(true);
+    expect(createAuditLog).toHaveBeenCalledWith({ action: 'email.provider-accepted',
+      meta: { provider: 'brevo', providerMessageId: messageId, emailSent: true } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it.each(['delivered', 'deferred', 'blocked', 'hard_bounce', 'rejected'] as const)('correlates %s by exact message ID', async (event) => {
+    vi.stubEnv('EMAIL_PROVIDER', 'brevo');
+    vi.stubEnv('EMAIL_PROVIDER_API_KEY', 'synthetic');
+    const id = '<' + event + '@example.test>';
+    const date = '2026-01-01T00:00:00Z';
+    const fetcher = vi.fn(async () => Response.json({ events: [
+      { messageId: id, event, date, email: 'private@example.test' },
+      { messageId: '<other@example.test>', event: 'delivered', date: '2026-01-02T00:00:00Z' },
+    ] }));
+    vi.stubGlobal('fetch', fetcher);
+    const evidence = await checkBrevoDelivery(id);
+    expect(evidence.outcome).toBe(event === 'hard_bounce' ? 'bounced' : event);
+    expect(JSON.stringify(evidence)).not.toContain('example.test');
+    expect(await checkBrevoDelivery(id)).toEqual(evidence);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

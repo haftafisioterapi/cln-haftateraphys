@@ -1,0 +1,81 @@
+{
+  "runId": "2026-12-17T22-47-44-601Z-fac8c887-ae44-441a-98d5-bd43a9771656",
+  "scope": "recovery",
+  "generatedAt": "2026-12-17T23:01:28.039Z",
+  "exitCode": 1,
+  "status": "FAIL",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "source": {
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeSha256": "e56e29c1e0b7c8bc263489deb8b25e87de23ab4f7345ecae78320cdef16a49dd",
+    "dependencyLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "identities": {
+    "sourceDatabase": "hafta_e2e_source",
+    "candidateDatabase": "hafta_e2e_candidate",
+    "sourceR2": "source-documents",
+    "candidateR2": "candidate-documents"
+  },
+  "results": [
+    {
+      "name": "stage-08-release-interruption-postgres-regression",
+      "result": "PASS",
+      "detail": "Existing release protocol tests passed, including disposable PostgreSQL transaction failure, concurrency, partial file/database transitions, and safe resumption."
+    },
+    {
+      "name": "stage-01-synthetic-source-fixtures",
+      "result": "PASS",
+      "detail": "Synthetic clinical, identity/MFA, PDF/PNG, historical DUMPING lease, APPROVED request with unconsumed grant, disabled schedule, and disabled freeze fixture are present before snapshot."
+    },
+    {
+      "name": "stage-02-official-full-system-backup",
+      "result": "PASS",
+      "detail": "Shared official worker completed a Full System backup; signed manifest, encrypted archive and document inventory verified."
+    },
+    {
+      "name": "stage-02-official-backup-and-application-ready-restore",
+      "result": "PASS",
+      "detail": "Shared Full System backup BKP-20261217-AVRE8Z verified and restored to a distinct empty local database/bucket; raw snapshot fingerprint matched; canonical PDF/PNG keys, MIME, sizes, SHA-256 and references matched."
+    },
+    {
+      "name": "stage-03-official-reconciliation",
+      "result": "PASS",
+      "detail": "Official shared reconciliation executed against the isolated candidate; historical jobs/leases, request/grant, sessions, schedule and side-effect state reconciled; account/MFA, clinical data, document metadata and audit records retained."
+    },
+    {
+      "name": "stage-04-runtime-identity-and-quarantine-persistence",
+      "result": "PASS",
+      "detail": "Actual isolated Next.js candidate runtime returned health 200; ordinary document POST was rejected 503 and remained rejected 503 after runtime restart. Candidate DB/R2 identities came from the isolated runtime environment."
+    },
+    {
+      "name": "stage-04-post-restore-login-and-mfa",
+      "result": "PASS",
+      "detail": "Restored synthetic Super Admin's historical session was rejected; fresh Better Auth password/MFA login created a new session; authenticated dashboard response was 200. Turnstile Siteverify remains mocked in the isolated runtime copy."
+    },
+    {
+      "name": "stage-05-authenticated-post-restore-documents",
+      "result": "PASS",
+      "detail": "Authenticated post-restore application routes returned PDF/PNG bytes, MIME and SHA-256 from canonical candidate keys; unauthenticated request returned 401 and cross-patient request returned 403."
+    },
+    {
+      "name": "stage-05-authenticated-post-restore-documents",
+      "result": "FAIL",
+      "detail": "Shared recovery stage stopped safely at stage-05-authenticated-session-state-authorization; sanitized diagnostic=[REDA[REDACTED]TED]annot read properties of undefined (reading 'query'); ; frames= at main (path hidden) |  at process.processTicksAndRejections (path hidden) |  at async <anonymous> (path hidden); raw payload and credentials suppressed."
+    },
+    {
+      "name": "stage-06-quarantine-and-official-release",
+      "result": "BLOCKED",
+      "detail": "Official application readiness/release stage was not completed."
+    },
+    {
+      "name": "stage-07-disposable-cutover-and-rollback",
+      "result": "BLOCKED",
+      "detail": "Controlled disposable rollback stage was not reached."
+    },
+    {
+      "name": "stage-08-failure-injection",
+      "result": "BLOCKED",
+      "detail": "The required remaining failure-injection stage was not reached."
+    }
+  ]
+}

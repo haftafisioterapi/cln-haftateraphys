@@ -244,6 +244,21 @@ margin-inline: auto
 
 Use 12-column conceptual grid on desktop where needed. Do not force a grid system into simple mobile content.
 
+### 8.1 ScrollArea global
+
+Satu implementasi scroll area: `components/ui/scroll-area.tsx` (shadcn/ui Base UI
+`@base-ui/react/scroll-area`). Aturan:
+
+- gunakan `ScrollArea` untuk area gulir di dalam panel/kartu/tabel yang perlu
+  scrollbar kustom; jangan menulis ulang `::-webkit-scrollbar` di fitur;
+- lebar track interaktif 10px, thumb terlihat 6px (border transparan 2px +
+  `background-clip: content-box`), radius penuh, warna `--hafta-200` dan
+  hover `--hafta-300` — sama dengan scrollbar native global;
+- panjang thumb mengikuti rasio viewport/konten (bukan tinggi tetap);
+- header/footer dan kontrol tetap di luar area gulir; konten pendek tetap
+  content-driven, batasi dengan `max-height`;
+- jangan mengubah scrollbar native halaman menjadi implementasi custom.
+
 ## 9. Breakpoint strategy
 
 Canonical responsive behavior is defined in `docs/MOBILE-FIRST-STRATEGY.md`.
@@ -295,6 +310,23 @@ Use only where hierarchy is already obvious.
 ### Destructive
 
 Use only for legitimate destructive operations. Clinical records do not use hard-delete controls.
+
+### Implementasi varian
+
+Semua tombol memakai `components/ui/button.tsx` (Base UI + CVA). Jangan
+menulis ulang tinggi, padding, radius, atau warna tombol di halaman.
+
+| Variant | Implementasi | Pemakaian |
+| --- | --- | --- |
+| `default` | HAFTA 300, teks ink | simpan, buat, kirim, terapkan |
+| `secondary` | permukaan brand lembut (`--secondary`) | aksi pendukung, pratinjau |
+| `outline` | border token, permukaan kartu | aksi alternatif |
+| `ghost` | transparan | aksi ikon/kontekstual |
+| `destructive` | merah semantik | hapus, cabut, tindakan berisiko |
+| `link` | teks tautan | navigasi dalam teks |
+
+Ukuran kanonik: `xs` (32px), `sm`/`default`/`lg` (44px), `icon`,
+`icon-xs`, `icon-sm`, `icon-lg`. Jangan menetapkan tinggi tombol per halaman.
 
 ### Button hierarchy rule
 
@@ -367,6 +399,14 @@ Aturan:
 Token tersedia di `app/globals.css` (`@theme inline`):
 `--color-input-focus`, `--color-input-ring`, `--color-input-hover`.
 
+### 11.2 Kontrol pilihan global
+
+- Switch: `components/ui/switch.tsx` (Base UI). Track aktif HAFTA 300,
+  nonaktif HAFTA 200, thumb putih, area sentuh 44px.
+- Checkbox: `components/ui/checkbox.tsx` (Base UI). Kotak 16px, state aktif
+  HAFTA 300, area sentuh 44px.
+- Jangan membuat toggle/checkbox lokal dengan markup sendiri.
+
 ## 12. Cards
 
 Supported card families:
@@ -411,6 +451,24 @@ Perlu Tindakan
 
 Use semantic colors consistently.
 
+### 13.1 Tooltip
+
+Tooltip global: `components/ui/tooltip.tsx` (shadcn/ui Base UI
+`@base-ui/react/tooltip`) dengan satu `TooltipProvider` di root layout.
+Anatomi resmi: `TooltipProvider` → `Tooltip` → `TooltipTrigger` →
+`TooltipContent`.
+
+- Tooltip hanya untuk penjelasan singkat (1–2 kalimat, maks. ±17rem).
+  Konten interaktif atau panjang memakai Popover/Dialog.
+- Warna: permukaan `--hafta-900`, teks `--hafta-50`, border `--hafta-800`,
+  radius `--radius-md`, tipografi `text-xs`, motion 100ms dan menghormati
+  `prefers-reduced-motion`.
+- Trigger wajib fokusabel dan punya accessible name; tooltip bukan pengganti
+  label. Gunakan `components/ui/info-tooltip.tsx` (`InfoTooltip`) untuk
+  penjelasan metrik/istilah.
+- Jangan menduplikasi native `title` dengan Tooltip pada trigger yang sama.
+- Jangan membuat engine tooltip atau provider baru per halaman.
+
 ## 14. Navigation patterns
 
 ### Public
@@ -430,6 +488,23 @@ Use semantic colors consistently.
 - mobile sheet/drawer navigation;
 - desktop persistent sidebar allowed;
 - clinical actions must remain clear without relying on hover.
+
+### Superadmin
+
+Navigasi Superadmin berfokus pada administrasi sistem, bukan operasional
+klinik:
+
+```text
+Utama         : Beranda
+Administrasi  : Pengguna, Log Audit
+Sistem        : Pengaturan, Pemeliharaan, Backup & Recovery
+Akun          : Data Saya, Perangkat & Sesi
+```
+
+Menu Jadwal dan Pasien tidak ditampilkan untuk Superadmin, tetapi route,
+tabel, dan permission-nya tetap tersedia untuk role yang berwenang. Filter
+dilakukan pada konfigurasi navigasi kanonik
+(`lib/permissions/dashboard-navigation.ts`), bukan dengan CSS `display: none`.
 
 ## 15. Motion
 

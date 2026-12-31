@@ -89,17 +89,15 @@ async function main() {
         failures.push({ documentId: row.id, patientId: row.patientId, reason: 'missing' });
         return;
       }
-      if (head.size !== row.sizeBytes) {
-        failures.push({
-          documentId: row.id,
-          patientId: row.patientId,
-          reason: 'size-mismatch',
-        });
+      const response = await getObjectFrom(config, row.storageKey);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.byteLength !== row.sizeBytes || (head.size !== null && head.size !== bytes.byteLength)) {
+        failures.push({ documentId: row.id, patientId: row.patientId, reason: 'size-mismatch' });
         return;
       }
       if (row.checksum) {
         withChecksum += 1;
-        const hash = sha256Hex(await (await getObjectFrom(config, row.storageKey)).arrayBuffer());
+        const hash = sha256Hex(bytes);
         if (hash !== row.checksum) {
           failures.push({
             documentId: row.id,

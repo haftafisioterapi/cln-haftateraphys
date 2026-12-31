@@ -71,7 +71,7 @@ vi.mock('@/server/queries/backup', () => ({
 }));
 vi.mock('@/db', () => ({ getDb: vi.fn(() => ({ execute: mocks.execute, batch: (statements: unknown[]) => Promise.all(statements) })) }));
 
-import { decideRestoreAction, revokeRestoreApprovalAction, cancelBackupAction, downloadBackupAction, requestBackupAction, retryBackupAction, toggleScheduleAction } from '@/server/actions/backup';
+import { decideRestoreAction, revokeRestoreApprovalAction, cancelBackupAction, deleteScheduleAction, downloadBackupAction, requestBackupAction, retryBackupAction, toggleScheduleAction } from '@/server/actions/backup';
 
 const validInput = {
   type: 'DATABASE' as const,
@@ -126,6 +126,39 @@ describe('backup server actions authorization', () => {
     mocks.getScheduleById.mockResolvedValue({ id: scheduleId, name: 'Database uji', type: 'DATABASE', updatedAt: new Date(version) });
     mocks.execute.mockResolvedValue({ rows: [] });
     expect(await toggleScheduleAction(toggleInput)).toMatchObject({ ok: false, code: 'SCHEDULE_CHANGED' });
+  });
+
+  it('denies schedule deletion before loading a schedule for non-superadmins', async () => {
+    expect(await deleteScheduleAction({ id: scheduleId, updatedAt: version }))
+      .toMatchObject({ ok: false, error: expect.stringMatching(/izin/) });
+    expect(mocks.getScheduleById).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('deletes only an idle schedule and writes the audit event in the same statement', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    mocks.getScheduleById.mockResolvedValue({ id: scheduleId, name: 'Jadwal uji', type: 'DATABASE', updatedAt: new Date(version) });
+    mocks.execute.mockResolvedValue({ rows: [{ id: scheduleId }] });
+
+    expect(await deleteScheduleAction({ id: scheduleId, updatedAt: version }))
+      .toEqual({ ok: true, data: { id: scheduleId } });
+    expect(mocks.execute).toHaveBeenCalledTimes(2);
+    const deletion = mocks.execute.mock.calls.find(([statement]) =>
+      new PgDialect().sqlToQuery(statement).sql.includes('delete from'),
+    );
+    const query = deletion ? new PgDialect().sqlToQuery(deletion[0]).sql : '';
+    expect(query).toContain('scheduleId');
+    expect(query).toContain('backup.schedule.deleted');
+  });
+
+  it('retains a schedule when its active job guard rejects deletion', async () => {
+    mocks.role = 'SUPER_ADMIN';
+    mocks.getScheduleById.mockResolvedValue({ id: scheduleId, name: 'Jadwal uji', type: 'DATABASE', updatedAt: new Date(version) });
+    mocks.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+
+    expect(await deleteScheduleAction({ id: scheduleId, updatedAt: version }))
+      .toMatchObject({ ok: false, error: expect.stringMatching(/backup aktif/) });
+    expect(new PgDialect().sqlToQuery(mocks.execute.mock.calls[1]![0]).sql).toContain("'CANCEL_REQUESTED'");
   });
 
   it('denies ADMIN before creating a job', async () => {

@@ -1,0 +1,304 @@
+{
+  "runId": "provider-inventory-2026-12-18T0623Z",
+  "scope": "read-only inventory of existing synthetic recovery resources",
+  "generatedAt": "2026-12-18T06:23:37.277Z",
+  "sourceRepository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+  "branch": "develop",
+  "basedOnPriorEvidence": "provider-preflight-readonly-2026-12-18.json",
+  "acceptedIntegratedLocalEvidence": {
+    "runId": "2026-12-18T00-16-38-970Z-9db7f699-11f9-4d67-8ffe-389c8bd68516",
+    "exitCode": 0,
+    "rerun": false
+  },
+  "configHandling": {
+    "location": "~/.config/hafta/",
+    "selectedFilesMode": "0600",
+    "secretValuesPrintedOrStored": false,
+    "shellSourcingOrTracingUsed": false,
+    "explicitObsoleteOrRotationMarkersFound": false,
+    "markerAbsenceProvesCredentialValidity": false,
+    "operationalFallbackUsed": false,
+    "operationalEndpointsContacted": false,
+    "oldSplitConfigsSupersededByNewerCombinedConfig": [
+      "emergency-drill-db.env",
+      "emergency-drill-r2.env",
+      "offline-recovery-db.env",
+      "offline-recovery-r2.env",
+      "cutover-test-target.env"
+    ],
+    "selectedConfigFiles": [
+      {
+        "file": "emergency-sandbox.env",
+        "modifiedAt": "2026-12-15T15:25:36.457Z",
+        "usedFor": [
+          "emergency source database",
+          "emergency source R2",
+          "emergency backup R2"
+        ]
+      },
+      {
+        "file": "emergency-offline-reader.env",
+        "modifiedAt": "2026-12-13T21:43:38.887Z",
+        "usedFor": [
+          "backup bucket LIST only"
+        ]
+      },
+      {
+        "file": "emergency-candidate-db.env",
+        "modifiedAt": "2026-12-14T21:23:25.991Z",
+        "usedFor": [
+          "emergency candidate database"
+        ]
+      },
+      {
+        "file": "emergency-drill-target.env",
+        "modifiedAt": "2026-12-15T15:25:36.453Z",
+        "usedFor": [
+          "drill target identity confirmation only"
+        ]
+      },
+      {
+        "file": "emergency-offline-recovery.env",
+        "modifiedAt": "2026-12-14T15:35:07.550Z",
+        "usedFor": [
+          "emergency drill DB and R2 authentication; matches newer drill identity config"
+        ]
+      },
+      {
+        "file": "phase-3-5-offline-20261215.env",
+        "modifiedAt": "2026-12-15T16:40:43.310Z",
+        "usedFor": [
+          "offline recovery DB and R2"
+        ]
+      },
+      {
+        "file": "cutover-test-offline-recovery.env",
+        "modifiedAt": "2026-12-15T18:27:51.485Z",
+        "usedFor": [
+          "cutover DB and R2"
+        ]
+      }
+    ]
+  },
+  "databaseChecks": [
+    {
+      "resource": "hafta-restore-test",
+      "identity": "ep-cool-fire-biiyxjdj.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-restore-test",
+      "auth": "PASS per prior check",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 32,
+      "publicTables": null,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "writePrivilegesOnPublicTables": 31,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    },
+    {
+      "resource": "hafta-emergency-source",
+      "identity": "ep-weathered-pine-bi8r0c3l.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-emergency-source",
+      "auth": "PASS at 2026-12-18T06:22Z",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 31,
+      "publicTables": 30,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "insertTables": 30,
+        "updateTables": 30,
+        "deleteTables": 30,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    },
+    {
+      "resource": "hafta-emergency-target",
+      "identity": "ep-muddy-night-biz80jwn.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-emergency-target",
+      "auth": "PASS at 2026-12-18T06:22Z",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 31,
+      "publicTables": 30,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "insertTables": 30,
+        "updateTables": 30,
+        "deleteTables": 30,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    },
+    {
+      "resource": "hafta-emergency-drill",
+      "identity": "ep-tiny-shape-bi7al8hb.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-emergency-drill",
+      "auth": "PASS at 2026-12-18T06:23Z",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 31,
+      "publicTables": 30,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "insertTables": 30,
+        "updateTables": 30,
+        "deleteTables": 30,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    },
+    {
+      "resource": "hafta-offline-recovery",
+      "identity": "ep-morning-sea-bio3qn3o.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-offline-recovery",
+      "auth": "PASS at 2026-12-18T06:22Z",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 31,
+      "publicTables": 30,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "insertTables": 30,
+        "updateTables": 30,
+        "deleteTables": 30,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    },
+    {
+      "resource": "hafta-cutover-test",
+      "identity": "ep-empty-pond-bih5a5co.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-cutover-test",
+      "auth": "PASS at 2026-12-18T06:22Z",
+      "readOnlyTransaction": true,
+      "nonSystemRelations": 31,
+      "publicTables": 30,
+      "rolePrivileges": {
+        "superuser": false,
+        "createDatabase": true,
+        "createRole": true,
+        "databaseCreate": true,
+        "publicSchemaCreate": true,
+        "insertTables": 30,
+        "updateTables": 30,
+        "deleteTables": 30,
+        "roleValidUntil": null
+      },
+      "eligibleEmptyTarget": false,
+      "rowsQueried": false,
+      "operationalSeparation": true
+    }
+  ],
+  "r2Checks": [
+    {
+      "bucket": "haftafisio-restore-test",
+      "sigV4ListAuth": "PASS per prior check",
+      "objectCount": 2,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false
+    },
+    {
+      "bucket": "haftafisio-emergency-source",
+      "sigV4ListAuth": "PASS at 2026-12-18T06:22Z",
+      "objectCount": 5,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false,
+      "operationalSeparation": true
+    },
+    {
+      "bucket": "haftafisio-emergency-backups",
+      "sigV4ListAuth": "PASS using sandbox credential and separate offline-reader credential at 2026-12-18T06:22Z",
+      "objectCount": 38,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false,
+      "operationalSeparation": true,
+      "readerOnlyScopeProven": false
+    },
+    {
+      "bucket": "haftafisio-emergency-candidate",
+      "sigV4ListAuth": "NOT_RUN; no matching credential configuration",
+      "objectCount": "UNKNOWN",
+      "keysRecorded": false,
+      "eligibleEmptyTarget": "UNKNOWN"
+    },
+    {
+      "bucket": "haftafisio-emergency-drill",
+      "sigV4ListAuth": "PASS at 2026-12-18T06:23Z",
+      "objectCount": 5,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false
+    },
+    {
+      "bucket": "haftafisio-offline-recovery",
+      "sigV4ListAuth": "PASS at 2026-12-18T06:22Z",
+      "objectCount": 5,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false
+    },
+    {
+      "bucket": "haftafisio-cutover-test",
+      "sigV4ListAuth": "PASS at 2026-12-18T06:22Z",
+      "objectCount": 5,
+      "keysRecorded": false,
+      "eligibleEmptyTarget": false,
+      "operationalSeparation": true
+    }
+  ],
+  "controlPlane": {
+    "neonOrganizationOwnership": "UNKNOWN",
+    "projectBranchIdentity": "UNKNOWN",
+    "resourceStatusAndExpiry": "UNKNOWN",
+    "credentialExactScopeExpiryRevocation": "UNKNOWN",
+    "r2AccountOwnership": "UNKNOWN",
+    "bucketPrivatePublicSetting": "UNKNOWN"
+  },
+  "historicalEvidencePreserved": [
+    {
+      "reference": "RST-T-20261213-7A66D3",
+      "detail": "31-table restore reference, retained as historical evidence; no content read."
+    },
+    {
+      "reference": "BKP-20261213-BAGTGR",
+      "detail": "manifest/archive checksum and 30-public-table snapshot reference; restore equivalence unproven."
+    }
+  ],
+  "safety": {
+    "operationalDataAccessed": false,
+    "operationalResourcesContacted": false,
+    "providerMutations": false,
+    "restoreOrCutoverPerformed": false,
+    "emailSent": false,
+    "credentialsChanged": false,
+    "evidenceDeletedOrOverwritten": false,
+    "objectKeysRecorded": false,
+    "secretValuesRecorded": false
+  },
+  "decision": {
+    "providerAcceptanceExecution": "NO_GO",
+    "reason": "No checked DB is empty; all checked buckets are populated except emergency-candidate whose inventory is unknown. DB credentials have broad create/write privileges; provider ownership, credential expiry/scope and bucket privacy are unverified.",
+    "minimumIfNoReusableEmptyPair": "one isolated Neon target DB/branch and one private R2 bucket; do not provision in this preflight."
+  }
+}

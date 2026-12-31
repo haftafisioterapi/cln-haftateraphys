@@ -1,0 +1,84 @@
+{
+  "runId": "provider-phase73-source-reader-scope-erratum-2026-12-18T1048Z",
+  "recordedAtUtc": "2026-12-18T10:48:10Z",
+  "scope": "erratum to source reader effective privilege claim; synthetic Neon source branch only",
+  "source": {
+    "repository": "cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "trackedWorkingDiffSha256": "0349a83eb77d8f4e0cd55e735e44484c5e783bc1ecd59ea791e1ff84c17bb7ed"
+  },
+  "identity": {
+    "project": "hafta-restore-test",
+    "projectId": "wild-hall-89428137",
+    "branch": "emergency-source",
+    "database": "hafta-emergency-source",
+    "loginRole": "hafta_source_reader"
+  },
+  "verified": {
+    "connectionTls": "strict hostname verification with system CA trust",
+    "elevatedRoleFlags": false,
+    "roleMemberships": 0,
+    "effectiveDmlRelationsByDatabase": {
+      "hafta-emergency-source": 0,
+      "hafta-restore-test": 0,
+      "neondb": 0,
+      "postgres": 0,
+      "template1": 0
+    },
+    "schemaCreate": false,
+    "publicSchemaSelectableRelations": {
+      "hafta-emergency-source": 30,
+      "hafta-restore-test": 0,
+      "neondb": 0,
+      "postgres": 2,
+      "template1": 0
+    },
+    "effectiveDatabasePrivileges": {
+      "hafta-emergency-source": {
+        "connect": true,
+        "create": false,
+        "temp": true
+      },
+      "hafta-restore-test": {
+        "connect": true,
+        "create": false,
+        "temp": true
+      },
+      "neondb": {
+        "connect": true,
+        "create": false,
+        "temp": true
+      },
+      "postgres": {
+        "connect": true,
+        "create": false,
+        "temp": true
+      },
+      "template1": {
+        "connect": true,
+        "create": false,
+        "temp": false
+      }
+    },
+    "extraSelectableRelationsInPostgres": [
+      "pg_stat_statements",
+      "pg_stat_statements_info"
+    ],
+    "extraRelationAclSource": "PUBLIC and cloud_admin; only catalog ACL checked, no relation contents read"
+  },
+  "interpretation": {
+    "priorClaim": "CONNECT only to source database",
+    "corrected": "role is read-only for ordinary user tables but its database CONNECT/TEMP and two telemetry-view SELECT privileges extend through PUBLIC defaults",
+    "perRoleDenyPossible": false,
+    "whyNoAclChange": "revoking PUBLIC privileges would affect other branch roles; no such cross-role impact was authorized"
+  },
+  "operations": {
+    "databaseWrites": false,
+    "aclChanges": false,
+    "roleChanges": false,
+    "providerManagedRolesTouched": false,
+    "restoreOrCutover": false
+  },
+  "disposition": "PARTIAL; restrict use to source database URL; owner decision required for branch-local PUBLIC ACL change or acceptance of bounded exposure"
+}

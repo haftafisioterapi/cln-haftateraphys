@@ -60,7 +60,7 @@ export function PatientTableActions({
       <DropdownMenu open={isMenuOpen} onOpenChange={(next) => setOpenRowId(next ? patientId : null)}>
         <DropdownMenuTrigger
           aria-label={patientName ? `Aksi untuk ${patientName}` : 'Aksi pasien'}
-          className="inline-flex h-10 min-h-[40px] w-10 min-w-[40px] shrink-0 aspect-square cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-accent focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="inline-flex h-10 min-h-[40px] w-10 min-w-[40px] shrink-0 aspect-square cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-accent focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <MoreVertical className="h-4 w-4 shrink-0" />
         </DropdownMenuTrigger>

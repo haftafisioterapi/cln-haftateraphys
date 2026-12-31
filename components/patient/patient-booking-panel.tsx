@@ -283,7 +283,7 @@ export function PatientBookingPanel({
             <button
               type="button"
               onClick={() => router.refresh()}
-              className="mt-3 inline-flex h-10 cursor-pointer items-center justify-center rounded-full bg-[var(--hafta-300)] px-4 text-xs font-bold text-foreground transition-colors hover:bg-[var(--hafta-400)] focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 "
+              className="mt-3 inline-flex h-10 cursor-pointer items-center justify-center rounded-full bg-[var(--hafta-300)] px-4 text-xs font-bold text-foreground transition-colors hover:bg-[var(--hafta-400)] focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring "
             >
               Muat ulang jadwal
             </button>
@@ -388,7 +388,7 @@ export function PatientBookingPanel({
                 aria-pressed={isSelected}
                 onClick={() => selectTherapist(therapist.id)}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 ',
+                  'flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring ',
                   isSelected
                     ? 'border-[var(--hafta-900)] bg-[var(--hafta-surface-soft)] ring-2 ring-[var(--hafta-org-200)]/35'
                     : 'border-border bg-card hover:bg-[var(--hafta-50)]',
@@ -516,7 +516,7 @@ export function PatientBookingPanel({
                     disabled={isFull}
                     onClick={() => selectDate(day.date)}
                     className={cn(
-                      'flex min-w-[68px] snap-start flex-col items-center justify-center gap-0.5 rounded-2xl border px-2.5 py-2.5 transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 ',
+                      'flex min-w-[68px] snap-start flex-col items-center justify-center gap-0.5 rounded-2xl border px-2.5 py-2.5 transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring ',
                       isFull
                         ? 'cursor-not-allowed border-red-200 bg-red-50 text-red-700'
                         : 'cursor-pointer',
@@ -605,7 +605,7 @@ export function PatientBookingPanel({
                   disabled={!group.available}
                   onClick={() => selectTime(group.time)}
                   className={cn(
-                    'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 ',
+                    'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring ',
                     !group.available
                       ? 'cursor-not-allowed border-red-200 bg-red-50 text-red-700'
                       : 'cursor-pointer',
@@ -667,7 +667,7 @@ export function PatientBookingPanel({
             type="button"
             onClick={submitRequest}
             disabled={!canSubmit}
-            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[var(--hafta-300)] px-6 text-sm font-bold text-foreground transition-colors hover:bg-[var(--hafta-400)] focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-[var(--hafta-300)] px-6 text-sm font-bold text-foreground transition-colors hover:bg-[var(--hafta-400)] focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending ? (
               <>
@@ -686,7 +686,7 @@ export function PatientBookingPanel({
               type="button"
               onClick={onRescheduleCancel}
               disabled={pending}
-              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full border border-border bg-card px-5 text-xs font-semibold text-foreground transition-colors hover:bg-accent focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 disabled:opacity-60"
+              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full border border-border bg-card px-5 text-xs font-semibold text-foreground transition-colors hover:bg-accent focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:opacity-60"
             >
               Batal Ubah
             </button>

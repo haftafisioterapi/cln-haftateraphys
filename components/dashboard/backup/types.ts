@@ -1,4 +1,4 @@
-import type { BackupJobView, BackupOverview, BackupRestoreView, getBackupHistory } from '@/server/queries/backup';
+import type { BackupJobView, BackupOverview, BackupRestoreView, getBackupHistory, getBackupRestoreHistory } from '@/server/queries/backup';
 import type { BackupConfigStatus, TestRestoreAvailability } from '@/lib/backup/config';
 import type { BackupRetentionPolicy } from '@/lib/backup/retention';
 
@@ -6,7 +6,10 @@ export type BackupScheduleView = {
   id: string;
   name: string;
   type: 'DATABASE' | 'DOCUMENTS' | 'FULL_SYSTEM';
-  frequency: 'EVERY_6_HOURS' | 'EVERY_12_HOURS' | 'DAILY' | 'WEEKLY' | 'CUSTOM_CRON';
+  frequency: 'EVERY_4_HOURS' | 'EVERY_6_HOURS' | 'EVERY_12_HOURS' | 'DAILY' | 'WEEKLY' | 'CUSTOM_CRON';
+  hours: number[];
+  jobStatus: BackupJobView['status'] | null;
+  checkedAt: string;
   hour: number;
   weekday: number;
   enabled: boolean;
@@ -52,6 +55,7 @@ export type BackupRecoveryConsoleProps = {
   history: BackupHistoryView | null;
   schedules: BackupScheduleView[];
   restores: BackupRestoreView[];
+  recoveryHistory: Awaited<ReturnType<typeof getBackupRestoreHistory>>;
   auditLogs: BackupAuditView[];
   verifiedBackups: BackupJobView[];
   retentionPolicy: BackupRetentionPolicy | null;

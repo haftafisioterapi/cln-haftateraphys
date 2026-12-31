@@ -650,7 +650,7 @@ export function TherapyAnatomyStage({
                 type="button"
                 aria-label="Tutup detail"
                 onClick={() => selectMarker(null)}
-                className="tap-target flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="tap-target flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -681,7 +681,7 @@ export function TherapyAnatomyStage({
                 onRegionSelect?.(activeMarker);
                 selectMarker(null);
               }}
-              className="mt-2.5 inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-[var(--hafta-950)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--hafta-900)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+              className="mt-2.5 inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-[var(--hafta-950)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--hafta-900)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
             >
               Lihat Detail Sesi
             </button>
@@ -706,7 +706,7 @@ export function TherapyAnatomyStage({
           aria-expanded={legendExpanded}
           aria-label={`${markers.length} area keluhan · nada nyeri sesi ${TONE_LABEL[tone]}`}
           title="Klik untuk melihat detail nada nyeri sesi"
-          className="absolute left-4 top-4 z-20 max-w-[75%] cursor-pointer rounded-full border border-slate-200/70 bg-white/70 px-3 py-1.5 text-left shadow-sm backdrop-blur-md transition-all hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="absolute left-4 top-4 z-20 max-w-[75%] cursor-pointer rounded-full border border-slate-200/70 bg-white/70 px-3 py-1.5 text-left shadow-sm backdrop-blur-md transition-all hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
             <HeartPulse
@@ -759,7 +759,7 @@ export function TherapyAnatomyStage({
           aria-label="Reset tampilan"
           title="Reset tampilan"
           onClick={resetView}
-          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <RotateCcw className="h-4 w-4" />
         </button>
@@ -768,7 +768,7 @@ export function TherapyAnatomyStage({
           aria-label="Perbesar"
           title="Perbesar"
           onClick={() => zoomBy(ZOOM_STEP)}
-          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <ZoomIn className="h-4 w-4" />
         </button>
@@ -778,7 +778,7 @@ export function TherapyAnatomyStage({
           title="Perkecil"
           onClick={() => zoomBy(1 / ZOOM_STEP)}
           disabled={zoom <= ZOOM_MIN}
-          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 disabled:cursor-not-allowed disabled:opacity-40"
+          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ZoomOut className="h-4 w-4" />
         </button>
@@ -788,7 +788,7 @@ export function TherapyAnatomyStage({
           title={isFullscreen || cssExpanded ? 'Keluar layar penuh' : 'Layar penuh'}
           aria-pressed={isFullscreen || cssExpanded}
           onClick={toggleFullscreen}
-          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="tap-target flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           {isFullscreen || cssExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
         </button>

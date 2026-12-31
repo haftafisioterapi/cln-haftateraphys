@@ -42,9 +42,11 @@ import {
   type BackupRetentionPolicy,
 } from '@/lib/backup/retention';
 import { notifyBackupOperators } from '@/lib/backup/notifications';
+import { getEmergencyRecoveryPolicy } from '@/lib/backup/emergency';
 import {
   createBackupSchema,
   deleteBackupSchema,
+  deleteScheduleSchema,
   downloadBackupSchema,
   exportHistorySchema,
   jobIdSchema,
@@ -519,6 +521,57 @@ export async function toggleScheduleAction(input: unknown): Promise<
   }
 }
 
+export async function deleteScheduleAction(input: unknown): Promise<BackupActionResult<{ id: string }>> {
+  const parsed = deleteScheduleSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: 'Data jadwal tidak valid.' };
+  try {
+    const session = await authorizeBackup(PERMISSIONS.BACKUP_SCHEDULE_MANAGE);
+    await rateLimit(session.user.id, 'schedule', 20);
+    const schedule = await getScheduleById(parsed.data.id);
+    if (!schedule) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+    if (schedule.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
+    const ipAddress = await getIpAddress();
+    const [, result] = await getDb().batch([
+      getDb().execute(recoveryCoordinationLock),
+      getDb().execute(sql`
+        with candidate as (
+          select s.id, s.name, s.type, s.enabled, s.frequency, s.hour
+          from ${backupSchedules} s
+          where s.id = ${schedule.id}::uuid
+            and date_trunc('milliseconds', s.updated_at) = ${parsed.data.updatedAt}::timestamptz
+            and not exists (
+              select 1 from ${backupJobs} j
+              where j.operation = 'BACKUP'
+                and j.status in ('QUEUED','PROCESSING','DUMPING','COMPRESSING','ENCRYPTING','UPLOADING','VERIFYING','CANCEL_REQUESTED')
+                and (j.id = s.last_job_id or j.metadata->>'scheduleId' = s.id::text)
+            )
+          for update
+        ), removed as (
+          delete from ${backupSchedules} s using candidate c
+          where s.id = c.id returning s.id, c.name, c.type, c.enabled, c.frequency, c.hour
+        ), audited as (
+          insert into ${auditLogs} (actor_user_id, action, target_type, target_id, ip_address, meta)
+          select ${session.user.id}::uuid, 'backup.schedule.deleted', 'backup_schedule', id::text,
+            ${ipAddress}, jsonb_build_object('name', name, 'type', type, 'enabled', enabled,
+              'frequency', frequency, 'hour', hour, 'backupHistoryRetained', true)
+          from removed returning target_id
+        ) select id from removed
+      `),
+    ]);
+    const removed = result.rows[0] as { id?: string } | undefined;
+    if (!removed?.id) {
+      const latest = await getScheduleById(parsed.data.id);
+      if (!latest) return { ok: false, error: 'Jadwal tidak ditemukan.' };
+      if (latest.updatedAt.toISOString() !== parsed.data.updatedAt) return SCHEDULE_CONFLICT;
+      return { ok: false, error: 'Jadwal memiliki backup aktif dan tidak dapat dihapus.' };
+    }
+    revalidatePath(BACKUP_PATH);
+    return { ok: true, data: { id: removed.id } };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? sanitizeBackupError(error) : 'Jadwal gagal dihapus.' };
+  }
+}
+
 export async function runSchedulerAction(): Promise<
   BackupActionResult<{
     due: number;
@@ -683,6 +736,10 @@ export async function requestRestoreAction(input: unknown): Promise<
       return { ok: false, error: 'Kebijakan pemulihan produksi belum didukung oleh konfigurasi autentikasi.' };
     }
     const target = isTest ? resolveTestRestoreTargets(job.type) : null;
+    const productionTargetIdentifier = isTest ? null : getEmergencyRecoveryPolicy()?.targetIdentifier ?? null;
+    if (!isTest && !productionTargetIdentifier) {
+      return { ok: false, error: 'Identitas target pemulihan belum tersedia dari konfigurasi server yang valid.' };
+    }
     if (target?.documents) await verifyTestRestoreR2Access(target.documents);
     if (isTest) {
       const evidence = await inspectRecoverySource(job);
@@ -694,7 +751,7 @@ export async function requestRestoreAction(input: unknown): Promise<
     const reference = referenceNow(isTest ? 'RST-T' : 'RST-P');
     const queueId = isTest ? crypto.randomUUID() : null;
     const targetType = isTest ? `ISOLATED_TEST_${job.type}` : 'PRODUCTION_CUTOVER';
-    const targetIdentifier = target?.identity ?? parsed.data.targetIdentifier ?? null;
+    const targetIdentifier = target?.identity ?? productionTargetIdentifier;
     const idempotencyKey = 'restore:' + createHash('sha256')
       .update(JSON.stringify([session.user.id, job.id, kind, targetIdentifier, parsed.data.idempotencyKey])).digest('hex');
     const queue = isTest ? sql`

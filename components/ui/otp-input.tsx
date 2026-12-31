@@ -11,12 +11,12 @@ type OtpInputProps = {
   onChange: (value: string) => void;
   disabled?: boolean;
   required?: boolean;
-  autoFocus?: boolean;
   error?: boolean;
+  errorId?: string;
   className?: string;
 };
 
-/** Shared accessible six-digit authenticator input. Recovery codes use a text input. */
+/** One controlled input with six visual slots for TOTP entry. */
 export function OtpInput({
   id,
   label,
@@ -24,91 +24,95 @@ export function OtpInput({
   onChange,
   disabled = false,
   required = false,
-  autoFocus = true,
   error = false,
+  errorId,
   className,
 }: OtpInputProps) {
-  const refs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const [cursor, setCursor] = React.useState(value.length);
+  const [focused, setFocused] = React.useState(false);
   const digits = Array.from({ length: 6 }, (_, index) => value[index] ?? '');
 
-  const updateDigit = (index: number, raw: string) => {
-    const inserted = raw.replace(/\D/g, '');
-    if (inserted.length > 1) {
-      const next = [...digits];
-      for (let offset = 0; offset < inserted.length && index + offset < 6; offset += 1) {
-        next[index + offset] = inserted[offset];
-      }
-      onChange(next.join('').slice(0, 6));
-      refs.current[Math.min(index + inserted.length, 5)]?.focus();
-      return;
-    }
+  function syncCursor() {
+    setCursor(inputRef.current?.selectionStart ?? value.length);
+  }
 
-    const next = [...digits];
-    next[index] = inserted;
-    onChange(next.join('').slice(0, 6));
-    if (inserted && index < 5) refs.current[index + 1]?.focus();
-  };
+  function focusAt(index: number) {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(index, index);
+    setCursor(index);
+  }
 
   return (
     <div className={cn('min-w-0 space-y-1.5', className)}>
       <Label htmlFor={id} className="text-sm font-medium">
         {label}
       </Label>
-      <div
-        role="group"
-        aria-label={label}
-        className="grid w-full min-w-0 grid-cols-6 gap-1.5"
-        onPaste={(event) => {
-          const pasted = event.clipboardData.getData('text').replace(/\D/g, '');
-          if (!pasted) return;
-          event.preventDefault();
-          const start = Number((event.target as HTMLInputElement).dataset.otpIndex ?? 0);
-          const next = [...digits];
-          for (let offset = 0; offset < pasted.length && start + offset < 6; offset += 1) {
-            next[start + offset] = pasted[offset];
-          }
-          onChange(next.join('').slice(0, 6));
-          refs.current[Math.min(start + pasted.length, 5)]?.focus();
-        }}
-      >
-        {digits.map((digit, index) => (
-          <input
-            key={`${id}-${index}`}
-            ref={(element) => {
-              refs.current[index] = element;
-            }}
-            id={index === 0 ? id : undefined}
-            data-otp-index={index}
-            type="text"
-            inputMode="numeric"
-            autoComplete={index === 0 ? 'one-time-code' : 'off'}
-            pattern="[0-9]*"
-            aria-label={`${label}, digit ${index + 1} of 6`}
-            aria-invalid={error || undefined}
-            required={required && index === 0}
-            value={digit}
-            disabled={disabled}
-            autoFocus={autoFocus && index === 0}
-            onChange={(event) => updateDigit(index, event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Backspace' && !digits[index] && index > 0) {
-                refs.current[index - 1]?.focus();
-              } else if (event.key === 'ArrowLeft' && index > 0) {
-                event.preventDefault();
-                refs.current[index - 1]?.focus();
-              } else if (event.key === 'ArrowRight' && index < 5) {
-                event.preventDefault();
-                refs.current[index + 1]?.focus();
-              }
-            }}
-            className={cn(
-              'h-12 w-full min-w-0 rounded-xl border border-input bg-background text-center font-mono text-lg font-semibold text-foreground outline-none transition-colors',
-              'focus-visible:border-input-focus focus-visible:ring-4 focus-visible:ring-input-ring',
-              'disabled:pointer-events-none disabled:bg-input/50 disabled:opacity-50',
-              error && 'border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20',
-            )}
-          />
-        ))}
+      <div className="relative mx-auto w-full max-w-[22rem]">
+        <div aria-hidden="true" className="grid w-full grid-cols-6 gap-1.5 sm:gap-2">
+          {digits.map((digit, index) => (
+            <span
+              key={index}
+              className={cn(
+                'flex aspect-square min-w-0 items-center justify-center rounded-xl border bg-background font-mono text-xl font-semibold text-foreground transition-colors sm:text-2xl',
+                'border-input',
+                focused && cursor === index && 'border-input-focus ring-4 ring-input-ring',
+                error && 'border-destructive ring-destructive/20',
+              )}
+            >
+              {digit}
+            </span>
+          ))}
+        </div>
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoCapitalize="off"
+          spellCheck={false}
+          pattern="[0-9]{6}"
+          aria-label={label}
+          aria-invalid={error || undefined}
+          aria-describedby={errorId}
+          required={required}
+          disabled={disabled}
+          value={value}
+          onChange={(event) => {
+            const next = event.currentTarget.value.replace(/\D/g, '').slice(0, 6);
+            onChange(next);
+            setCursor(event.currentTarget.selectionStart ?? next.length);
+          }}
+          onSelect={syncCursor}
+          onClick={syncCursor}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft' && inputRef.current?.selectionStart === 0) {
+              event.preventDefault();
+              focusAt(0);
+            }
+            if (event.key === 'ArrowRight' && inputRef.current?.selectionStart === value.length) {
+              event.preventDefault();
+              focusAt(Math.min(value.length, 6));
+            }
+          }}
+          onPaste={(event) => {
+            const pasted = event.clipboardData.getData('text').replace(/\D/g, '');
+            if (!pasted) return;
+            event.preventDefault();
+            const next = pasted.slice(0, 6);
+            onChange(next);
+            setCursor(next.length);
+          }}
+          className="absolute inset-0 h-full w-full cursor-text opacity-0"
+        />
+        <div className="sr-only" aria-live="polite">
+          {value.length} of 6 digits entered.
+        </div>
       </div>
     </div>
   );

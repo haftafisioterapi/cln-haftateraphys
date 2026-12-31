@@ -63,11 +63,11 @@ export function PublicHeader() {
         <div className="flex h-16 items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <Image
-              src="/images/logos/logos-text.png"
+              src="/images/logos/hafta-fisioterapi-logos.webp"
               alt="Hafta Fisioterapi"
-              width={108}
-              height={72}
-              className="h-16 w-auto"
+              width={160}
+              height={47}
+              className="h-auto w-40"
               priority
             />
           </Link>

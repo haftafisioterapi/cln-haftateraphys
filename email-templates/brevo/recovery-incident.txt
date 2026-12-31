@@ -1,0 +1,7 @@
+Pembaruan insiden pemulihan
+
+{{params.INCIDENT_MESSAGE}}
+
+Pemberitahuan ini bukan konfirmasi bahwa pemulihan atau cutover produksi telah selesai.
+
+Pesan otomatis dari Hafta Fisioterapi.

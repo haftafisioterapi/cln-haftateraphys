@@ -1,8 +1,13 @@
-import { AlertTriangle, CheckCircle2, CircleHelp, Clock3, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleHelp, Clock3, Database, DatabaseBackup, FileArchive, Loader2, XCircle } from 'lucide-react';
 import { badgeVariants } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+
+export function BackupTypeIcon({ type, className }: { type: string; className?: string }) {
+  const Icon = type === 'DATABASE' ? Database : type === 'DOCUMENTS' ? FileArchive : DatabaseBackup;
+  return <Icon className={cn('h-4 w-4 shrink-0', className)} aria-hidden="true" />;
+}
 
 const TONE_CLASS: Record<StatusTone, string> = {
   success: 'border-success/25 bg-success/5 text-[var(--hafta-grn-800)]',
@@ -108,10 +113,10 @@ const READINESS: Record<string, { label: string; tone: StatusTone; icon: 'check'
     UNKNOWN: { label: 'Belum dapat dinilai', tone: 'neutral', icon: 'help' },
   };
 
-export function JobStatusBadge({ status }: { status: string }) {
+export function JobStatusBadge({ status, historical = false }: { status: string; historical?: boolean }) {
   const config = JOB_STATUS[status] ?? { label: status, tone: 'neutral' as const, icon: 'dot' as const };
   return (
-    <StatusBadge tone={config.tone} icon={config.icon}>
+    <StatusBadge tone={config.tone} icon={historical && config.icon === 'spin' ? 'clock' : config.icon}>
       {config.label}
     </StatusBadge>
   );

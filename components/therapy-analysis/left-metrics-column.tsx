@@ -85,7 +85,7 @@ export function LeftMetricsColumn() {
           <h2 className="text-sm font-bold tracking-tight text-foreground">Lab &amp; Resep</h2>
           <Link
             href="/dashboard/documents"
-            className="inline-flex min-h-9 items-center gap-1 rounded-full text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+            className="inline-flex min-h-9 items-center gap-1 rounded-full text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
           >
             Lihat Semua
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -112,7 +112,7 @@ export function LeftMetricsColumn() {
               <Link
                 href="/dashboard/documents"
                 aria-label={`Unduh ${item.name}`}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <Download className="h-4 w-4" />
               </Link>

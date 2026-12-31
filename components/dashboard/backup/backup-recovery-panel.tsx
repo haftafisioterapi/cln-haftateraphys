@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, DatabaseZap, Loader2, ShieldCheck, XCircle } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
 import {
@@ -17,9 +17,9 @@ import { useToast } from '@/components/ui/toast';
 import { decideRestoreAction, requestRestoreAction, revokeRestoreApprovalAction } from '@/server/actions/backup';
 import type { TestRestoreAvailability } from '@/lib/backup/config';
 import { RECOVERY_SOURCE_LABEL, TEST_RESTORE_TARGET_LABEL } from '@/lib/backup/readiness';
-import type { BackupJobView, BackupOverview, BackupRestoreView } from '@/server/queries/backup';
+import type { BackupJobView, BackupOverview, BackupRestoreView, getBackupRestoreHistory } from '@/server/queries/backup';
 import { formatDateTime, formatDuration, formatNumber, formatBytes } from './backup-format';
-import { IntegrityBadge, ReadinessBadge, StatusBadge, TYPE_LABEL, type StatusTone } from './backup-status-badge';
+import { BackupTypeIcon, IntegrityBadge, ReadinessBadge, StatusBadge, TRIGGER_LABEL, TYPE_LABEL, type StatusTone } from './backup-status-badge';
 import type { BackupPermissions } from './types';
 import { Button } from '@/components/ui/button';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
@@ -50,6 +50,7 @@ function RestoreStatusBadge({ status }: { status: string }) {
 export function BackupRecoveryPanel({
   overview,
   restores,
+  recoveryHistory,
   verifiedBackups,
   permissions,
   productionRecoveryAvailable,
@@ -60,6 +61,7 @@ export function BackupRecoveryPanel({
 }: {
   overview: BackupOverview;
   restores: BackupRestoreView[];
+  recoveryHistory: Awaited<ReturnType<typeof getBackupRestoreHistory>>;
   verifiedBackups: BackupJobView[];
   permissions: BackupPermissions;
   productionRecoveryAvailable: boolean;
@@ -74,6 +76,8 @@ export function BackupRecoveryPanel({
   recoveryQuarantine: import('./types').BackupRecoveryConsoleProps['recoveryQuarantine'];
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { showToast } = useToast();
   const [pending, startTransition] = useTransition();
   const [testBackupId, setTestBackupId] = useState('');
@@ -81,38 +85,52 @@ export function BackupRecoveryPanel({
   const [confirmTestRestore, setConfirmTestRestore] = useState(false);
   const [productionBackupId, setProductionBackupId] = useState('');
   const [productionReason, setProductionReason] = useState('');
-  const [productionTarget, setProductionTarget] = useState('');
-  const validProductionTarget = /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,79}$/.test(productionTarget.trim());
+  const validProductionTarget = Boolean(emergencyControl.canonicalTarget && /^[a-zA-Z0-9][a-zA-Z0-9_-]{2,79}$/.test(emergencyControl.canonicalTarget));
   const [decision, setDecision] = useState<{ restore: BackupRestoreView; kind: 'APPROVE' | 'REJECT' | 'CANCEL' } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [revocation, setRevocation] = useState<BackupRestoreView | null>(null);
   const [revocationReason, setRevocationReason] = useState('');
   const [reauthPassword, setReauthPassword] = useState('');
   const [reauthCode, setReauthCode] = useState('');
-  const [recoverySearch, setRecoverySearch] = useState('');
-  const [recoveryStatus, setRecoveryStatus] = useState('');
-  const [recoveryKind, setRecoveryKind] = useState('');
-  const [recoveryPage, setRecoveryPage] = useState(1);
+  const [recoverySearch, setRecoverySearch] = useState(recoveryHistory.search);
+  const [previousRecoverySearch, setPreviousRecoverySearch] = useState(recoveryHistory.search);
+  if (previousRecoverySearch !== recoveryHistory.search) {
+    setPreviousRecoverySearch(recoveryHistory.search);
+    setRecoverySearch(recoveryHistory.search);
+  }
+  const recoveryPage = recoveryHistory.page;
   const [selectedRecoveryId, setSelectedRecoveryId] = useState<string | null>(null);
   const [recoveryDetailTab, setRecoveryDetailTab] = useState('summary');
+  const [backupSearch, setBackupSearch] = useState('');
+  const [backupPage, setBackupPage] = useState(1);
 
   const testRestoreEnabled = !emergencyControl.frozen && Object.values(testRestoreAvailability).some((status) => status !== 'DISABLED');
   const storageAvailable = overview.storage.status === 'CONNECTED' || overview.storage.status === 'DEGRADED';
-  const testOptions = useMemo(
-    () =>
-      verifiedBackups
-        .filter((job) => storageAvailable && testRestoreAvailability[job.type] === 'READY' && job.testRestoreSourceCode === 'AVAILABLE')
-        .map((job) => ({
-          value: job.id,
-          label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${formatDateTime(job.completedAt)}`,
-        })),
-    [verifiedBackups, testRestoreAvailability, storageAvailable],
-  );
+  const eligibleTestBackups = useMemo(() => verifiedBackups.filter((job) =>
+    storageAvailable && testRestoreAvailability[job.type] === 'READY' && job.testRestoreSourceCode === 'AVAILABLE'),
+  [verifiedBackups, testRestoreAvailability, storageAvailable]);
+  const filteredTestBackups = useMemo(() => {
+    const query = backupSearch.trim().toLocaleLowerCase('id-ID');
+    return eligibleTestBackups.filter((job) => [job.reference, TYPE_LABEL[job.type], TRIGGER_LABEL[job.trigger]]
+      .some((value) => value?.toLocaleLowerCase('id-ID').includes(query)));
+  }, [eligibleTestBackups, backupSearch]);
+  const backupPageCount = Math.max(1, Math.ceil(filteredTestBackups.length / 10));
+  const testOptions = useMemo(() => {
+    const pageRows = filteredTestBackups.slice((backupPage - 1) * 10, backupPage * 10);
+    const selected = filteredTestBackups.find((job) => job.id === testBackupId);
+    const visibleRows = selected && !pageRows.some((job) => job.id === selected.id) ? [...pageRows, selected] : pageRows;
+    return visibleRows.map((job) => ({
+      value: job.id,
+      label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${TRIGGER_LABEL[job.trigger] ?? job.trigger} • ${formatDateTime(job.completedAt)}`,
+      icon: <BackupTypeIcon type={job.type} />,
+    }));
+  }, [filteredTestBackups, backupPage, testBackupId]);
   const productionOptions = useMemo(
     () =>
       verifiedBackups.map((job) => ({
         value: job.id,
-        label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${formatDateTime(job.completedAt)}`,
+          label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${TRIGGER_LABEL[job.trigger] ?? job.trigger} • ${formatDateTime(job.completedAt)}`,
+          icon: <BackupTypeIcon type={job.type} />,
       })),
     [verifiedBackups],
   );
@@ -142,7 +160,6 @@ export function BackupRecoveryPanel({
       const result = await requestRestoreAction({
         backupJobId: productionBackupId,
         kind: 'PRODUCTION',
-        targetIdentifier: productionTarget,
         reason: productionReason,
         idempotencyKey: crypto.randomUUID(),
       });
@@ -155,7 +172,6 @@ export function BackupRecoveryPanel({
         `Permintaan ${result.data.reference} dicatat. Production recovery tidak akan dieksekusi otomatis.`,
       );
       setProductionReason('');
-      setProductionTarget('');
       router.refresh();
     });
   }
@@ -208,19 +224,25 @@ export function BackupRecoveryPanel({
   const pendingApprovals = productionRestores.filter(
     (restore) => restore.status === 'REQUESTED' && restore.requestedByName !== null,
   );
-  const filteredRestores = useMemo(() => {
-    const query = recoverySearch.trim().toLocaleLowerCase('id-ID');
-    return restores.filter((restore) => {
-      const matchesSearch = !query || [restore.reference, restore.backupReference, restore.requestedByName,
-        restore.requestReason, restore.targetIdentifier].some((value) => value?.toLocaleLowerCase('id-ID').includes(query));
-      return matchesSearch && (!recoveryStatus || restore.status === recoveryStatus) &&
-        (!recoveryKind || restore.kind === recoveryKind);
-    });
-  }, [restores, recoverySearch, recoveryStatus, recoveryKind]);
-  const recoveryPageSize = 10;
-  const recoveryPageCount = Math.max(1, Math.ceil(filteredRestores.length / recoveryPageSize));
-  const pagedRestores = filteredRestores.slice((recoveryPage - 1) * recoveryPageSize, recoveryPage * recoveryPageSize);
+  const filteredRestores = recoveryHistory.items;
+  const recoveryPageCount = recoveryHistory.pageCount;
+  const pagedRestores = recoveryHistory.items;
   const selectedRecovery = restores.find((restore) => restore.id === selectedRecoveryId) ?? null;
+
+  function updateRecoveryFilters(updates: Record<string, string>) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', 'recovery');
+    for (const [key, value] of Object.entries(updates)) value ? params.set(key, value) : params.delete(key);
+    params.delete('rpage');
+    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+  }
+
+  function changeRecoveryPage(page: number) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', 'recovery');
+    params.set('rpage', String(page));
+    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -301,6 +323,12 @@ export function BackupRecoveryPanel({
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
                 <Label htmlFor="test-restore-backup">Backup terverifikasi</Label>
+                <div className="flex gap-2">
+                  <Input id="test-restore-backup-search" value={backupSearch} maxLength={100}
+                    onChange={(event) => { setBackupSearch(event.target.value); setBackupPage(1); }}
+                    placeholder="Cari referensi, tipe, pemicu" aria-label="Cari backup terverifikasi" disabled={pending} />
+                  {backupSearch ? <Button type="button" variant="outline" onClick={() => { setBackupSearch(''); setBackupPage(1); }} disabled={pending}>Reset</Button> : null}
+                </div>
                 <AppSelect
                   id="test-restore-backup"
                   value={testBackupId}
@@ -308,9 +336,11 @@ export function BackupRecoveryPanel({
                   options={testOptions}
                   placeholder={!testRestoreEnabled ? 'Uji pemulihan nonaktif' :
                     testOptions.length === 0 ? 'Periksa konfigurasi dan kelayakan backup' : 'Pilih backup'}
-                  disabled={!testRestoreEnabled || testOptions.length === 0 || pending}
-                  emptyMessage="Pilih setelah tersedia backup terverifikasi dan target yang sesuai."
+                  disabled={!testRestoreEnabled || eligibleTestBackups.length === 0 || pending}
+                  emptyMessage="Tidak ada backup yang sesuai dengan pencarian dan target."
                 />
+                {filteredTestBackups.length > 0 ? <PaginationBar page={Math.min(backupPage, backupPageCount)} pageCount={backupPageCount}
+                  onPageChange={setBackupPage} className="mt-0 border-0 px-0" /> : null}
               </div>
               <div className="space-y-1">
                 <label htmlFor="test-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
@@ -365,14 +395,11 @@ export function BackupRecoveryPanel({
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="production-target">Identitas target pemulihan</Label>
-                <Input id="production-target" value={productionTarget} maxLength={80}
-                  onChange={(event) => setProductionTarget(event.target.value)}
-                  placeholder={emergencyControl.enabled ? 'emergency-drill-sandbox' : undefined}
-                  aria-describedby="production-target-format" />
-                <p id="production-target-format" className="text-xs text-muted-foreground">
-                  Masukkan identifier target berupa 3–80 karakter. Gunakan huruf, angka, tanda hubung, atau garis bawah.
+                <Label>Target pemulihan</Label>
+                <p className="rounded-xl bg-[var(--hafta-surface-soft)] px-3 py-2.5 font-mono text-xs text-foreground" aria-live="polite">
+                  {emergencyControl.canonicalTarget ?? 'Target belum tersedia dari konfigurasi server'}
                 </p>
+                <p className="text-xs text-muted-foreground">Identitas target dibaca dari konfigurasi server tervalidasi. Connection string dan credential tidak ditampilkan.</p>
               </div>
               <div className="space-y-1">
                 <label htmlFor="production-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
@@ -428,20 +455,24 @@ export function BackupRecoveryPanel({
           </p>
         </div>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <Input aria-label="Cari riwayat recovery" placeholder="Cari referensi, backup, aktor…"
-            value={recoverySearch} onChange={(event) => { setRecoverySearch(event.target.value); setRecoveryPage(1); }} />
-          <AppSelect aria-label="Filter status recovery" value={recoveryStatus}
-            onChange={(value) => { setRecoveryStatus(value === 'ALL' ? '' : value); setRecoveryPage(1); }}
+        <form className="mt-3 grid gap-2 sm:grid-cols-4" onSubmit={(event) => {
+          event.preventDefault();
+          updateRecoveryFilters({ rq: recoverySearch.trim() });
+        }}>
+          <Input aria-label="Cari riwayat recovery" placeholder="Cari referensi, backup, aktor…" maxLength={100}
+            value={recoverySearch} onChange={(event) => setRecoverySearch(event.target.value)} />
+          <AppSelect aria-label="Filter status recovery" value={recoveryHistory.status}
+            onChange={(value) => updateRecoveryFilters({ rstatus: value === 'ALL' ? '' : value })}
             options={[{ value: 'ALL', label: 'Semua status' }, ...Object.entries(RESTORE_STATUS).map(([value, status]) => ({ value, label: status.label }))]}
             placeholder="Semua status" />
-          <AppSelect aria-label="Filter jenis recovery" value={recoveryKind}
-            onChange={(value) => { setRecoveryKind(value === 'ALL' ? '' : value); setRecoveryPage(1); }}
+          <AppSelect aria-label="Filter jenis recovery" value={recoveryHistory.kind}
+            onChange={(value) => updateRecoveryFilters({ rkind: value === 'ALL' ? '' : value })}
             options={[{ value: 'ALL', label: 'Semua jenis' }, { value: 'TEST', label: 'Test restore terisolasi' }, { value: 'PRODUCTION', label: 'Recovery produksi' }]}
             placeholder="Semua jenis" />
-        </div>
+          <Button type="submit" disabled={pending}>Cari</Button>
+        </form>
 
-        {restores.length === 0 ? (
+        {recoveryHistory.totalCount === 0 && !recoveryHistory.search && !recoveryHistory.status && !recoveryHistory.kind ? (
           <div className="mt-3 flex min-h-36 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-[var(--hafta-surface-soft)] p-5 text-center">
             <p className="text-sm font-bold text-[var(--hafta-ink)]">Belum ada recovery</p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -598,7 +629,7 @@ export function BackupRecoveryPanel({
         )}
         {filteredRestores.length > 0 ? (
           <PaginationBar page={Math.min(recoveryPage, recoveryPageCount)} pageCount={recoveryPageCount}
-            onPageChange={setRecoveryPage} pageSize={recoveryPageSize} pageSizeOptions={[10]} />
+            onPageChange={changeRecoveryPage} />
         ) : null}
       </section>
 

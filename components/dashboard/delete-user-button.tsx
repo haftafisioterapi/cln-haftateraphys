@@ -57,8 +57,8 @@ export function DeleteUserButton({ userId, userName, disabled = false }: DeleteU
           <DialogHeader>
             <DialogTitle>Hapus akun permanen?</DialogTitle>
             <DialogDescription>
-              Akun <span className="font-semibold">{userName}</span> hanya dapat dihapus permanen jika tidak
-              memiliki rekam klinis, intake, atau appointment. Akun dengan riwayat tersebut harus ditangguhkan.
+              Akun <span className="font-semibold">{userName}</span> hanya dapat dihapus permanen jika tidak memiliki
+              rekam klinis, intake, atau appointment. Akun dengan riwayat tersebut harus ditangguhkan.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

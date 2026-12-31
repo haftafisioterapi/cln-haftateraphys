@@ -293,6 +293,10 @@ Catatan acceptance:
 
 Route: `/dashboard/backup-recovery` (SUPER_ADMIN, permission `backup:view`).
 
+Di Vercel Production, `GET /api/backup/direct-database-diagnostic` tersedia untuk
+`SUPER_ADMIN` dengan `backup:audit:view`. Respons hanya memuat kategori status dan
+nama variabel yang dipilih. Endpoint tidak menjalankan pemeriksaan koneksi.
+
 Tab: Ringkasan, Riwayat Backup, Jadwal Backup, Pemulihan, Log Aktivitas.
 
 Prinsip:
@@ -348,9 +352,13 @@ Desktop (≥1280px): 4 summary card sejajar; dua kolom 8:4 —
 | Aktivitas Sistem Terbaru | Backup & Recovery |
 
 Ringkasan Operasional Klinik berada paling bawah (lebar penuh, overview
-sekunder). Tablet memakai 2 kolom kartu; mobile 1 kolom dengan urutan prioritas:
-antrean temuan → infrastruktur → tren → distribusi → aktivitas → backup →
-ringkasan klinik.
+sekunder). Di bawah 1280px (tablet dan mobile) 4 summary card menjadi satu
+baris scroller horizontal dengan snap dan tanpa grid — grid 4 kolom hanya aktif
+pada ≥1280px. Pada pointer halus (jendela desktop yang dikecilkan) scroller
+dilengkapi dua tombol panah di tepi kiri/kanan; tablet dan mobile tidak
+menampilkan panah karena sudah bisa digeser dengan jari. Panel di bawahnya pada
+tablet/mobile memakai urutan prioritas: antrean temuan → infrastruktur → tren →
+distribusi → aktivitas → backup → ringkasan klinik.
 
 ### 15.3 Section & data source
 
@@ -433,3 +441,4 @@ query agregasi tunggal; tidak ada N+1.
 - health cache bersifat per-instance (deployment multi-instance dapat melihat
   status berbeda hingga TTL berakhir);
 - RTO hanya target, belum ada pengukuran drill aktual.
+

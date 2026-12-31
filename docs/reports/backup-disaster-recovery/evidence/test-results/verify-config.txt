@@ -1,0 +1,15 @@
+
+> hafta-fisioterapi@0.1.0 backup:verify-config /Users/mac/Documents/CODE/cln-haftateraphys
+> tsx --env-file-if-exists=.env scripts/backup/verify-config.ts
+
+PASS    DATABASE_URL           Database aplikasi dikonfigurasi.
+BLOCKED DIRECT_URL             DIRECT_URL/DIRECT_DATABASE_URL kosong; pg_dump diblokir.
+BLOCKED BACKUP_R2              BACKUP_R2_* belum lengkap.
+PASS    DOCUMENT_R2            Bucket dokumen terkonfigurasi (haftafisio-documents).
+BLOCKED ENCRYPTION             BACKUP_ENCRYPTION_KEY belum valid.
+BLOCKED WORKER_DISPATCH        Worker belum dikonfigurasi; job akan tetap QUEUED.
+BLOCKED PG_DUMP                pg_dump tidak ditemukan pada PATH.
+BLOCKED PG_RESTORE             pg_restore tidak ditemukan pada PATH.
+
+2/8 pemeriksaan PASS.
+ ELIFECYCLE  Command failed with exit code 2.

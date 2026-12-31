@@ -1,0 +1,45 @@
+
+> hafta-fisioterapi@0.1.0 test /Users/mac/Documents/CODE/cln-haftateraphys
+> vitest run
+
+
+ RUN  v3.2.7 /Users/mac/Documents/CODE/cln-haftateraphys
+
+ ✓ tests/security/injection-guards.test.ts (17 tests) 151ms
+ ✓ tests/backup/crypto-manifest.test.ts (8 tests) 517ms
+   ✓ backup envelope encryption > round-trips a file with AES-256-GCM and records the current key id  342ms
+ ✓ tests/security/maintenance.test.ts (5 tests) 6ms
+stdout | tests/authorization/clinical-scope.test.ts > S5 — scope baca rekam medis dan lampiran rekam > dokumen yang sudah terikat ke rekam ini dianggap berhasil tanpa update ulang
+DBG {"ok":true} []
+
+ ✓ tests/authorization/clinical-scope.test.ts (36 tests) 82ms
+ ✓ tests/backup/security.test.ts (10 tests) 397ms
+ ✓ tests/security/sentry-scrub.test.ts (6 tests) 17ms
+ ✓ tests/storage/r2-migration.test.ts (14 tests) 21ms
+ ✓ tests/backup/state.test.ts (6 tests) 66ms
+ ✓ tests/backup/scheduler.test.ts (5 tests) 130ms
+ ✓ tests/authorization/policy.test.ts (7 tests) 11ms
+ ✓ tests/scheduling/appointment-status.test.ts (8 tests) 49ms
+ ✓ tests/security/email-verification-policy.test.ts (4 tests) 15ms
+ ✓ tests/scheduling/therapy-completion.test.ts (3 tests) 24ms
+ ✓ tests/product-tour/product-tour-config.test.ts (8 tests) 28ms
+ ✓ tests/backup/actions-authorization.test.ts (4 tests) 62ms
+ ✓ tests/authorization/intake-review-notification.test.ts (3 tests) 105ms
+ ✓ tests/security/password-strength.test.ts (14 tests) 11ms
+ ✓ tests/authorization/dashboard-routes.test.ts (10 tests) 80ms
+ ✓ tests/ui/error-system.test.ts (24 tests) 10ms
+ ✓ tests/ui/overlay-positioning.test.ts (13 tests) 11ms
+ ✓ tests/scheduling/therapist-availability.test.ts (4 tests) 109ms
+ ✓ tests/pdf/medical-record-filename.test.ts (3 tests) 69ms
+ ✓ tests/security/print-preview-csp.test.ts (2 tests) 11ms
+ ✓ tests/backup/readiness-retention.test.ts (11 tests) 17ms
+ ✓ tests/security/csp-sentry.test.ts (2 tests) 7ms
+ ✓ tests/security/mfa-policy.test.ts (4 tests) 8ms
+ ✓ tests/security/rate-limit.test.ts (4 tests) 9ms
+ ✓ tests/authorization/host-routing.test.ts (2 tests) 4ms
+
+ Test Files  28 passed (28)
+      Tests  237 passed (237)
+   Start at  04:02:36
+   Duration  36.77s (transform 2.06s, setup 0ms, collect 57.47s, tests 2.03s, environment 28ms, prepare 17.43s)
+

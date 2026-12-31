@@ -449,7 +449,7 @@ export function PatientDashboardOverview({
                         onClick={() => setActiveMetric(metric.key)}
                         className={cn(
                           'min-h-11 rounded-full px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors',
-                          'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+                          'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
                           active
                             ? 'bg-[var(--hafta-300)] text-foreground'
                             : 'text-[var(--hafta-700)] hover:bg-[var(--hafta-100)]',

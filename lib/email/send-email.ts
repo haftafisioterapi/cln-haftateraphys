@@ -21,6 +21,17 @@ type SendEmailInput = {
   fallback: { html: string; text: string };
 };
 
+export type EmailFailureCode = 'configuration_missing' | 'sender_invalid' | 'sandbox_recipient_blocked'
+  | 'provider_rejected' | 'provider_rate_limited' | 'provider_unavailable' | 'transport_error';
+
+type EmailSendResult = {
+  accepted: boolean;
+  provider: EmailProvider | null;
+  httpStatus: number | null;
+  providerMessageId: string | null;
+  failureCode: EmailFailureCode | null;
+};
+
 const EMAIL_PROVIDER_CONFIG: Record<EmailProvider, EmailProviderConfiguration> = {
   resend: { sendUrl: 'https://api.resend.com/emails', healthUrl: 'https://api.resend.com/domains' },
   brevo: {
@@ -61,9 +72,17 @@ function isSandboxRecipientAllowed(recipient: string) {
 }
 
 function parseSender(value: string) {
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) return null;
+  }
   const match = value.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
-  if (match) return { name: match[1].trim() || 'Hafta Fisioterapi', email: match[2].trim() };
-  return { name: 'Hafta Fisioterapi', email: value.trim() };
+  const email = (match?.[2] ?? value).trim();
+  const name = match?.[1].trim().replace(/^"(.*)"$/, '$1') || 'Hafta Fisioterapi';
+  const address = /^[a-z\d.!#$%&'*+/=?^_\x60{|}~-]+@[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i;
+  if (!address.test(email)
+    || email.length > 254 || name.length > 100 || /[<>]/.test(name)) return null;
+  return { name, email };
 }
 
 function getBrevoTemplateParams(template: BrevoTemplate) {
@@ -71,55 +90,141 @@ function getBrevoTemplateParams(template: BrevoTemplate) {
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<boolean> {
+  return (await sendEmailWithResult(input)).accepted;
+}
+
+export async function sendEmailWithResult(input: SendEmailInput): Promise<EmailSendResult> {
   const apiKey = process.env.EMAIL_PROVIDER_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM?.trim();
+  const from = process.env.EMAIL_FROM;
   const provider = getEmailProvider();
+  const failure = (failureCode: EmailFailureCode, httpStatus: number | null = null): EmailSendResult => ({
+    accepted: false, provider, httpStatus, providerMessageId: null, failureCode,
+  });
 
-  if (!provider) {
-    console.error('[email] EMAIL_PROVIDER tidak valid.');
-    return false;
-  }
-
-  if (!apiKey || !from) {
-    console.warn('[email] EMAIL_PROVIDER_API_KEY / EMAIL_FROM belum dikonfigurasi.');
-    return false;
-  }
-
+  if (!provider || !apiKey || !from?.trim()) return failure('configuration_missing');
+  const sender = provider === 'brevo' ? parseSender(from) : null;
+  if (provider === 'brevo' && !sender) return failure('sender_invalid');
   if (!isSandboxRecipientAllowed(input.to)) {
-    console.warn('[email] penerima diblokir oleh allowlist sandbox.');
-    return false;
+    return failure('sandbox_recipient_blocked');
   }
 
   const template = provider === 'brevo' ? getBrevoTemplateParams(input.template) : null;
-  if (provider === 'brevo' && !template) {
-    console.error('[email] URL template autentikasi tidak valid.');
-    return false;
-  }
 
   try {
     const response = await fetch(EMAIL_PROVIDER_CONFIG[provider].sendUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         ...(provider === 'brevo' ? { 'api-key': apiKey } : { Authorization: `Bearer ${apiKey}` }),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(provider === 'brevo' ? {
-        sender: parseSender(from),
+        sender,
         to: [{ email: input.to, contactPixelTrackingConsent: false }],
         subject: input.subject,
         templateId: template?.templateId,
         params: template?.params,
-      } : { from, to: [input.to], subject: input.subject, html: input.fallback.html, text: input.fallback.text }),
+      } : { from: from.trim(), to: [input.to], subject: input.subject, html: input.fallback.html, text: input.fallback.text }),
       signal: AbortSignal.timeout(10_000),
     });
 
     if (!response.ok) {
+      const code = response.status === 429 ? 'provider_rate_limited'
+        : response.status >= 500 ? 'provider_unavailable' : 'provider_rejected';
+      if (provider === 'brevo') {
+        try {
+          const { createAuditLog } = await import('@/lib/audit');
+          await createAuditLog({ action: 'email.provider-rejected', meta: {
+            provider, httpStatus: response.status, failureCode: code, emailSent: false,
+          } });
+        } catch {
+          // The provider response remains authoritative if the audit sink fails.
+        }
+      }
       console.error('[email] gagal mengirim email:', response.status);
-      return false;
+      return failure(code, response.status);
     }
-    return true;
+    let providerMessageId: string | null = null;
+    if (provider === 'brevo') {
+      try {
+        const id: unknown = (await response.json()).messageId;
+        if (validMessageId(id)) providerMessageId = id;
+      } catch {
+        // A successful response can omit a usable receipt.
+      }
+      try {
+        const { createAuditLog } = await import('@/lib/audit');
+        const recorded = await createAuditLog({ action: 'email.provider-accepted', meta: {
+          provider, providerMessageId, emailSent: true,
+        } });
+        if (recorded === false) console.error('[email] audit penerimaan Brevo tidak tersimpan.');
+      } catch {
+        console.error('[email] audit penerimaan Brevo tidak tersimpan.');
+      }
+    }
+    return { accepted: true, provider, httpStatus: response.status, providerMessageId, failureCode: null };
   } catch {
     console.error('[email] gagal menghubungi provider email.');
-    return false;
+    return failure('transport_error');
   }
+}
+
+function validMessageId(value: unknown): value is string {
+  return typeof value === 'string' && /^<?[a-z0-9._+-]+@[a-z0-9.-]+>?$/i.test(value) && value.length <= 254;
+}
+
+export type BrevoEvidence = {
+  outcome: 'delivered' | 'deferred' | 'blocked' | 'bounced' | 'rejected' | 'unknown';
+  eventAt: string | null;
+  checkedAt: number;
+  httpStatus: number | null;
+};
+
+let lastLookup: { id: string; until: number; request: Promise<BrevoEvidence> } | undefined;
+
+export async function checkBrevoDelivery(id: string): Promise<BrevoEvidence> {
+  const key = process.env.EMAIL_PROVIDER_API_KEY?.trim();
+  if (!key || getEmailProvider() !== 'brevo' || !validMessageId(id)) {
+    return { outcome: 'unknown', eventAt: null, checkedAt: Date.now(), httpStatus: null };
+  }
+  if (lastLookup?.id === id && lastLookup.until > Date.now()) return lastLookup.request;
+  const request = readDelivery(id, key);
+  lastLookup = { id, until: Date.now() + 60_000, request };
+  const evidence = await request;
+  if (lastLookup.request === request && evidence.httpStatus === 429) lastLookup.until = Date.now() + 300_000;
+  return evidence;
+}
+
+async function readDelivery(id: string, key: string): Promise<BrevoEvidence> {
+  const url = new URL('https://api.brevo.com/v3/smtp/statistics/events');
+  url.searchParams.set('messageId', id);
+  url.searchParams.set('days', '30');
+  url.searchParams.set('limit', '50');
+  const outcomes = new Map<string, BrevoEvidence['outcome']>([
+    ['delivered', 'delivered'], ['deferred', 'deferred'], ['blocked', 'blocked'],
+    ['hardbounce', 'bounced'], ['softbounce', 'bounced'], ['hardbounces', 'bounced'],
+    ['softbounces', 'bounced'], ['bounces', 'bounced'], ['invalid', 'rejected'],
+    ['rejected', 'rejected'], ['error', 'rejected'],
+  ]);
+  const result: BrevoEvidence = { outcome: 'unknown', eventAt: null, checkedAt: Date.now(), httpStatus: null };
+  try {
+    const response = await fetch(url, { headers: { 'api-key': key }, cache: 'no-store',
+      redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    result.httpStatus = response.status;
+    if (response.ok) {
+      const { events } = await response.json();
+      if (Array.isArray(events)) for (const event of events) {
+        if (event?.messageId !== id || typeof event.date !== 'string') continue;
+        const outcome = outcomes.get(String(event.event).toLowerCase().replace(/[_-]/g, ''));
+        const at = Date.parse(event.date);
+        if (!outcome || !Number.isFinite(at) || at > Date.now() || (result.eventAt && at <= Date.parse(result.eventAt))) continue;
+        result.eventAt = new Date(at).toISOString();
+        result.outcome = outcome;
+      }
+    }
+  } catch {
+    result.httpStatus = null;
+  }
+  result.checkedAt = Date.now();
+  return result;
 }

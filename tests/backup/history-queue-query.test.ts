@@ -5,7 +5,7 @@ import { formatRelative } from '@/components/dashboard/backup/backup-format';
 import { backupJobs } from '@/db/schema';
 import { claimNextJob, heartbeatJob, requestCancel } from '@/lib/backup/jobs';
 import { validateBackupHistoryDates } from '@/lib/validators/backup';
-import { getBackupHistory, getBackupOverview, getVerifiedBackups } from '@/server/queries/backup';
+import { getBackupHistory, getBackupOverview, getBackupRestoreHistory, getVerifiedBackups } from '@/server/queries/backup';
 
 const { query, getDb, readStorage, inspectSource, listObjects, quarantineState } = vi.hoisted(() => ({
   query: vi.fn(), getDb: vi.fn(), readStorage: vi.fn(), inspectSource: vi.fn(), listObjects: vi.fn(),
@@ -156,6 +156,16 @@ it('passes verified document and full-system backups through the shared target g
 });
 
 describe('backup history filters', () => {
+  it('filters and paginates recovery history in the backend', async () => {
+    query.mockResolvedValueOnce({ rows: [[23]] }).mockResolvedValueOnce({ rows: [] });
+    const history = await getBackupRestoreHistory({ page: 2, perPage: 10, search: 'RST_%', status: 'FAILED', kind: 'TEST' });
+    expect(history).toMatchObject({ page: 2, pageCount: 3, totalCount: 23, search: 'RST_%', status: 'FAILED', kind: 'TEST' });
+    const [statement, bindings] = query.mock.calls[1] as [string, unknown[]];
+    expect(statement).toContain('"backup_restores"."requested_at" desc');
+    expect(statement).toContain(' offset ');
+    expect(bindings).toEqual(expect.arrayContaining(['FAILED', 'TEST', String.raw`%RST\_\%%`, 10, 10]));
+  });
+
   it.each([
     ['2026-02-29', '2026-03-01'],
     ['2026-12-12', '2026-12-11'],

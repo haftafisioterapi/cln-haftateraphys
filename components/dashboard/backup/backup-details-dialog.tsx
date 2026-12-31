@@ -8,8 +8,8 @@ import { useToast } from '@/components/ui/toast';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import { getBackupDetailAction } from '@/server/actions/backup';
-import { IntegrityBadge, JobStatusBadge, OPERATION_LABEL, TRIGGER_LABEL, TYPE_LABEL } from './backup-status-badge';
-import { formatBytes, formatDateTime, formatDuration, formatNumber } from './backup-format';
+import { BackupTypeIcon, IntegrityBadge, JobStatusBadge, OPERATION_LABEL, TRIGGER_LABEL, TYPE_LABEL } from './backup-status-badge';
+import { formatBytes, formatDateTime, formatDateTimeWithSeconds, formatDuration, formatNumber } from './backup-format';
 
 type DetailResult = Awaited<ReturnType<typeof getBackupDetailAction>>;
 type DetailData = Extract<DetailResult, { ok: true }>['data'];
@@ -89,14 +89,15 @@ export function BackupDetailsDialog({
             {error}
           </div>
         ) : job && detail ? (
-          <div className="space-y-4">
+          <div className="space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <JobStatusBadge status={job.status} />
               <IntegrityBadge status={job.verificationStatus} />
-              <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--hafta-surface-soft)] px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+                <BackupTypeIcon type={job.type} className="h-3.5 w-3.5" />
                 {TYPE_LABEL[job.type] ?? job.type}
               </span>
-              <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+              <span className="rounded-full bg-[var(--hafta-surface-soft)] px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
                 {OPERATION_LABEL[job.operation] ?? job.operation}
               </span>
             </div>
@@ -136,7 +137,7 @@ export function BackupDetailsDialog({
                   ['Commit', job.gitCommitSha ?? 'Tidak tersedia'],
                   ['Retry', `${job.retryCount}/${job.maxRetries}`],
                 ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-border bg-[var(--hafta-surface-soft)] p-2.5">
+                  <div key={label} className="min-w-0 border-b border-[var(--hafta-line)] py-2 last:border-0">
                     <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
                     <dd className="mt-0.5 break-words font-medium text-foreground">{value}</dd>
                   </div>
@@ -145,7 +146,7 @@ export function BackupDetailsDialog({
             </section>
 
             <section className="grid gap-2 sm:grid-cols-2">
-              <div className="rounded-2xl border border-border p-3">
+              <div className="rounded-2xl bg-[var(--hafta-surface-soft)] p-3">
                 <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Cakupan database</h3>
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   {job.databaseTableCount === null ? 'Tidak tersedia' : `${formatNumber(job.databaseTableCount)} tabel`}{' '}
@@ -161,7 +162,7 @@ export function BackupDetailsDialog({
                 </p>
                 <p className="mt-1 text-[11px] text-muted-foreground">Consistency: {job.consistencyStatus}</p>
               </div>
-              <div className="rounded-2xl border border-border p-3">
+              <div className="rounded-2xl bg-[var(--hafta-surface-soft)] p-3">
                 <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Cakupan dokumen</h3>
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   {job.documentObjectCount === null
@@ -229,10 +230,10 @@ export function BackupDetailsDialog({
                     <li key={event.id} className="relative">
                       <span className="absolute -left-[17px] top-1.5 h-2 w-2 rounded-full bg-[var(--hafta-300)]" />
                       <p className="text-xs font-semibold text-foreground">
-                        <JobStatusBadge status={event.status} /> {event.stage ? ` · ${event.stage}` : ''}
+                        <JobStatusBadge status={event.status} historical /> {event.stage ? ` · ${event.stage}` : ''}
                       </p>
                       {event.message ? <p className="text-[11px] text-muted-foreground">{event.message}</p> : null}
-                      <p className="text-[10px] text-muted-foreground">{formatDateTime(event.createdAt)}</p>
+                      <p className="text-[10px] text-muted-foreground">{formatDateTimeWithSeconds(event.createdAt)}</p>
                     </li>
                   ))}
                 </ol>

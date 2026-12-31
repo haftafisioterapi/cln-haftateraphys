@@ -1,0 +1,197 @@
+{
+  "runId": "phase73-provider-containment-followup-2026-12-18T1007Z",
+  "recordedAt": "2026-12-18T10:07:47Z",
+  "scope": "authorized synthetic provider recovery follow-up; no production or operational resources",
+  "exitStatus": {
+    "focusedRedactionRegression": 0,
+    "r2SourceReadOnlyInventory": 0,
+    "r2TargetReadOnlyInventory": 0,
+    "turnstileInvalidSiteverify": 0,
+    "gitDiffCheck": 0
+  },
+  "source": {
+    "repositoryRoot": "/Users/mac/Documents/CODE/cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeFingerprint": {
+      "algorithm": "SHA-256",
+      "value": "7d02e19474f3e2a4ae07b16973058d98c7543809c5cc6f2f0dad79b45c5e23f1",
+      "definition": "HEAD + git diff --binary HEAD + sorted non-ignored untracked file hashes; this evidence file excluded"
+    },
+    "pnpmLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea",
+    "productionSourceChanged": false
+  },
+  "preservedProviderState": {
+    "backup": "BKP-20261218-M6K8DY COMPLETED/VERIFIED",
+    "restore": "a1bd5ef0-5663-45ca-b871-7209d5b30dff APPLICATION_READY",
+    "reconciliation": "COMPLETED",
+    "quarantine": "ACTIVE/RECONCILED",
+    "generation": 3,
+    "targetRestoreWasRepeated": false,
+    "cutoverOrReleaseAttempted": false
+  },
+  "credentialHygiene": {
+    "disclosureRootCause": "raw diagnostic inspection of private env content bypassed application sanitizer; no application diagnostic path was shown to leak the URL",
+    "focusedTest": "pnpm exec vitest run tests/backup/security.test.ts -t \"error sanitization\"",
+    "passed": 2,
+    "filteredNotExecuted": 25,
+    "currentPrivateConfigsMode": "0600",
+    "currentTargetDBCredentialsConsistentAcrossDBRunnerOfflineConfigs": true,
+    "provisioningAdminVariablePresentInRunner": false,
+    "isolatedRestoreFlags": "false",
+    "r2RunnerMatches": {
+      "source": "source-v2 bucket scoped",
+      "backup": "backup-worker-v2 bucket scoped",
+      "offline": "offline-reader-v2 read-only bucket scoped",
+      "target": "disaster-recovery-restore bucket scoped"
+    },
+    "rollbackSnapshotsModified": false,
+    "rollbackSnapshotsMarkedNonExecutable": 5,
+    "oldPasswordRejectedPreviously": "SQLSTATE 28P01",
+    "residualAdminOptionRemoved": false,
+    "provisioningAdministratorSessions": "none active in prior verified result; no administrator session was started in this run"
+  },
+  "databaseChecks": {
+    "source": {
+      "identity": "hafta-restore-test/wild-hall-89428137/emergency-source/hafta-emergency-source",
+      "urls": "DIRECT_URL and DATABASE_URL both same direct endpoint; not pooled",
+      "clientTLS": "TLSv1.3",
+      "publicTables": 30,
+      "effectiveDMLTablesForNeondbOwner": 30,
+      "loginRoles": [
+        "cloud_admin: LOGIN, SUPERUSER, CREATEDB, CREATEROLE, BYPASSRLS",
+        "neon_service: LOGIN, CREATEDB, CREATEROLE, BYPASSRLS",
+        "neondb_owner: LOGIN, CREATEDB, CREATEROLE, BYPASSRLS"
+      ],
+      "memberships": [
+        "neondb_owner -> neon_superuser",
+        "neondb_owner -> neon_service with ADMIN OPTION"
+      ],
+      "observedSessions": "only the current neondb_owner inventory query at sample time; does not prove absence of other/stale deployment writers",
+      "containment": "NOT PROVEN"
+    },
+    "restoredTarget": {
+      "identity": "hafta-cutover-test/patient-cherry-01338223/disaster-recovery/br-morning-night-bi24fmu6/hafta-disaster-recovery",
+      "clientTLS": "TLSv1.3",
+      "role": "hafta_recovery_owner",
+      "nonSystemRelations": 32,
+      "flags": "LOGIN; NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS",
+      "roleMemberships": 0,
+      "otherSameRoleSessions": 0,
+      "quarantinePreserved": true
+    }
+  },
+  "sourceRestoreComparison": {
+    "fingerprintMethod": "sorted row_to_json text per public table, aggregate MD5; only table names/counts/hashes emitted",
+    "matchingTablesCount": 23,
+    "totalTables": 30,
+    "matchedCoreTables": [
+      "accounts",
+      "appointments",
+      "consents",
+      "home_programs",
+      "home_program_items",
+      "patient_assignments",
+      "patient_documents",
+      "patient_intakes",
+      "patients",
+      "profiles",
+      "therapy_progress_records",
+      "treatment_plans",
+      "users"
+    ],
+    "differingTables": {
+      "app_settings": {
+        "sourceRows": 4,
+        "targetRows": 8
+      },
+      "audit_logs": {
+        "sourceRows": 100,
+        "targetRows": 100
+      },
+      "backup_job_events": {
+        "sourceRows": 60,
+        "targetRows": 57
+      },
+      "backup_jobs": {
+        "sourceRows": 11,
+        "targetRows": 11
+      },
+      "backup_verifications": {
+        "sourceRows": 8,
+        "targetRows": 7
+      },
+      "notifications": {
+        "sourceRows": 44,
+        "targetRows": 42
+      },
+      "sessions": {
+        "sourceRows": 10,
+        "targetRows": 10
+      }
+    },
+    "rowContentsRecorded": false,
+    "attribution": "not fully established; quarantine/reconciliation/session invalidation likely affect lifecycle/auth rows; notification difference remains unattributed",
+    "containmentBaseline": "NO; sample is not proof of no writes during freeze",
+    "crossStoreAtomic": false
+  },
+  "documentComparison": {
+    "sourceBucket": "haftafisio-emergency-source",
+    "targetBucket": "haftafisio-disaster-recovery",
+    "sourceObjects": 5,
+    "targetObjects": 5,
+    "sourceBytes": 12077,
+    "targetBytes": 12077,
+    "keyMimeSha256InventoryFingerprintsMatch": true,
+    "aggregateFingerprint": "04e03a1bd4ee54c9f061e6aed033ac86e259ad79ac91663db09a4fda12323412",
+    "objectsWrittenOrDeleted": false
+  },
+  "recoveryPoint": {
+    "authenticManifestPoint": "2026-12-18T09:11:20.928Z",
+    "ageMinutesAt": "2026-12-18T10:00:26Z",
+    "ageMinutes": 49.08,
+    "plannedRpoLimitHours": 6,
+    "freshAtSample": true,
+    "releaseBoundaryRecheckRequired": true
+  },
+  "externalGates": {
+    "turnstile": {
+      "actualSiteverifyRequest": true,
+      "httpStatus": 200,
+      "success": false,
+      "errorCode": "invalid-input-response",
+      "realWidgetOrValidToken": false
+    },
+    "brevo": {
+      "sent": false,
+      "reason": "no explicitly approved synthetic recipient supplied"
+    },
+    "providerTimeout": {
+      "priorEvidence": "1 ms signed request abort propagated client-side",
+      "providerSideTimeoutOrRetryNotProven": true
+    },
+    "browserReleaseCutoverRollback": "not executed; no isolated provider runtime/fresh operator session and source containment is unproven"
+  },
+  "ownerActionsRequired": [
+    "Neon Console: exact source project/branch/DB inventory; fence neondb_owner login and its neon_superuser/neon_service membership/admin path on this synthetic branch; rotate/revoke stale credentials; confirm cloud_admin external-auth status; restart/suspend compute to drain sessions, then verify old credential rejection and no active transactions.",
+    "Cloudflare R2: revoke old and current source-bucket R/W tokens after source runtime shutdown; preserve five objects; use only separately authorized bucket-scoped read-only verification after fencing.",
+    "Hosting/scheduler: identify only deployments whose private DB identity is the synthetic source; disable their Vercel Cron Jobs and external invokers for /api/cron/appointment-reminders, /api/cron/backup-scheduler, and /api/backup/worker; stop/drain stale runtimes. Do not modify production deployments.",
+    "After fencing, provide timestamped provider connection/scheduler/worker inventory; re-fingerprint source and target DB/documents twice across a quiet interval; explain seven differing lifecycle/auth tables before planned release.",
+    "Provide isolated runtime with fresh synthetic Better Auth + MFA operator session for quarantined read/validation UI only; do not start workers before readiness/containment.",
+    "Name and authorize a synthetic Brevo recipient for actual mail delivery test."
+  ],
+  "normalization": {
+    "targetQuarantine": "left active",
+    "restoreFlags": "false",
+    "emergencyGrant": "none created",
+    "sourceOrTargetWrites": "none",
+    "providerResourceChanges": "none",
+    "emailSent": false,
+    "runtimeStarted": false,
+    "ports3000or3001Stopped": false,
+    "operationalResourcesTouched": false,
+    "gitHistoryChanged": false,
+    "deploymentPerformed": false
+  },
+  "decision": "NO_GO for provider release/cutover/rollback; backup and application-ready restore remain accepted in their original verification scope only"
+}

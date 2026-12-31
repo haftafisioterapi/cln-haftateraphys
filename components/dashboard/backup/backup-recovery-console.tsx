@@ -33,16 +33,17 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
 
   const hasActiveJob = Boolean(
     props.overview?.counts.active ||
+    props.schedules.some((schedule) => schedule.jobStatus) ||
     props.restores.some((restore) => restore.kind === 'TEST' && ['REQUESTED', 'RUNNING'].includes(restore.status)) ||
     props.history?.items.some((job) => job.canCancel || job.status === 'CANCEL_REQUESTED'),
   );
   useEffect(() => {
-    if (!hasActiveJob || createOpen || detailOpen) return;
+    if ((!hasActiveJob && props.tab !== 'schedule') || createOpen || detailOpen) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') router.refresh();
-    }, 15_000);
+    }, hasActiveJob ? 15_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [hasActiveJob, createOpen, detailOpen, router]);
+  }, [hasActiveJob, createOpen, detailOpen, router, props.tab]);
 
   const activeTab = ['overview', 'history', 'schedule', 'recovery', 'activity'].includes(props.tab)
     ? props.tab
@@ -140,6 +141,7 @@ export function BackupRecoveryConsole(props: BackupRecoveryConsoleProps) {
           {props.overview && <BackupRecoveryPanel
             overview={props.overview}
             restores={props.restores}
+            recoveryHistory={props.recoveryHistory}
             verifiedBackups={props.verifiedBackups}
             permissions={props.permissions}
             productionRecoveryAvailable={props.productionRecoveryAvailable}

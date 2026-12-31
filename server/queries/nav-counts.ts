@@ -19,7 +19,10 @@ const EMPTY_COUNTS: DashboardNavCounts = { patients: 0, intake: 0, progressDraft
  */
 export async function getDashboardNavCounts(): Promise<DashboardNavCounts> {
   const { session, role } = await requireSession({ redirectToLogin: false });
-  if (role === 'USER') return EMPTY_COUNTS;
+  // Pasien memakai navigasi tanpa badge angka; Superadmin memakai navigasi
+  // sistem (Beranda/Pengguna/Log Audit/Sistem/Akun) yang tidak menampilkan
+  // badge operasional. Jangan menjalankan query badge untuk keduanya.
+  if (role === 'USER' || role === 'SUPER_ADMIN') return EMPTY_COUNTS;
 
   const db = getDb();
 
@@ -38,10 +41,7 @@ export async function getDashboardNavCounts(): Promise<DashboardNavCounts> {
       );
     patientsCount = row?.value ?? 0;
   } else {
-    const [row] = await db
-      .select({ value: count() })
-      .from(patients)
-      .where(isNull(patients.archivedAt));
+    const [row] = await db.select({ value: count() }).from(patients).where(isNull(patients.archivedAt));
     patientsCount = row?.value ?? 0;
   }
 
@@ -49,18 +49,11 @@ export async function getDashboardNavCounts(): Promise<DashboardNavCounts> {
 
   let progressDrafts = 0;
   if (hasPermission(role, PERMISSIONS.PROGRESS_READ)) {
-    const scope =
-      role === 'THERAPIST' ? eq(therapyProgressRecords.therapistId, session.user.id) : undefined;
+    const scope = role === 'THERAPIST' ? eq(therapyProgressRecords.therapistId, session.user.id) : undefined;
     const [row] = await db
       .select({ value: count() })
       .from(therapyProgressRecords)
-      .where(
-        and(
-          scope,
-          eq(therapyProgressRecords.status, 'DRAFT'),
-          isNull(therapyProgressRecords.supersededAt),
-        ),
-      );
+      .where(and(scope, eq(therapyProgressRecords.status, 'DRAFT'), isNull(therapyProgressRecords.supersededAt)));
     progressDrafts = row?.value ?? 0;
   }
 

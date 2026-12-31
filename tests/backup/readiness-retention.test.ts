@@ -170,6 +170,8 @@ describe('recovery readiness', () => {
 
   it('computes schedule health without pretending a missed schedule is healthy', () => {
     expect(computeScheduleHealth(null, NOW, true)).toBe('UNKNOWN');
+    expect(computeScheduleHealth(NOW, NOW, true)).toBe('DUE');
+    expect(computeScheduleHealth(new Date(NOW.getTime() - 3600_000), NOW, true)).toBe('DUE');
     expect(computeScheduleHealth(NOW, NOW, false)).toBe('DISABLED');
     expect(computeScheduleHealth(new Date(NOW.getTime() + 3600_000), NOW, true)).toBe('SCHEDULED');
     expect(computeScheduleHealth(new Date(NOW.getTime() - 60_000), NOW, true)).toBe('DUE');

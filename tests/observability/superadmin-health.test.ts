@@ -75,7 +75,15 @@ describe('Super Admin infrastructure health evidence', () => {
 
   it('requires delivery evidence before calling configured email operational', () => {
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('UNKNOWN');
-    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: recent, now }).status).toBe('OPERATIONAL');
+    expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'UNKNOWN', acceptedAt: recent, now }).status).toBe('UNKNOWN');
+    const connected = { configured: true, endpointStatus: 'OPERATIONAL' as const, acceptedAt: recent, now };
+    expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'delivered', eventAt: recent } }).status).toBe('OPERATIONAL');
+    expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'delivered', eventAt: '2020-01-01T00:00:00Z' } }).status).toBe('UNKNOWN');
+    expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'blocked', eventAt: recent } }).status).toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({ ...connected, failedAt: recent }).status).toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({
+      ...connected, failedAt: '2020-01-01T00:00:00Z', delivery: { outcome: 'delivered', eventAt: recent },
+    }).status).toBe('OPERATIONAL');
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'OUTAGE', acceptedAt: recent, now }).status).toBe('OUTAGE');
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
   });

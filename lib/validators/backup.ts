@@ -38,7 +38,7 @@ export const downloadBackupSchema = z.object({
   jobId: z.string().uuid('ID backup tidak valid.'),
 });
 
-export const scheduleFrequencySchema = z.enum(['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
+export const scheduleFrequencySchema = z.enum(['EVERY_4_HOURS', 'EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY', 'WEEKLY']);
 
 export const saveScheduleSchema = z.object({
   id: z.string().uuid().optional(),
@@ -60,6 +60,11 @@ export const toggleScheduleSchema = z.object({
   enabled: z.boolean(),
   updatedAt: z.string().datetime(),
   acknowledgeActivation: z.boolean().optional().default(false),
+});
+
+export const deleteScheduleSchema = z.object({
+  id: z.string().uuid(),
+  updatedAt: z.string().datetime(),
 });
 
 export const RETENTION_LIMITS = {
@@ -91,8 +96,6 @@ export const restoreRequestSchema = z.object({
     'Gunakan identitas target 3–80 karakter berupa huruf, angka, tanda hubung, atau garis bawah.').optional(),
   reason: z.string().trim().min(10, 'Alasan minimal 10 karakter.').max(500),
   idempotencyKey: z.string().trim().min(16).max(128),
-}).refine(({ kind, targetIdentifier }) => kind === 'TEST' || Boolean(targetIdentifier), {
-  message: 'Identitas target pemulihan produksi wajib diisi.',
 });
 
 export const restoreDecisionSchema = z.object({

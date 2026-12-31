@@ -141,7 +141,7 @@ const sections: LegalSection[] = [
       {
         type: 'list',
         items: [
-          'Kepada penyedia infrastruktur yang kami gunakan untuk menjalankan layanan, yaitu penyedia basis data terkelola (Neon), penyimpanan berkas privat (Cloudflare R2), dan pengiriman email transaksional (Resend). Mereka terikat kewajiban kerahasiaan dan hanya memproses data atas instruksi kami.',
+          'Kepada penyedia infrastruktur yang kami gunakan untuk menjalankan layanan, yaitu penyedia basis data terkelola (Neon), penyimpanan berkas privat (Cloudflare R2), dan penyedia email transaksional yang dikonfigurasi. Mereka terikat kewajiban kerahasiaan dan hanya memproses data atas instruksi kami.',
           'Kepada tenaga kesehatan atau fasilitas kesehatan lain, hanya apabila Anda memberikan persetujuan atau apabila diwajibkan untuk kelangsungan pelayanan dan rujukan.',
           'Kepada pihak berwenang, apabila terdapat kewajiban hukum, permintaan resmi yang sah, atau keperluan penegakan hukum.',
           'Kepada penasihat hukum atau auditor, apabila diperlukan untuk melindungi hak kami, dengan pembatasan akses seminimal mungkin.',

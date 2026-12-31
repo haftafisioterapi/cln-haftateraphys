@@ -1,0 +1,4 @@
+
+> hafta-fisioterapi@0.1.0 typecheck /Users/mac/Documents/CODE/cln-haftateraphys
+> tsc --noEmit
+

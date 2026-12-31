@@ -1,0 +1,25 @@
+{
+  "runId": "phase73-provider-final-source-2026-12-18T1015Z",
+  "recordedAt": "2026-12-18T10:15:24Z",
+  "source": {
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeFingerprint": {
+      "algorithm": "SHA-256",
+      "value": "0da60c92d503c5c40fbf62e418898885e076153fbcc3b2b19f52076045a1f924",
+      "definition": "HEAD + binary diff against HEAD + sorted non-ignored untracked file hashes; excludes this file"
+    },
+    "lockfileSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea",
+    "productionSourceChangedInThisBatch": false
+  },
+  "latestReadOnlyRoleInventoryAt": "2026-12-18T10:14Z",
+  "syntheticSourceRoles": {
+    "cloud_admin": "LOGIN SUPERUSER CREATEDB CREATEROLE BYPASSRLS; effective DML all 30 public tables",
+    "neon_service": "LOGIN CREATEDB CREATEROLE BYPASSRLS; effective DML 0 public tables",
+    "neondb_owner": "LOGIN CREATEDB CREATEROLE BYPASSRLS; effective DML all 30 public tables; member of neon_superuser and ADMIN OPTION on neon_service"
+  },
+  "ownerDecision": "source writer containment is not proven until branch-specific login/role/scheduler/token fences and stale runtime drain are independently verified",
+  "restoredTarget": "BKP-20261218-M6K8DY / restore a1bd5ef0-5663-45ca-b871-7209d5b30dff remains APPLICATION_READY, reconciled, quarantine ACTIVE generation 3; untouched",
+  "recoveryPointAgeAtEvidenceMinutes": 64.05,
+  "decision": "NO-GO for release/cutover/rollback; evidence does not represent writer containment"
+}

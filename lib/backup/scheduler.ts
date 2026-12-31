@@ -54,6 +54,20 @@ function localToUtc(
   return candidate;
 }
 
+const activeStatuses = [
+  'QUEUED', 'PROCESSING', 'DUMPING', 'COMPRESSING', 'ENCRYPTING', 'UPLOADING', 'VERIFYING', 'CANCEL_REQUESTED',
+] as const;
+
+export function scheduleHours({ frequency, hour }: Pick<BackupSchedule, 'frequency' | 'hour'>) {
+  const intervals: Partial<Record<ScheduleFrequency, number>> = {
+    EVERY_4_HOURS: 4, EVERY_6_HOURS: 6, EVERY_12_HOURS: 12,
+  };
+  const step = intervals[frequency];
+  if (!step) return [];
+  const first = Math.max(0, Math.min(23, hour)) % step;
+  return Array.from({ length: 24 / step }, (_, index) => first + index * step);
+}
+
 /** Next execution in UTC for the schedule's local timezone. */
 export function computeNextRun(
   schedule: Pick<BackupSchedule, 'frequency' | 'hour' | 'weekday' | 'timezone'>,
@@ -64,9 +78,10 @@ export function computeNextRun(
   const hour = Math.max(0, Math.min(23, schedule.hour));
   const minute = 0;
 
-  if (schedule.frequency === 'EVERY_6_HOURS' || schedule.frequency === 'EVERY_12_HOURS') {
-    const step = schedule.frequency === 'EVERY_6_HOURS' ? 6 : 12;
-    let candidate = localToUtc({ ...local, hour: hour % step, minute }, timeZone);
+  const hours = scheduleHours(schedule);
+  if (hours.length) {
+    const step = 24 / hours.length;
+    let candidate = localToUtc({ ...local, hour: hours[0], minute }, timeZone);
     while (candidate.getTime() <= from.getTime()) {
       candidate = new Date(candidate.getTime() + step * HOUR_MS);
     }
@@ -126,7 +141,11 @@ export async function ensureDefaultSchedules() {
     { name: 'Dokumen harian', type: 'DOCUMENTS', frequency: 'DAILY', hour: 3, retentionDays: 30 },
   ];
 
+  // An owner may rename the default when changing its interval.
+  const [databaseSchedule] = await db.select({ id: backupSchedules.id }).from(backupSchedules)
+    .where(eq(backupSchedules.type, 'DATABASE')).limit(1);
   for (const item of defaults) {
+    if (item.type === 'DATABASE' && databaseSchedule) continue;
     await db.insert(backupSchedules).values({
       name: item.name,
       type: item.type,
@@ -183,16 +202,7 @@ export async function runBackupScheduler(options?: {
       .where(
         and(
           eq(backupJobs.type, schedule.type),
-          inArray(backupJobs.status, [
-            'QUEUED',
-            'PROCESSING',
-            'DUMPING',
-            'COMPRESSING',
-            'ENCRYPTING',
-            'UPLOADING',
-            'VERIFYING',
-            'CANCEL_REQUESTED',
-          ]),
+          inArray(backupJobs.status, activeStatuses),
           eq(backupJobs.operation, 'BACKUP'),
         ),
       )
@@ -351,8 +361,21 @@ export async function getSchedulerHeartbeat(): Promise<Date | null> {
   }
 }
 
-export async function getSchedules(): Promise<BackupSchedule[]> {
-  return getDb().select().from(backupSchedules).orderBy(backupSchedules.type, desc(backupSchedules.updatedAt));
+export async function getSchedules() {
+  const rows = await getDb()
+    .select({ schedule: backupSchedules, jobStatus: backupJobs.status })
+    .from(backupSchedules)
+    .leftJoin(backupJobs, and(
+      eq(backupJobs.trigger, 'SCHEDULED'),
+      eq(backupJobs.operation, 'BACKUP'),
+      isNull(backupJobs.deletedAt),
+      inArray(backupJobs.status, activeStatuses),
+      sql`${backupJobs.metadata}->>'scheduleId' = ${backupSchedules.id}::text`,
+    ))
+    .orderBy(backupSchedules.type, desc(backupSchedules.updatedAt));
+  return rows.map(({ schedule, jobStatus }) => ({
+    ...schedule, jobStatus, hours: scheduleHours(schedule),
+  }));
 }
 
 export async function getScheduleById(id: string) {
