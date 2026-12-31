@@ -3,6 +3,7 @@ import { TURNSTILE_TOKEN_HEADER } from '@/lib/security/turnstile/config';
 import { buildTurnstileHttpError } from '@/lib/security/turnstile/errors';
 import { resolveProtectedAuthAction } from '@/lib/security/turnstile/protected-auth-actions';
 import { verifyTurnstileToken } from '@/lib/security/turnstile/verify-turnstile';
+import { isAllowedAuthRequest } from '@/lib/auth/origin-policy';
 import { NextRequest, NextResponse } from 'next/server';
 
 /**
@@ -34,6 +35,14 @@ async function enforceTurnstile(request: NextRequest): Promise<NextResponse | nu
 }
 
 async function handleAuth(request: NextRequest) {
+  const environment = process.env.NODE_ENV === 'production' ? 'production' : 'development';
+  if (!isAllowedAuthRequest(request, environment)) {
+    return NextResponse.json(
+      { error: 'Origin autentikasi tidak diizinkan.', code: 'AUTH_ORIGIN_NOT_ALLOWED' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   const turnstileResponse = await enforceTurnstile(request);
   if (turnstileResponse) return turnstileResponse;
 
