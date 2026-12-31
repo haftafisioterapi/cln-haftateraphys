@@ -57,7 +57,7 @@ function useActor(id: string, role: string) {
   actor.unauthenticated = false;
 }
 
-describe('connected clinical workflow on disposable PostgreSQL', () => {
+describe.skipIf(process.env.HAFTA_RUN_DISPOSABLE_PG !== '1')('connected clinical workflow on disposable PostgreSQL', () => {
   let patientId = '';
   let otherPatientId = '';
   let intakeId = '';

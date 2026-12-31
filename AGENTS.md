@@ -199,12 +199,13 @@ Feature belum selesai jika salah satu berikut belum terpenuhi:
 
 Repository lokal dan remote hanya boleh memiliki `develop`, `master`, dan `production`.
 
-- `develop` adalah default branch GitHub dan satu-satunya branch untuk pengembangan, perbaikan, perubahan infrastruktur, pengujian, dan direct commit. PR pengembangan menargetkan `develop`.
-- `master` menyimpan source stabil yang telah disetujui untuk rilis. `production` menyimpan rilis produksi.
+- `develop` adalah default branch GitHub dan satu-satunya branch untuk pengembangan, debugging, perbaikan, UI/UX, keamanan, optimasi, integrasi infrastruktur, pemeliharaan, pengujian aplikasi, dan direct commit. Pengembangan dan verifikasi aplikasi berjalan pada server utama `http://localhost:3000` dengan Neon dan konfigurasi pemilik. Pertahankan GitHub Actions CI dan scheduled backup worker. PR pengembangan menargetkan `develop`.
+- `master` menyimpan source stabil yang telah divalidasi dan disetujui pemilik sebelum rilis. Deployment Vercel untuk `develop`, `master`, dan semua branch lain dinonaktifkan.
+- `production` adalah satu-satunya branch yang boleh dideploy ke Vercel. Pada proyek `cln-haftafisioterapi`, Production Branch wajib `production`. URL aplikasi Vercel dan domain utama Hafta melayani deployment Production dari branch ini. Pertahankan koneksi GitHub, variabel Production, Neon, Cloudflare, Brevo, Sentry, serta konfigurasi autentikasi dan keamanan yang sudah ada.
 - Alur promosi tunggal adalah `develop` → `master` → `production`. Setiap promosi memerlukan persetujuan eksplisit pemilik, Pull Request, dan quality gates. Direct commit ke `master` dan `production` dilarang.
 - Dilarang membuat branch tambahan, termasuk `hotfix/*`, `feature/*`, `fix/*`, `bugfix/*`, `release/*`, branch sementara, branch cadangan, dan branch agent. Dilarang membuat worktree tambahan. Jika suatu tugas memerlukan branch atau worktree tambahan, hentikan operasi Git terkait dan jelaskan hambatannya kepada pemilik.
 - Dilarang force-push, reset destruktif, membuang perubahan lokal, dan menjalankan rebase tanpa persetujuan. `develop`, `master`, dan `production` tidak boleh dihapus.
-- Sebelum membersihkan branch tambahan yang sudah ada, pastikan semua pekerjaan tersimpan, validasi lulus, dan tidak ada PR, deployment, atau workflow aktif yang bergantung padanya. Penghapusan memerlukan persetujuan eksplisit pemilik.
+- Sebelum membersihkan branch tambahan yang sudah ada, pastikan perubahan yang dibutuhkan tersimpan dan sudah dipromosikan melalui `develop` → `master` → `production`. Verifikasi deployment dari `production` aktif di URL aplikasi Vercel dan domain utama, pemeriksaan operasional Production lulus, serta tidak ada PR, workflow, deployment aktif, atau konfigurasi yang bergantung pada branch tersebut. Penghapusan memerlukan persetujuan eksplisit pemilik.
 - Jangan mengklaim pengujian lulus tanpa eksekusi nyata.
 
 Detail operasional ada di `docs/DEVELOPMENT-WORKFLOW.md` §5.
