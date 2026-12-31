@@ -70,6 +70,17 @@ Jangan menurunkan security demi mengikuti UI atau kemudahan implementasi.
 
 Jangan mengganti framework, ORM, database, auth architecture, atau package manager tanpa keputusan eksplisit dari pemilik proyek.
 
+## 4B. Primary development environment
+
+- Aplikasi development utama Hafta berjalan pada `http://localhost:3000` dari repository dan working tree utama.
+- Neon dan connection configuration yang sudah disediakan pemilik merupakan sumber database authoritative untuk development Hafta.
+- Jangan membuat database lokal/alternatif, Neon branch baru, sandbox, private preview, worktree, atau development server tambahan.
+- Jangan menambahkan environment override atau file konfigurasi duplikat yang mengalihkan aplikasi dari database yang dikonfigurasi pemilik.
+- Jika database development berbagi atau menunjuk ke Production, gunakan pemeriksaan read-only secara default. Tindakan tulis, backup, restore, migration, seed, pengiriman email nyata, upload R2, dan scheduler Production memerlukan otorisasi terpisah.
+- Integrasikan perbaikan langsung pada aplikasi dan komponen yang ada; jangan menggandakan service, konfigurasi, atau auth flow.
+- Jangan mengubah authentication, authorization, 2FA, enkripsi, atau credential sebagai workaround pengujian fitur lain; pertahankan konfigurasi pemilik dan alur Neon-backed `localhost:3000`.
+- Jangan mengulang audit yang sudah memiliki bukti; verifikasi hanya perubahan atau blocker yang masih terbuka.
+
 ## 4A. Mobile-first UI rule
 
 All UI development is mobile-first. Base markup/styles MUST be implemented and validated on mobile before tablet/desktop enhancement. Read `docs/MOBILE-FIRST-STRATEGY.md`.
@@ -186,25 +197,55 @@ Feature belum selesai jika salah satu berikut belum terpenuhi:
 
 ## 10. Git branching policy
 
-Repository hanya memiliki tiga branch: `develop`, `master`, `production`.
+Repository lokal dan remote hanya boleh memiliki `develop`, `master`, dan `production`.
 
-- Alur promosi tunggal: `develop -> master -> production`.
-- Default branch repository GitHub adalah `develop`; PR baru wajib mengarah ke `develop`.
-- Pekerjaan harian dan direct commit hanya pada `develop`.
-- Dilarang direct commit ke `master` dan `production`; promosi wajib melalui Pull Request + quality gates.
-- Dilarang membuat branch tambahan (`staging`, `feature/*`, `fix/*`, `hotfix/*`, `docs/*`, `refactor/*`, `release/*`, `chore/*`, dan sejenisnya) tanpa persetujuan eksplisit pemilik proyek.
-- Branch sementara yang disetujui wajib dihapus setelah merge.
-- Dilarang force-push, `git reset --hard`, atau menghapus branch tanpa otorisasi eksplisit.
+- `develop` adalah default branch GitHub dan satu-satunya branch untuk pengembangan, debugging, perbaikan, UI/UX, keamanan, optimasi, integrasi infrastruktur, pemeliharaan, pengujian aplikasi, dan direct commit. Pengembangan dan verifikasi aplikasi berjalan pada server utama `http://localhost:3000` dengan Neon dan konfigurasi pemilik. Pertahankan GitHub Actions CI dan scheduled backup worker. PR pengembangan menargetkan `develop`.
+- `master` menyimpan source stabil yang telah divalidasi dan disetujui pemilik sebelum rilis. Deployment Vercel untuk `develop`, `master`, dan semua branch lain dinonaktifkan.
+- `production` adalah satu-satunya branch yang boleh dideploy ke Vercel. Pada proyek `cln-haftafisioterapi`, Production Branch wajib `production`. URL aplikasi Vercel dan domain utama Hafta melayani deployment Production dari branch ini. Pertahankan koneksi GitHub, variabel Production, Neon, Cloudflare, Brevo, Sentry, serta konfigurasi autentikasi dan keamanan yang sudah ada.
+- Alur promosi tunggal adalah `develop` → `master` → `production`. Setiap promosi memerlukan persetujuan eksplisit pemilik, Pull Request, dan quality gates. Direct commit ke `master` dan `production` dilarang.
+- Dilarang membuat branch tambahan, termasuk `hotfix/*`, `feature/*`, `fix/*`, `bugfix/*`, `release/*`, branch sementara, branch cadangan, dan branch agent. Dilarang membuat worktree tambahan. Jika suatu tugas memerlukan branch atau worktree tambahan, hentikan operasi Git terkait dan jelaskan hambatannya kepada pemilik.
+- Dilarang force-push, reset destruktif, membuang perubahan lokal, dan menjalankan rebase tanpa persetujuan. `develop`, `master`, dan `production` tidak boleh dihapus.
+- Sebelum membersihkan branch tambahan yang sudah ada, pastikan perubahan yang dibutuhkan tersimpan dan sudah dipromosikan melalui `develop` → `master` → `production`. Verifikasi deployment dari `production` aktif di URL aplikasi Vercel dan domain utama, pemeriksaan operasional Production lulus, serta tidak ada PR, workflow, deployment aktif, atau konfigurasi yang bergantung pada branch tersebut. Penghapusan memerlukan persetujuan eksplisit pemilik.
 - Jangan mengklaim pengujian lulus tanpa eksekusi nyata.
 
 Detail operasional ada di `docs/DEVELOPMENT-WORKFLOW.md` §5.
 
+## 11. Pelaporan pekerjaan
+
+- Kegiatan Security Audit dan QA Testing yang ditugaskan secara khusus boleh menghasilkan laporan PDF komprehensif.
+- Untuk implementasi rutin, perbaikan bug, pengembangan fitur, validasi build, dan umpan balik engineering, berikan ringkasan singkat tentang perubahan, hasil verifikasi, dan kendala yang relevan. Jangan membuat laporan PDF secara otomatis untuk pekerjaan tersebut.
+
+## Engineering Efficiency & Repository Hygiene
+
+- Minimize token consumption and unnecessary context exploration.
+- Reuse existing skills, components, utilities, and architecture.
+- Avoid duplicate files, components, services, and documentation.
+- Modify existing files instead of creating redundant replacements.
+- Keep changes focused on the requested scope.
+- Verify references, dependencies, runtime usage, and operational requirements before deleting obsolete files.
+- Preserve active functionality, user changes, security evidence, credentials, migrations, and recovery documentation.
+- Clean up temporary files and generated artifacts created during the task when safe.
+- Do not generate PDF reports, Markdown reports, screenshots, or audit folders for routine development.
+- Generate formal reports only for designated QA Testing, Security Audits, or explicit user requests.
+- Do not duplicate existing instructions or skills.
+- Prefer concise implementation summaries in chat.
+- Never skip necessary validation merely to save tokens.
+- Check available disk space before expensive builds or large artifact generation.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

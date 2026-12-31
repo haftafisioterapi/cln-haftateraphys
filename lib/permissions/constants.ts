@@ -72,6 +72,23 @@ export const PERMISSIONS = {
   CONSENT_WITHDRAW_OWN: 'consent:withdraw-own',
   CONSENT_MANAGE_POLICY: 'consent:manage-policy',
 
+  // Backup & disaster recovery (SUPER_ADMIN governance only)
+  BACKUP_VIEW: 'backup:view',
+  BACKUP_CREATE: 'backup:create',
+  BACKUP_CANCEL: 'backup:cancel',
+  BACKUP_RETRY: 'backup:retry',
+  BACKUP_DOWNLOAD: 'backup:download',
+  BACKUP_VERIFY: 'backup:verify',
+  BACKUP_SCHEDULE_VIEW: 'backup:schedule:view',
+  BACKUP_SCHEDULE_MANAGE: 'backup:schedule:manage',
+  BACKUP_RETENTION_MANAGE: 'backup:retention:manage',
+  BACKUP_DELETE: 'backup:delete',
+  BACKUP_RESTORE_TEST: 'backup:restore:test',
+  BACKUP_RESTORE_REQUEST: 'backup:restore:request',
+  BACKUP_RESTORE_APPROVE: 'backup:restore:approve',
+  BACKUP_RESTORE_PRODUCTION: 'backup:restore:production',
+  BACKUP_AUDIT_VIEW: 'backup:audit:view',
+
   // Administration
   USER_CREATE: 'user:create',
   USER_LIST: 'user:list',

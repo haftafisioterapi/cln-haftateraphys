@@ -1,0 +1,88 @@
+{
+  "runId": "provider-preflight-readonly-2026-12-18-004431-asia-jakarta",
+  "scope": "read-only-provider-candidate-inventory",
+  "generatedAt": "2026-12-18T00:44:31Z",
+  "sourceRepository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+  "branch": "develop",
+  "integratedLocalEvidence": {
+    "runId": "2026-12-18T00-16-38-970Z-9db7f699-11f9-4d67-8ffe-389c8bd68516",
+    "exitCode": 0
+  },
+  "neonConfiguredCandidate": {
+    "target": "ep-cool-fire-biiyxjdj.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-restore-test",
+    "allowlistMatch": true,
+    "authenticatedAtCheckTime": true,
+    "transactionReadOnly": true,
+    "nonSystemRelationCount": 32,
+    "rowDataRead": false,
+    "roleValidUntil": "null-or-unlimited",
+    "providerCredentialExpiry": "UNKNOWN",
+    "organizationOwnership": "UNKNOWN",
+    "projectAndBranchControlPlaneIdentity": "UNKNOWN",
+    "eligibleAsEmptyRestoreTarget": false,
+    "databaseRolePrivileges": {
+      "superuser": false,
+      "createDatabase": true,
+      "createRole": true,
+      "databaseCreate": true,
+      "publicSchemaCreate": true,
+      "tableInsertPrivileges": 31,
+      "tableUpdatePrivileges": 31,
+      "tableDeletePrivileges": 31,
+      "assessment": "TOO_BROAD_FOR_LEAST_PRIVILEGE_PROVIDER_ACCEPTANCE",
+      "tableRowsQueried": false
+    }
+  },
+  "r2ConfiguredCandidate": {
+    "bucket": "haftafisio-restore-test",
+    "targetAllowlistMatch": true,
+    "sigV4ListAuthenticationAtCheckTime": true,
+    "objectCount": 2,
+    "objectKeysRecorded": false,
+    "eligibleAsEmptyRestoreTarget": false,
+    "credentialScope": "UNKNOWN beyond successful LIST on this bucket",
+    "credentialExpiry": "UNKNOWN",
+    "organizationAccountOwnership": "UNKNOWN",
+    "privatePublicControlPlaneSetting": "UNKNOWN",
+    "anonymousBucketHeadStatus": 400,
+    "anonymousHeadIsConclusiveForPrivacy": false
+  },
+  "unconfiguredHistoricalResources": {
+    "neon": [
+      "hafta-emergency-drill",
+      "hafta-offline-recovery",
+      "hafta-cutover-test"
+    ],
+    "r2": [
+      "haftafisio-emergency-source",
+      "haftafisio-emergency-backups",
+      "haftafisio-emergency-candidate",
+      "haftafisio-emergency-drill",
+      "haftafisio-offline-recovery",
+      "haftafisio-cutover-test"
+    ],
+    "status": "UNKNOWN; no provider control-plane connector or CLI is available in this workspace"
+  },
+  "reservedNeonProject": {
+    "name": "hafta-db-documents",
+    "status": "reserved per repository documentation; control-plane status UNKNOWN",
+    "usedAsTarget": false
+  },
+  "operationalDataAccessed": false,
+  "mutationsPerformed": false,
+  "secretsOrObjectKeysRecorded": false,
+  "resourceProvisioningPerformed": false,
+  "historicalEvidence": [
+    {
+      "reference": "RST-T-20261213-7A66D3",
+      "detail": "Historical recovery runbook reports a 31-table restore; current equivalence/eligibility not inferred."
+    },
+    {
+      "reference": "BKP-20261213-BAGTGR",
+      "detail": "Historical read-only manifest/archive checksum and 30-public-table snapshot evidence; equivalence to restored result remains unproven."
+    }
+  ],
+  "operationalResourcesContacted": false,
+  "providerMutationPerformed": false,
+  "currentConfiguredTargetEndpointDiffersFromConfiguredOperationalDb": true
+}

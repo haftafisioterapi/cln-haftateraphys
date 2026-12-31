@@ -61,7 +61,7 @@ export function CopyReferenceButton({
         onClick={() => void handleCopy()}
         className={cn(
           'tap-target inline-flex min-h-8 items-center gap-1.5 rounded-full px-1.5 text-[11px] font-semibold text-muted-foreground transition-colors',
-          'hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35',
+          'hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
           className,
         )}
         aria-label={`Salin referensi insiden ${reference}`}

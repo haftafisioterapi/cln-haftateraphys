@@ -56,3 +56,7 @@ drizzle/meta/
 /playwright-report/
 /blob-report/
 /.playwright/
+
+# R2 migration manifests contain object keys; never commit them.
+/artifacts/r2-migration/manifests/
+/artifacts/r2-migration/document-reference-verification.json

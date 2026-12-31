@@ -46,7 +46,7 @@ export function StandaloneErrorScreen({
         <Link
           href="/"
           aria-label="Hafta Fisioterapi"
-          className="inline-flex rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="inline-flex rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <Image
             src="/images/logos/logos-text.png"

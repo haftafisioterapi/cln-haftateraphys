@@ -1,0 +1,13 @@
+{
+  "name": "hafta-recovery-e2e-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import tsx run.mts"
+  },
+  "dependencies": {
+    "pg": "8.16.3",
+    "s3rver": "3.7.1",
+    "tsx": "4.23.0"
+  }
+}

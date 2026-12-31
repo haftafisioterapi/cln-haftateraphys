@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   CalendarDays,
   ClipboardList,
+  DatabaseBackup,
   FileText,
   LayoutDashboard,
   MoreHorizontal,
@@ -32,6 +33,7 @@ import { NotificationBell, type NotificationView } from '@/components/dashboard/
 import { DashboardClock } from '@/components/dashboard/dashboard-clock';
 import { GlobalSlideOver } from '@/components/ui/global-slide-over';
 import { TopbarAccountMenu } from '@/components/ui/topbar-account-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SessionSecurityGuard } from '@/components/dashboard/session-security-guard';
 import { LogoutConfirmModal } from '@/components/auth/logout-confirm-modal';
 import { PrintPreviewHost } from '@/components/print/print-preview-host';
@@ -100,9 +102,7 @@ function SubmenuTreeList({
                 strokeWidth="1.5"
                 strokeLinecap="round"
               />
-              {!isLast && (
-                <path d="M 10 8 V 40" stroke="currentColor" strokeWidth="1.5" />
-              )}
+              {!isLast && <path d="M 10 8 V 40" stroke="currentColor" strokeWidth="1.5" />}
             </svg>
 
             <Link
@@ -128,10 +128,7 @@ function SubmenuTreeList({
                 ) : null}
                 {isActive ? (
                   <ChevronRight
-                    className={cn(
-                      'h-3.5 w-3.5 shrink-0',
-                      tone === 'dark' ? 'text-white/80' : 'text-foreground',
-                    )}
+                    className={cn('h-3.5 w-3.5 shrink-0', tone === 'dark' ? 'text-white/80' : 'text-foreground')}
                   />
                 ) : null}
               </span>
@@ -231,8 +228,7 @@ export function PatientDashboardShell({
     return null;
   }, [navGroups, pathname]);
 
-  const openGroupId =
-    groupSelection.pathname === pathname ? groupSelection.id : null;
+  const openGroupId = groupSelection.pathname === pathname ? groupSelection.id : null;
   const effectiveOpenGroupId = openGroupId ?? activeParentId;
   const badgeCountFor = (href?: string) => {
     if (!href || !navCounts) return 0;
@@ -264,7 +260,6 @@ export function PatientDashboardShell({
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
-
   return (
     <div className="flex min-h-screen bg-[#FCFCFB]">
       {/* ═══ SIDEBAR (WeStud Dark Theme #181700) ═══ */}
@@ -293,16 +288,16 @@ export function PatientDashboardShell({
         <div
           className={cn(
             'flex h-[68px] shrink-0 items-center border-b border-stone-800/80',
-            collapsed ? 'justify-center px-2' : 'justify-center px-2 md:justify-between md:px-6'
+            collapsed ? 'justify-center px-2' : 'justify-center px-2 md:justify-between md:px-6',
           )}
         >
           <Link href="/dashboard" className="flex min-w-0 items-center gap-3" title="Hafta Fisioterapi">
             <Image
-              src="/images/logos/logos.png"
+              src="/images/logos/hafta-ring.png"
               alt="Hafta Fisioterapi"
               width={40}
               height={40}
-              className="h-10 w-10 shrink-0 object-contain brightness-0 invert"
+              className="h-10 w-10 shrink-0 object-contain"
               priority
             />
             <div className={cn('min-w-0 flex-col', collapsed ? 'hidden' : 'hidden md:flex')}>
@@ -334,9 +329,7 @@ export function PatientDashboardShell({
                     {group.label}
                   </p>
                 )}
-                {collapsed && groupIndex > 0 && (
-                  <div className="mx-auto mb-2 h-px w-6 bg-stone-800" />
-                )}
+                {collapsed && groupIndex > 0 && <div className="mx-auto mb-2 h-px w-6 bg-stone-800" />}
 
                 <ul className="space-y-1">
                   {visibleItems.map((item) => {
@@ -347,13 +340,8 @@ export function PatientDashboardShell({
                       : children.some((child) => child.href && isActive(child.href));
                     const badge = item.href
                       ? badgeCountFor(item.href)
-                      : children.reduce(
-                          (total, child) => total + (child.href ? badgeCountFor(child.href) : 0),
-                          0,
-                        );
-                    const hasActiveChild = children.some(
-                      (child) => child.href === pathname,
-                    );
+                      : children.reduce((total, child) => total + (child.href ? badgeCountFor(child.href) : 0), 0);
+                    const hasActiveChild = children.some((child) => child.href === pathname);
                     const open = effectiveOpenGroupId === key;
 
                     if (children.length > 0) {
@@ -404,14 +392,10 @@ export function PatientDashboardShell({
                               <item.icon
                                 className={cn(
                                   'h-4.5 w-4.5 shrink-0',
-                                  open || hasActiveChild
-                                    ? 'text-[var(--hafta-org-100)]'
-                                    : 'text-current',
+                                  open || hasActiveChild ? 'text-[var(--hafta-org-100)]' : 'text-current',
                                 )}
                               />
-                              {!collapsed && (
-                                <span className="truncate leading-none">{item.label}</span>
-                              )}
+                              {!collapsed && <span className="truncate leading-none">{item.label}</span>}
                             </div>
                             {!collapsed && (
                               <div className="flex shrink-0 items-center gap-1.5">
@@ -444,10 +428,10 @@ export function PatientDashboardShell({
                                   items={children
                                     .filter((child) => child.href)
                                     .map((child) => ({
-                                  label: child.label,
-                                  href: child.href!,
-                                  badge: badgeCountFor(child.href),
-                                }))}
+                                      label: child.label,
+                                      href: child.href!,
+                                      badge: badgeCountFor(child.href),
+                                    }))}
                                   pathname={pathname}
                                   onNavigate={() => {
                                     setCollapsedOverride(null);
@@ -457,12 +441,9 @@ export function PatientDashboardShell({
                             ) : null}
                           </AnimatePresence>
 
-                          {/* Collapsed Mode: Floating Label + Tree Card */}
-                          {collapsed && hoveredGroupId === key && (
-                            <div className="absolute left-[calc(100%+8px)] top-1/2 z-[80] -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#2E2D1D] bg-sidebar px-3 py-1 text-xs font-bold text-white shadow-lg">
-                              {item.label}
-                            </div>
-                          )}
+                          {/* Collapsed mode: panel submenu mengambang (bukan
+                              tooltip) sudah menampilkan nama grup, jadi tidak
+                              ada label hover duplikat. */}
                           <AnimatePresence>
                             {collapsed && hoveredGroupId === key ? (
                               <motion.div
@@ -480,10 +461,10 @@ export function PatientDashboardShell({
                                   items={children
                                     .filter((child) => child.href)
                                     .map((child) => ({
-                                  label: child.label,
-                                  href: child.href!,
-                                  badge: badgeCountFor(child.href),
-                                }))}
+                                      label: child.label,
+                                      href: child.href!,
+                                      badge: badgeCountFor(child.href),
+                                    }))}
                                   pathname={pathname}
                                   onNavigate={() => setHoveredGroupId(null)}
                                 />
@@ -495,37 +476,50 @@ export function PatientDashboardShell({
                     }
 
                     return (
-                      <li
-                        key={key}
-                        className="relative"
-                        onMouseEnter={() => collapsed && setHoveredGroupId(key)}
-                        onMouseLeave={() => collapsed && setHoveredGroupId(null)}
-                      >
-                        <Link
-                          href={item.href ?? '#'}
-                          data-tour={navTourTarget(item.href)}
-                          className={cn(
-                            'group flex items-center justify-between text-xs font-semibold transition-all duration-150',
-                            collapsed
-                              ? 'w-11 h-11 mx-auto justify-center rounded-xl p-0'
-                              : cn('min-h-11 px-3 py-2.5 rounded-xl', badge > 0 && 'pr-10'),
-                            active
-                              ? 'bg-[var(--hafta-800)] text-[var(--hafta-50)] font-bold ring-1 ring-[var(--hafta-800)]'
-                              : 'text-white/60 hover:bg-[var(--hafta-800)] hover:text-[var(--hafta-50)]'
-                          )}
-                        >
-                          <div className={cn('flex min-w-0 items-center gap-3', collapsed ? 'w-full justify-center' : 'justify-center md:justify-start')}>
-                            <item.icon
-                              className={cn(
-                                'h-4.5 w-4.5 shrink-0 transition-colors',
-                                active ? 'text-[var(--hafta-300)]' : 'text-white/55 group-hover:text-white/85'
-                              )}
-                            />
-                            {!collapsed && (
-                              <span className="hidden truncate leading-none md:inline">{item.label}</span>
-                            )}
-                          </div>
-                        </Link>
+                      <li key={key} className="relative">
+                        {/* Label sidebar collapsed memakai Tooltip global — bukan
+                            panel hover buatan sendiri. `disabled` saat sidebar
+                            terbuka agar tidak ada tooltip ganda. */}
+                        <Tooltip disabled={!collapsed}>
+                          <TooltipTrigger
+                            render={
+                              <Link
+                                href={item.href ?? '#'}
+                                aria-label={item.label}
+                                data-tour={navTourTarget(item.href)}
+                                className={cn(
+                                  'group flex items-center justify-between text-xs font-semibold transition-all duration-150',
+                                  collapsed
+                                    ? 'w-11 h-11 mx-auto justify-center rounded-xl p-0'
+                                    : cn('min-h-11 px-3 py-2.5 rounded-xl', badge > 0 && 'pr-10'),
+                                  active
+                                    ? 'bg-[var(--hafta-800)] text-[var(--hafta-50)] font-bold ring-1 ring-[var(--hafta-800)]'
+                                    : 'text-white/60 hover:bg-[var(--hafta-800)] hover:text-[var(--hafta-50)]',
+                                )}
+                              >
+                                <div
+                                  className={cn(
+                                    'flex min-w-0 items-center gap-3',
+                                    collapsed ? 'w-full justify-center' : 'justify-center md:justify-start',
+                                  )}
+                                >
+                                  <item.icon
+                                    className={cn(
+                                      'h-4.5 w-4.5 shrink-0 transition-colors',
+                                      active ? 'text-[var(--hafta-300)]' : 'text-white/55 group-hover:text-white/85',
+                                    )}
+                                  />
+                                  {!collapsed && (
+                                    <span className="hidden truncate leading-none md:inline">{item.label}</span>
+                                  )}
+                                </div>
+                              </Link>
+                            }
+                          />
+                          <TooltipContent side="right" sideOffset={10}>
+                            {item.label}
+                          </TooltipContent>
+                        </Tooltip>
 
                         {badge > 0 ? (
                           <span
@@ -549,13 +543,6 @@ export function PatientDashboardShell({
                             {badge > 99 ? '99+' : badge}
                           </span>
                         ) : null}
-
-                        {/* Collapsed Mode Popover */}
-                        {collapsed && hoveredGroupId === key && (
-                          <div className="absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-xl border border-stone-800 bg-sidebar px-3 py-2 text-xs font-bold text-white shadow-2xl animate-in fade-in-50 duration-150">
-                            <span>{item.label}</span>
-                          </div>
-                        )}
                       </li>
                     );
                   })}
@@ -573,37 +560,42 @@ export function PatientDashboardShell({
             title={userName || 'Profil'}
             className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-stone-800 text-xs font-bold text-[var(--hafta-org-100)] transition-all hover:ring-2 hover:ring-[var(--hafta-org-100)] cursor-pointer md:hidden"
           >
-              {liveAvatar ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={liveAvatar} alt="Avatar" className="h-full w-full rounded-full object-cover" />
-              ) : (
-                userName?.[0]?.toUpperCase() ?? 'P'
-              )}
+            {liveAvatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={liveAvatar} alt="Avatar" className="h-full w-full rounded-full object-cover" />
+            ) : (
+              (userName?.[0]?.toUpperCase() ?? 'P')
+            )}
           </button>
-          <div className={cn('items-center justify-between gap-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/90 p-2.5', collapsed ? 'hidden' : 'hidden md:flex')}>
-              <Link href="/dashboard/profile" className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-90">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--hafta-org-100)] text-xs font-bold text-foreground">
-                  {liveAvatar ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={liveAvatar} alt="Avatar" className="h-full w-full object-cover" />
-                  ) : (
-                    userName?.[0]?.toUpperCase() ?? 'P'
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-white leading-tight">{userName || 'Pasien'}</p>
-                  <p className="truncate font-mono text-[10px] text-white/60 mt-0.5">{getRoleLabel(role)}</p>
-                </div>
-              </Link>
+          <div
+            className={cn(
+              'items-center justify-between gap-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/90 p-2.5',
+              collapsed ? 'hidden' : 'hidden md:flex',
+            )}
+          >
+            <Link href="/dashboard/profile" className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-90">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--hafta-org-100)] text-xs font-bold text-foreground">
+                {liveAvatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={liveAvatar} alt="Avatar" className="h-full w-full object-cover" />
+                ) : (
+                  (userName?.[0]?.toUpperCase() ?? 'P')
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-white leading-tight">{userName || 'Pasien'}</p>
+                <p className="truncate font-mono text-[10px] text-white/60 mt-0.5">{getRoleLabel(role)}</p>
+              </div>
+            </Link>
 
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Keluar akun"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-stone-800 hover:text-red-400 transition-colors cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar akun"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-stone-800 hover:text-red-400 transition-colors cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </aside>
@@ -612,7 +604,7 @@ export function PatientDashboardShell({
       <div
         className={cn(
           'flex min-w-0 flex-1 flex-col transition-all duration-300 ease-in-out',
-          collapsed ? 'md:pl-[68px]' : 'md:pl-[248px]'
+          collapsed ? 'md:pl-[68px]' : 'md:pl-[248px]',
         )}
       >
         {/* Top header */}
@@ -636,7 +628,7 @@ export function PatientDashboardShell({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={liveAvatar} alt="Avatar" className="h-full w-full object-cover" />
                 ) : (
-                  userName?.[0]?.toUpperCase() ?? 'P'
+                  (userName?.[0]?.toUpperCase() ?? 'P')
                 )}
               </span>
               <span className="min-w-0">
@@ -648,7 +640,6 @@ export function PatientDashboardShell({
                 </span>
               </span>
             </Link>
-
 
             <div className="ml-auto flex shrink-0 items-center gap-2.5">
               <NotificationBell
@@ -678,7 +669,6 @@ export function PatientDashboardShell({
                 />
               </div>
             </div>
-
           </div>
         </header>
 
@@ -694,7 +684,7 @@ export function PatientDashboardShell({
                 type="button"
                 aria-label="Kembali ke halaman sebelumnya"
                 onClick={() => router.back()}
-                className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-[var(--hafta-50)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Kembali
@@ -728,17 +718,22 @@ export function PatientDashboardShell({
                 { href: '/dashboard/progress', label: 'Progres', icon: TrendingUp },
                 { href: '/dashboard/history', label: 'Catatan', icon: FileText },
               ]
-            : [
-                { href: '/dashboard', label: 'Beranda', icon: LayoutDashboard },
-                { href: '/dashboard/appointments', label: 'Jadwal', icon: CalendarDays },
-                { href: '/dashboard/patients', label: 'Pasien', icon: Users },
-                { href: '/dashboard/intake', label: 'Intake', icon: ClipboardList },
-              ]
+            : role === 'SUPER_ADMIN'
+              ? [
+                  { href: '/dashboard', label: 'Beranda', icon: LayoutDashboard },
+                  { href: '/dashboard/users', label: 'Pengguna', icon: Users },
+                  { href: '/dashboard/audit-logs', label: 'Audit', icon: FileText },
+                  { href: '/dashboard/backup-recovery', label: 'Backup', icon: DatabaseBackup },
+                ]
+              : [
+                  { href: '/dashboard', label: 'Beranda', icon: LayoutDashboard },
+                  { href: '/dashboard/appointments', label: 'Jadwal', icon: CalendarDays },
+                  { href: '/dashboard/patients', label: 'Pasien', icon: Users },
+                  { href: '/dashboard/intake', label: 'Intake', icon: ClipboardList },
+                ]
           ).map(({ href, label, icon: Icon }) => {
             const active =
-              href === '/dashboard'
-                ? pathname === '/dashboard'
-                : pathname === href || pathname.startsWith(`${href}/`);
+              href === '/dashboard' ? pathname === '/dashboard' : pathname === href || pathname.startsWith(`${href}/`);
             const badge = badgeCountFor(href);
             return (
               <Link
@@ -767,9 +762,7 @@ export function PatientDashboardShell({
                 <span
                   className={cn(
                     'text-[10px] transition-colors',
-                    active
-                      ? 'font-bold text-[var(--hafta-org-100)]'
-                      : 'font-semibold text-white/60',
+                    active ? 'font-bold text-[var(--hafta-org-100)]' : 'font-semibold text-white/60',
                   )}
                 >
                   {label}
@@ -813,16 +806,12 @@ export function PatientDashboardShell({
             <span
               className={cn(
                 'text-[10px] transition-colors',
-                moreOpen
-                  ? 'font-bold text-[var(--hafta-org-100)]'
-                  : 'font-semibold text-white/60',
+                moreOpen ? 'font-bold text-[var(--hafta-org-100)]' : 'font-semibold text-white/60',
               )}
             >
               Menu
             </span>
-            {mobileMenuBadge > 0 ? (
-              <span className="sr-only">, {mobileMenuBadge} draft rekam medis</span>
-            ) : null}
+            {mobileMenuBadge > 0 ? <span className="sr-only">, {mobileMenuBadge} draft rekam medis</span> : null}
           </button>
         </div>
       </nav>
@@ -863,97 +852,91 @@ export function PatientDashboardShell({
           {navGroups
             .filter((group) => group.items.length > 0)
             .map((group) => (
-            <div key={group.label} data-tour={NAV_GROUP_TOUR_TARGETS[group.label]}>
-              <p className="px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-white/60">
-                {group.label}
-              </p>
-              <ul className="mt-1.5 space-y-1.5">
-                {group.items.map((item) => {
-                  const children = item.children ?? [];
-                  if (children.length > 0) {
-                    const key = item.href ?? item.label;
-                    const open = mobileOpenId === key;
+              <div key={group.label} data-tour={NAV_GROUP_TOUR_TARGETS[group.label]}>
+                <p className="px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-white/60">
+                  {group.label}
+                </p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {group.items.map((item) => {
+                    const children = item.children ?? [];
+                    if (children.length > 0) {
+                      const key = item.href ?? item.label;
+                      const open = mobileOpenId === key;
+                      return (
+                        <li key={key} data-tour={NAV_ITEM_TOUR_TARGETS[item.label]}>
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() => setMobileOpenId(open ? null : key)}
+                            className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-[var(--hafta-50)]"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hafta-surface-soft)] text-foreground">
+                              <item.icon className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">{item.label}</span>
+                            {open ? (
+                              <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            )}
+                          </button>
+                          <AnimatePresence initial={false}>
+                            {open ? (
+                              <motion.div
+                                key={`mobile-submenu-${key}`}
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{ duration: 0.18, ease: 'easeOut' }}
+                                className="overflow-hidden"
+                              >
+                                <SubmenuTreeList
+                                  items={children
+                                    .filter((child) => child.href)
+                                    .map((child) => ({
+                                      label: child.label,
+                                      href: child.href!,
+                                      badge: badgeCountFor(child.href),
+                                    }))}
+                                  pathname={pathname}
+                                  onNavigate={() => setMoreOpen(false)}
+                                  tone="light"
+                                />
+                              </motion.div>
+                            ) : null}
+                          </AnimatePresence>
+                        </li>
+                      );
+                    }
+
+                    const badge = badgeCountFor(item.href);
                     return (
-                      <li key={key} data-tour={NAV_ITEM_TOUR_TARGETS[item.label]}>
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          onClick={() => setMobileOpenId(open ? null : key)}
+                      <li key={item.href ?? item.label}>
+                        <Link
+                          href={item.href ?? '#'}
+                          data-tour={navTourTarget(item.href)}
+                          onClick={() => setMoreOpen(false)}
                           className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-[var(--hafta-50)]"
                         >
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hafta-surface-soft)] text-foreground">
                             <item.icon className="h-4 w-4" />
                           </span>
-                          <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                            {item.label}
-                          </span>
-                          {open ? (
-                            <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          )}
-                        </button>
-                        <AnimatePresence initial={false}>
-                          {open ? (
-                            <motion.div
-                              key={`mobile-submenu-${key}`}
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: 'auto', opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.18, ease: 'easeOut' }}
-                              className="overflow-hidden"
-                            >
-                              <SubmenuTreeList
-                                items={children
-                                  .filter((child) => child.href)
-                                  .map((child) => ({
-                                  label: child.label,
-                                  href: child.href!,
-                                  badge: badgeCountFor(child.href),
-                                }))}
-                                pathname={pathname}
-                                onNavigate={() => setMoreOpen(false)}
-                                tone="light"
-                              />
-                            </motion.div>
+                          <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">{item.label}</span>
+                          {badge > 0 ? (
+                            <span className="rounded-full bg-[var(--hafta-org-100)] px-2 py-0.5 text-[11px] font-extrabold text-foreground">
+                              {badge > 99 ? '99+' : badge}
+                            </span>
                           ) : null}
-                        </AnimatePresence>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
+                        </Link>
                       </li>
                     );
-                  }
-
-                  const badge = badgeCountFor(item.href);
-                  return (
-                    <li key={item.href ?? item.label}>
-                      <Link
-                        href={item.href ?? '#'}
-                        data-tour={navTourTarget(item.href)}
-                        onClick={() => setMoreOpen(false)}
-                        className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-[var(--hafta-50)]"
-                      >
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hafta-surface-soft)] text-foreground">
-                          <item.icon className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                          {item.label}
-                        </span>
-                        {badge > 0 ? (
-                          <span className="rounded-full bg-[var(--hafta-org-100)] px-2 py-0.5 text-[11px] font-extrabold text-foreground">
-                            {badge > 99 ? '99+' : badge}
-                          </span>
-                        ) : null}
-                        <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+                  })}
+                </ul>
+              </div>
+            ))}
           <div>
-            <p className="px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-white/60">
-              Lainnya
-            </p>
+            <p className="px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-white/60">Lainnya</p>
             <ul className="mt-1.5 space-y-1.5">
               <li>
                 <Link
@@ -964,9 +947,7 @@ export function PatientDashboardShell({
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--hafta-surface-soft)] text-foreground">
                     <Bell className="h-4 w-4" />
                   </span>
-                  <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-                    Notifikasi
-                  </span>
+                  <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">Notifikasi</span>
                   {unreadCount > 0 ? (
                     <span className="rounded-full bg-[var(--hafta-org-100)] px-2 py-0.5 text-[11px] font-extrabold text-foreground">
                       {unreadCount > 99 ? '99+' : unreadCount}

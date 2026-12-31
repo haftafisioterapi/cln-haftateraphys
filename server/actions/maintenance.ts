@@ -7,7 +7,8 @@ import { appSettings } from '@/db/schema';
 import { requireSession } from '@/lib/auth/require-session';
 import { createAuditLog } from '@/lib/audit';
 import { hasPermission, PERMISSIONS } from '@/lib/permissions';
-import { invalidateMaintenanceCache, parseMaintenanceDate } from '@/lib/maintenance';
+import { invalidateMaintenanceCache } from '@/lib/maintenance';
+import { jakartaWallClockToIso } from '@/lib/maintenance-time';
 
 const maintenanceSchema = z.object({
   enabled: z.enum(['true', 'false']),
@@ -17,7 +18,7 @@ const maintenanceSchema = z.object({
     .string()
     .trim()
     .max(40)
-    .refine((value) => value === '' || parseMaintenanceDate(value) !== null, {
+    .refine((value) => value === '' || jakartaWallClockToIso(value) !== null, {
       message: 'Format waktu selesai tidak valid.',
     }),
 });
@@ -39,7 +40,7 @@ export async function saveMaintenanceSettings(input: unknown): Promise<SaveMaint
     maintenance_mode: parsed.data.enabled,
     maintenance_title: parsed.data.title,
     maintenance_message: parsed.data.message,
-    maintenance_until: parsed.data.until ? new Date(parsed.data.until).toISOString() : '',
+    maintenance_until: parsed.data.until ? (jakartaWallClockToIso(parsed.data.until) ?? '') : '',
   };
 
   const db = getDb();

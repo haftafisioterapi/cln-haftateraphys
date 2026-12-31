@@ -1,0 +1,74 @@
+{
+  "runId": "provider-phase73-authenticated-recovery-continuation-2026-12-18T1129Z",
+  "recordedAtUtc": "2026-12-18T11:29:05Z",
+  "scope": "continuation from preserved application-ready restore/quarantine; no reset, overwrite, release or cutover",
+  "source": {
+    "repository": "cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeTrackedDiffSha256": "7400ebd7ad5e34da6d01e1e13505c7ea896d389e456b85e540f18429296dcec8",
+    "pnpmLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "preserved": {
+    "backupId": "BKP-20261218-M6K8DY",
+    "restoreId": "a1bd5ef0-5663-45ca-b871-7209d5b30dff",
+    "quarantine": "ACTIVE/RECONCILED generation 3 (last verified; no mutation this run)",
+    "sourceReaderAclOwnerAuthorization": "approved exact branch-local ACL plan; not executed"
+  },
+  "acl": {
+    "execution": "BLOCKED",
+    "reason": "no current authorized source administrator session; synthetic source hostname DNS failed before connection; obsolete source profile not used",
+    "managedRolesOrMembershipsChanged": false,
+    "rollbackPlanDocumented": true
+  },
+  "appSettingsRead": {
+    "result": "BLOCKED_BEFORE_AUTHENTICATION",
+    "targetProfile": "explicit BACKUP_TEST_DATABASE_URL only",
+    "sanitizedError": "could not translate exact Neon host to address; no operational fallback"
+  },
+  "browser": {
+    "runtime": "isolated target-bound, loopback port 3015 only; stopped after diagnostic",
+    "login": "NOT_SUBMITTED",
+    "betterAuthRequest": false,
+    "sessionCreated": false,
+    "turnstile": "BLOCKED: dynamically assigned challenges.cloudflare.com hostname returned ERR_NAME_NOT_RESOLVED; submit remained disabled",
+    "otpOrRecoveryAction": false,
+    "authenticatedDocuments": "NOT_EXECUTED",
+    "quarantineUiOrMutation": "NOT_EXECUTED"
+  },
+  "databaseDiscrepancies": {
+    "notificationRows": "two source-only notifications linked to one post-recovery-point backup completion job and two distinct Super Admin recipients; sanitized linkage verified",
+    "appSettings": "four target-only rows remain timestamp-aligned to recovery lifecycle; semantic fields not available because host DNS failed",
+    "crossStoreAtomic": false
+  },
+  "recoveryPoint": {
+    "capturedAtUtc": "2026-12-18T09:11:20.928Z",
+    "observedAtUtc": "2026-12-18T11:29:05Z",
+    "ageMinutes": 137.7,
+    "plannedRpoHours": 6,
+    "releaseBoundaryUtc": "2026-12-18T15:11:20.928Z",
+    "recheckAtReleaseRequired": true
+  },
+  "staleException": {
+    "implementationContract": "can bind just-in-time exception to existing restore without another restore if authentic point purpose is emergency and all existing markers/generation/target binding match",
+    "actualTargetBindingRechecked": false,
+    "executed": false
+  },
+  "writerContainment": {
+    "status": "NOT_READY",
+    "sourceCredentialReset": false,
+    "sourceR2WritersRevoked": false,
+    "schedulerState": "UNKNOWN",
+    "sourceFingerprintQuietInterval": false
+  },
+  "operations": {
+    "sourceOrTargetDbMutation": false,
+    "r2WriteOrDelete": false,
+    "restoreRepeated": false,
+    "quarantineReleased": false,
+    "cutoverOrRollback": false,
+    "emailDispatched": false,
+    "activeEnvironmentChanged": false,
+    "ports3000or3001Touched": false
+  }
+}

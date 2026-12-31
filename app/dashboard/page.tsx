@@ -19,6 +19,7 @@ import { TherapistMonthCalendar } from '@/components/dashboard/therapist/therapi
 import { DesktopOnly } from '@/components/dashboard/desktop-only';
 import { NewAppointmentButton } from '@/components/dashboard/appointments/new-appointment-button';
 import { SessionSchedule } from '@/components/dashboard/session-schedule';
+import { SuperadminDashboardHome } from '@/components/dashboard/superadmin/superadmin-dashboard';
 import Link from 'next/link';
 import { Activity, CalendarClock, CalendarDays, CalendarPlus, ChevronRight, ClipboardCheck, Clock3, FilePenLine, Users } from 'lucide-react';
 
@@ -68,6 +69,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     );
   }
 
+  // Beranda Superadmin adalah System Control Center, bukan dashboard klinis.
+  // Komposisi ADMIN/THERAPIST/STAFF di bawah tidak berubah (AC-R08).
+  if (role === 'SUPER_ADMIN') {
+    return <SuperadminDashboardHome userName={session.user.name ?? ''} />;
+  }
+
   const { month } = await searchParams;
   const currentMonth = new Date();
   const monthStr = /^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? '')
@@ -76,7 +83,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const currentYear = new Date().getFullYear();
   const isTherapist = role === 'THERAPIST';
-  const showCharts = role === 'SUPER_ADMIN' || role === 'ADMIN' || isTherapist;
+  const showCharts = role === 'ADMIN' || isTherapist;
   const canCreateAppt = hasPermission(role, PERMISSIONS.APPOINTMENT_CREATE);
   const canCompleteAppt = hasPermission(role, PERMISSIONS.APPOINTMENT_COMPLETE);
   const canReviewIntake = hasPermission(role, PERMISSIONS.INTAKE_READ);

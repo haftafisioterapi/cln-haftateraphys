@@ -1,8 +1,21 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "production": true
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/appointment-reminders",
       "schedule": "0 1 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "app/api/backup/worker/route.ts": {
+      "maxDuration": 300,
+      "regions": ["sin1"]
+    }
+  }
 }

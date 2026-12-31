@@ -1,0 +1,41 @@
+{
+  "generatedAt": "2026-12-17T10:30:25.196Z",
+  "harness": "scripts/recovery-e2e/run.mts",
+  "results": [
+    {
+      "name": "local-postgresql-actual",
+      "result": "PASS",
+      "detail": "Disposable PostgreSQL started on loopback; source migrated; candidate empty; migration summary=41:30."
+    },
+    {
+      "name": "isolated-node-pg-driver",
+      "result": "PASS",
+      "detail": "Isolated node-postgres connection reaches only the disposable source identity."
+    },
+    {
+      "name": "local-s3-http-runtime",
+      "result": "PASS",
+      "detail": "S3 SDK HTTP operations and object fidelity passed for 67 bytes; temporary object deleted."
+    },
+    {
+      "name": "local-storage-authentication",
+      "result": "PROVIDER_REQUIRED",
+      "detail": "S3rver 3.7.1 accepts a wrong SigV4 secret because its source explicitly leaves SigV4 calculation unimplemented; no auth-pass is claimed."
+    },
+    {
+      "name": "actual-next-runtime-health",
+      "result": "PASS",
+      "detail": "Isolated Next.js HTTP health 200 on port 32000; runtime project had no application .env."
+    },
+    {
+      "name": "synthetic-email-verification-official-better-auth",
+      "result": "PASS",
+      "detail": "Synthetic signed verification link was accepted by the official Better Auth endpoint; no email was dispatched."
+    },
+    {
+      "name": "connected-clinical-workflow-disposable-postgresql",
+      "result": "PASS",
+      "detail": "Official server actions and read services executed against the migrated disposable PostgreSQL; registration-backed intake, consent, assignment, appointment reschedule/completion, clinical assessment/progress, treatment plan, home program, document upload/download and persisted readback passed with role denial checks."
+    }
+  ]
+}

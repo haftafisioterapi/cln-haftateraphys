@@ -27,7 +27,7 @@ export function TopNavbar({ userName }: { userName: string }) {
       {/* ── brand ── */}
       <Link
         href="/"
-        className="flex shrink-0 items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+        className="flex shrink-0 items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
       >
         <span
           aria-hidden="true"
@@ -66,21 +66,21 @@ export function TopNavbar({ userName }: { userName: string }) {
         <Link
           href="/dashboard"
           aria-label="Pencarian"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <Search className="h-4 w-4" />
         </Link>
         <Link
           href="/dashboard/notifications"
           aria-label="Pesan"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <MessageCircle className="h-4 w-4" />
         </Link>
         <Link
           href="/dashboard/notifications"
           aria-label="Notifikasi"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
         >
           <Bell className="h-4 w-4" />
         </Link>

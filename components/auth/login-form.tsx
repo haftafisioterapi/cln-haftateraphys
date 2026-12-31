@@ -1,13 +1,19 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Info, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { Label } from '@/components/ui/label';
+import { OtpInput } from '@/components/ui/otp-input';
+import { setAuthShellMfaActive } from '@/components/auth/auth-shell';
 import { PasswordField } from '@/components/auth/password-field';
 import { AuthAlert, FieldError } from '@/components/auth/auth-alert';
+import { TurnstileWidget, useTurnstile } from '@/components/security/turnstile';
 import { authClient, signIn } from '@/lib/auth/client';
+import { TURNSTILE_TOKEN_HEADER } from '@/lib/security/turnstile/config';
+import { getTurnstileClientMessage } from '@/lib/security/turnstile/errors';
+import { TURNSTILE_ACTIONS } from '@/lib/security/turnstile/types';
 import { cn } from '@/lib/utils';
 
 type FieldErrors = {
@@ -26,6 +32,10 @@ type LoginFormProps = {
 export function LoginForm({ reason }: LoginFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
+  const verificationSubmittingRef = useRef(false);
+  const turnstile = useTurnstile({ action: TURNSTILE_ACTIONS.login });
+  const turnstileReady = turnstile.status === 'verified' && Boolean(turnstile.token);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   // `null` berarti pengguna belum menyentuh field; selama itu email tersimpan
@@ -83,6 +93,7 @@ export function LoginForm({ reason }: LoginFormProps) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setGeneralError(null);
 
     const formData = new FormData(e.currentTarget);
@@ -110,16 +121,38 @@ export function LoginForm({ reason }: LoginFormProps) {
 
     setFieldErrors({});
 
+    if (!turnstile.token) {
+      setGeneralError(
+        turnstile.status === 'error'
+          ? 'Verifikasi keamanan belum dapat dilakukan. Silakan coba kembali.'
+          : 'Verifikasi keamanan sedang berlangsung. Tunggu sebentar, lalu coba lagi.',
+      );
+      if (turnstile.status === 'error') turnstile.retry();
+      return;
+    }
+
+    const turnstileToken = turnstile.token;
+    submittingRef.current = true;
+
     startTransition(async () => {
       try {
         const result = await signIn.email({
           email: submittedEmail,
           password,
           callbackURL: '/dashboard',
+          fetchOptions: {
+            headers: { [TURNSTILE_TOKEN_HEADER]: turnstileToken },
+          },
         });
 
         if (result?.error) {
           const errData = result.error as { message?: string; code?: string; status?: number };
+
+          const turnstileMessage = getTurnstileClientMessage(errData?.code);
+          if (turnstileMessage) {
+            setGeneralError(turnstileMessage);
+            return;
+          }
 
           if (errData?.status === 429 || errData?.code === 'RATE_LIMIT_EXCEEDED') {
             setGeneralError('Terlalu banyak percobaan masuk. Tunggu sebentar, lalu coba lagi.');
@@ -134,9 +167,7 @@ export function LoginForm({ reason }: LoginFormProps) {
           }
 
           if (errData?.code === 'ACCOUNT_SUSPENDED') {
-            setGeneralError(
-              'Akun Anda sedang ditangguhkan. Hubungi admin Hafta untuk informasi lebih lanjut.',
-            );
+            setGeneralError('Akun Anda sedang ditangguhkan. Hubungi admin Hafta untuk informasi lebih lanjut.');
             return;
           }
 
@@ -147,6 +178,7 @@ export function LoginForm({ reason }: LoginFormProps) {
         }
 
         if ((result.data as { twoFactorRedirect?: boolean } | undefined)?.twoFactorRedirect) {
+          setAuthShellMfaActive(true);
           setTwoFactorRequired(true);
           return;
         }
@@ -155,108 +187,194 @@ export function LoginForm({ reason }: LoginFormProps) {
         router.push('/dashboard');
         router.refresh();
       } catch {
-        setGeneralError(
-          'Kami tidak dapat menghubungkan ke server saat ini. Periksa koneksi Anda lalu coba lagi.',
-        );
+        setGeneralError('Kami tidak dapat menghubungkan ke server saat ini. Periksa koneksi Anda lalu coba lagi.');
+      } finally {
+        submittingRef.current = false;
+        // Token Turnstile bersifat single-use. Selalu minta token baru agar
+        // percobaan berikutnya (termasuk setelah kredensial salah) tidak
+        // mengirim token yang sudah terpakai.
+        turnstile.reset();
       }
     });
   }
 
   function verifyTwoFactor(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (verificationSubmittingRef.current || isPending) return;
+    if (!useBackupCode && !/^\d{6}$/.test(twoFactorCode)) {
+      setGeneralError('Masukkan 6 digit kode verifikasi.');
+      return;
+    }
+    if (useBackupCode && !twoFactorCode.trim()) {
+      setGeneralError('Masukkan kode cadangan.');
+      return;
+    }
+    verificationSubmittingRef.current = true;
+    const submittedCode = twoFactorCode.trim();
+    setTwoFactorCode('');
     startTransition(async () => {
-      const result = useBackupCode
-        ? await authClient.twoFactor.verifyBackupCode({ code: twoFactorCode.trim() })
-        : await authClient.twoFactor.verifyTotp({ code: twoFactorCode.trim() });
+      try {
+        const result = useBackupCode
+          ? await authClient.twoFactor.verifyBackupCode({ code: submittedCode })
+          : await authClient.twoFactor.verifyTotp({ code: submittedCode });
 
-      if (result.error) {
-        setGeneralError(result.error.message ?? 'Kode verifikasi tidak valid.');
-        return;
+        if (result.error) {
+          setGeneralError(
+            useBackupCode
+              ? 'Kode cadangan tidak valid atau tidak dapat digunakan.'
+              : 'Kode verifikasi tidak valid. Periksa kembali kode Anda.',
+          );
+          return;
+        }
+
+        router.push('/dashboard');
+        router.refresh();
+      } catch {
+        setGeneralError('Koneksi mengalami kendala. Silakan coba kembali.');
+      } finally {
+        verificationSubmittingRef.current = false;
       }
-
-      router.push('/dashboard');
-      router.refresh();
     });
   }
 
   if (twoFactorRequired) {
     return (
-      <div>
-        <div className="mb-7">
-          <h1 className="text-2xl font-bold tracking-tight text-balance text-[var(--hafta-950)] sm:text-3xl">
-            Verifikasi Dua Faktor
+      <section className="mx-auto w-full max-w-md" aria-labelledby="mfa-title">
+        <button
+          type="button"
+          onClick={() => {
+            setAuthShellMfaActive(false);
+            setTwoFactorRequired(false);
+            setTwoFactorCode('');
+            setGeneralError(null);
+          }}
+          className="mb-6 inline-flex min-h-11 items-center gap-2 rounded-lg pr-2 text-sm font-medium text-stone-600 transition-colors hover:text-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
+        >
+          <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
+          Kembali ke halaman masuk
+        </button>
+        <header className="mb-7">
+          <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-[var(--hafta-org-50)] text-[var(--hafta-500)]">
+            {useBackupCode ? (
+              <KeyRound className="size-6" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="size-6" aria-hidden="true" />
+            )}
+          </span>
+          <h1
+            id="mfa-title"
+            className="text-2xl font-bold tracking-tight text-balance text-[var(--hafta-950)] sm:text-3xl"
+          >
+            {useBackupCode ? 'Gunakan Kode Cadangan' : 'Verifikasi Dua Faktor'}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-stone-600">
             {useBackupCode
-              ? 'Masukkan salah satu kode cadangan Anda.'
-              : 'Masukkan 6 digit kode dari aplikasi authenticator Anda.'}
+              ? 'Masukkan salah satu kode cadangan yang Anda simpan saat mengaktifkan verifikasi dua faktor.'
+              : 'Masukkan 6 digit kode dari aplikasi authenticator Anda untuk melanjutkan masuk.'}
           </p>
-        </div>
+        </header>
 
-        {generalError ? (
-          <div className="mb-5">
-            <AuthAlert type="error" message={generalError} />
-          </div>
-        ) : null}
-
-        <form onSubmit={verifyTwoFactor} method="post" className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="twoFactorCode" className="text-xs font-semibold text-stone-700">
-              {useBackupCode ? 'Kode cadangan' : 'Kode verifikasi'}
-            </Label>
-            <input
+        <form onSubmit={verifyTwoFactor} method="post" className="space-y-5" noValidate>
+          {useBackupCode ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="twoFactorCode" className="text-sm font-medium">
+                Kode cadangan
+              </Label>
+              <input
+                id="twoFactorCode"
+                value={twoFactorCode}
+                onChange={(event) => {
+                  setTwoFactorCode(event.target.value);
+                  setGeneralError(null);
+                }}
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoCapitalize="off"
+                spellCheck={false}
+                required
+                disabled={isPending}
+                aria-invalid={Boolean(generalError)}
+                aria-describedby={generalError ? 'two-factor-error recovery-code-note' : 'recovery-code-note'}
+                className="h-12 w-full rounded-xl border border-input bg-white px-4 font-mono text-base text-[var(--hafta-950)] transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:opacity-50"
+              />
+              <p
+                id="recovery-code-note"
+                className="flex items-center gap-2 pt-1 text-xs leading-relaxed text-stone-600"
+              >
+                <Info className="size-4 shrink-0 text-[var(--hafta-500)]" aria-hidden="true" />
+                Setiap kode cadangan hanya dapat digunakan satu kali.
+              </p>
+            </div>
+          ) : (
+            <OtpInput
               id="twoFactorCode"
+              label="Kode verifikasi"
               value={twoFactorCode}
-              onChange={(event) =>
-                setTwoFactorCode(
-                  useBackupCode ? event.target.value : event.target.value.replace(/\D/g, ''),
-                )
-              }
-              inputMode={useBackupCode ? 'text' : 'numeric'}
-              autoComplete="one-time-code"
-              maxLength={useBackupCode ? 32 : 6}
-              placeholder={useBackupCode ? 'Kode cadangan' : '000000'}
+              onChange={(value) => {
+                setTwoFactorCode(value);
+                setGeneralError(null);
+              }}
               required
               disabled={isPending}
-              className="h-12 w-full rounded-xl border border-stone-300 bg-white px-4 text-center font-mono text-lg tracking-[0.3em] text-[var(--hafta-950)] transition-colors focus:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:opacity-50"
+              error={Boolean(generalError)}
+              errorId={generalError ? 'two-factor-error' : undefined}
             />
-          </div>
+          )}
+          {generalError ? (
+            <p id="two-factor-error" role="alert" className="text-sm font-medium text-[var(--hafta-red-600)]">
+              {generalError}
+            </p>
+          ) : null}
 
           <button
             type="submit"
-            disabled={isPending}
-            className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-950)] transition-colors hover:bg-[var(--hafta-400)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-300)]/50 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={
+              isPending || (!useBackupCode && twoFactorCode.length !== 6) || (useBackupCode && !twoFactorCode.trim())
+            }
+            className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-950)] transition-colors hover:bg-[var(--hafta-400)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-            <span>{isPending ? 'Memverifikasi...' : 'Verifikasi'}</span>
+            <span>{isPending ? 'Memverifikasi…' : useBackupCode ? 'Verifikasi kode cadangan' : 'Verifikasi'}</span>
           </button>
         </form>
 
-        <div className="mt-5 flex flex-col gap-3 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setUseBackupCode((value) => !value);
-              setTwoFactorCode('');
-              setGeneralError(null);
-            }}
-            className="cursor-pointer self-start rounded font-semibold text-stone-700 underline underline-offset-2 transition-colors hover:text-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hafta-org-300)]"
-          >
-            {useBackupCode ? 'Gunakan kode authenticator' : 'Gunakan kode cadangan'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTwoFactorRequired(false);
-              setTwoFactorCode('');
-              setGeneralError(null);
-            }}
-            className="cursor-pointer self-start rounded text-stone-600 underline-offset-2 hover:text-[var(--hafta-950)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hafta-org-300)]"
-          >
-            Kembali ke halaman masuk
-          </button>
+        <div className="my-5 flex items-center gap-3 text-xs text-stone-400" aria-hidden="true">
+          <span className="h-px flex-1 bg-stone-200" />
+          atau
+          <span className="h-px flex-1 bg-stone-200" />
         </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => {
+            setUseBackupCode((value) => !value);
+            setTwoFactorCode('');
+            setGeneralError(null);
+          }}
+          className="group flex min-h-[68px] w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 text-left transition-colors hover:border-[var(--hafta-org-300)] hover:bg-[var(--hafta-org-50)]/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--hafta-org-50)] text-[var(--hafta-500)]">
+            {useBackupCode ? (
+              <ShieldCheck className="size-5" aria-hidden="true" />
+            ) : (
+              <KeyRound className="size-5" aria-hidden="true" />
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-[var(--hafta-950)]">
+              {useBackupCode ? 'Gunakan aplikasi authenticator' : 'Gunakan kode cadangan'}
+            </span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-stone-600">
+              {useBackupCode
+                ? 'Kembali menggunakan kode verifikasi 6 digit.'
+                : 'Masuk menggunakan salah satu kode cadangan yang telah Anda simpan.'}
+            </span>
+          </span>
+          <ChevronRight
+            className="size-5 shrink-0 text-stone-400 transition-transform group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </button>
+      </section>
     );
   }
 
@@ -289,7 +407,10 @@ export function LoginForm({ reason }: LoginFormProps) {
         {/* Email */}
         <div className="space-y-1.5">
           <Label htmlFor="email" className="text-xs font-semibold text-stone-700">
-            Email<span className="ml-0.5 text-[var(--hafta-red-600)]" aria-hidden="true">*</span>
+            Email
+            <span className="ml-0.5 text-[var(--hafta-red-600)]" aria-hidden="true">
+              *
+            </span>
           </Label>
           <input
             id="email"
@@ -313,7 +434,7 @@ export function LoginForm({ reason }: LoginFormProps) {
               'h-12 w-full rounded-xl border bg-white px-4 text-base text-[var(--hafta-950)] placeholder:text-sm placeholder:text-stone-400 transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm',
               fieldErrors.email
                 ? 'border-[var(--hafta-red-400)] bg-[var(--hafta-red-50)]/40 focus:border-[var(--hafta-red-500)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-red-200)]/50'
-                : 'border-stone-300 hover:border-stone-400 focus:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring'
+                : 'border-stone-300 hover:border-stone-400 focus:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
             )}
           />
           <FieldError id="email-error">{fieldErrors.email}</FieldError>
@@ -357,12 +478,16 @@ export function LoginForm({ reason }: LoginFormProps) {
           </label>
         </fieldset>
 
+        {/* Verifikasi keamanan Cloudflare — berjalan otomatis tanpa interaksi. */}
+        <TurnstileWidget controller={turnstile} statusId="login-turnstile-status" />
+
         {/* Tombol Masuk Utama */}
         <div className="pt-2">
           <button
             type="submit"
-            disabled={isPending}
+            disabled={isPending || !turnstileReady}
             aria-busy={isPending}
+            aria-describedby={!turnstileReady ? 'login-turnstile-status' : undefined}
             className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--hafta-300)] text-sm font-bold text-[var(--hafta-950)] transition-colors duration-200 hover:bg-[var(--hafta-400)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-org-300)]/50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isPending ? (

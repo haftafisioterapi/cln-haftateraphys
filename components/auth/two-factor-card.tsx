@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { OtpInput } from '@/components/ui/otp-input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/toast';
@@ -30,10 +30,16 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
   const [totpURI, setTotpURI] = useState('');
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
+  const [secretCopied, setSecretCopied] = useState(false);
 
   function startEnable() {
     setStage('password');
     setPassword('');
+    setCode('');
+    setTotpURI('');
+    setBackupCodes([]);
+    setCopied(false);
+    setSecretCopied(false);
     setOpen(true);
   }
 
@@ -54,8 +60,10 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
 
   function confirmCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const submittedCode = code.trim();
+    setCode('');
     startTransition(async () => {
-      const result = await authClient.twoFactor.verifyTotp({ code: code.trim() });
+      const result = await authClient.twoFactor.verifyTotp({ code: submittedCode });
       if (result.error) {
         showToast('error', result.error.message ?? 'Kode tidak valid.');
         return;
@@ -71,6 +79,9 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
     setPassword('');
     setCode('');
     setTotpURI('');
+    setBackupCodes([]);
+    setCopied(false);
+    setSecretCopied(false);
   }
 
   function beginDisable() {
@@ -98,6 +109,12 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
   async function copyCodes() {
     await navigator.clipboard.writeText(backupCodes.join('\n'));
     setCopied(true);
+  }
+
+  async function copySecret() {
+    if (!secret) return;
+    await navigator.clipboard.writeText(secret);
+    setSecretCopied(true);
   }
 
   const secret = (() => {
@@ -150,8 +167,8 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
       </div>
 
       <Dialog open={open} onOpenChange={(value) => (value ? null : finish())}>
-        <DialogContent className="max-w-md gap-0 overflow-hidden rounded-3xl p-0">
-          <DialogHeader className="border-b border-stone-100 p-5 text-left">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] max-w-md min-w-0 gap-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl p-0">
+          <DialogHeader className="min-w-0 border-b border-stone-100 p-4 text-left sm:p-5">
             <DialogTitle className="text-base font-bold text-[var(--hafta-ink)]">
               {enabled ? 'Nonaktifkan 2FA' : 'Aktifkan 2FA'}
             </DialogTitle>
@@ -162,9 +179,9 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-5">
+          <div className="w-full min-w-0 p-4 sm:p-5">
             {stage === 'password' ? (
-              <form onSubmit={beginEnable} method="post" className="space-y-4">
+              <form onSubmit={beginEnable} method="post" className="w-full min-w-0 space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="mfa-password">Kata Sandi</Label>
                   <PasswordInput
@@ -188,32 +205,38 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
             ) : null}
 
             {stage === 'verify' ? (
-              <form onSubmit={confirmCode} method="post" className="space-y-4">
+              <form onSubmit={confirmCode} method="post" className="w-full min-w-0 space-y-4">
                 {totpURI ? (
-                  <div className="flex justify-center rounded-2xl border border-stone-200 bg-white p-4">
-                    <QRCodeSVG value={totpURI} size={168} />
+                  <div className="flex w-full min-w-0 justify-center rounded-2xl border border-stone-200 bg-white p-3 sm:p-4">
+                    <QRCodeSVG
+                      value={totpURI}
+                      size={176}
+                      className="block h-44 w-44 max-w-full shrink-0"
+                      role="img"
+                      aria-label="Kode QR untuk mengaktifkan autentikasi dua faktor"
+                    />
                   </div>
                 ) : null}
                 {secret ? (
-                  <p className="break-all rounded-xl bg-[var(--hafta-surface-soft)] px-3 py-2 font-mono text-[11px] text-stone-600">
-                    {secret}
-                  </p>
+                  <div className="w-full min-w-0 space-y-2">
+                    <p className="w-full min-w-0 break-all rounded-xl bg-[var(--hafta-surface-soft)] px-3 py-2 font-mono text-[11px] text-stone-600">
+                      {secret}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={copySecret}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-stone-200 bg-white text-[11px] font-semibold text-stone-700 hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hafta-org-300)]"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {secretCopied ? 'Kunci tersalin' : 'Salin kunci manual'}
+                    </button>
+                  </div>
                 ) : null}
                 <p className="text-xs leading-relaxed text-stone-500">
-                  Scan QR dengan aplikasi authenticator, lalu masukkan 6 digit kode.
+                  Pindai QR dengan aplikasi authenticator, lalu masukkan kode 6 digit. Jangan bagikan QR atau kunci manual ini.
                 </p>
-                <div className="space-y-2">
-                  <Label htmlFor="mfa-code">Kode 6 digit</Label>
-                  <Input
-                    id="mfa-code"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={code}
-                    onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-                    required
-                    disabled={pending}
-                  />
-                </div>
+                <OtpInput id="mfa-code" label="Kode 6 digit" value={code} onChange={setCode}
+                  required disabled={pending} />
                 <button
                   type="submit"
                   disabled={pending || code.length !== 6}

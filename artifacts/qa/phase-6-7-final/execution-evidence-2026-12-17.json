@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-17",
+  "repository": "/Users/mac/Documents/CODE/cln-haftateraphys",
+  "branch": "develop",
+  "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+  "source_worktree_fingerprint": "53b00eafd08f54f3d6b595c2bce1a8f9910c3d37b61b73e35f6fd08d51bcd4c7",
+  "package_json_sha256": "b82d7c75ebb9432f28951ee47c4ea72cc373e0fb44ba25d9064d3019f4ae1cfd",
+  "pnpm_lock_sha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea",
+  "runs": [
+    {
+      "identity": "disposable-browser-cross-role-latest-before-TOTP-window-fixture-fix",
+      "command": "HAFTA_UI_ONLY=1 pnpm test:recovery-e2e",
+      "exit_code": 1,
+      "result": "121 browser assertions passed; 1 failed",
+      "failure": "valid synthetic TOTP did not complete browser redirect when generated near a 30-second TOTP boundary",
+      "scope": "Five-role routes and breakpoints; backup detail; schedule success/failure rollback; history search/filter/pagination/tabs; tooltip; tour; public error pages. Not a full integrated recovery run."
+    },
+    {
+      "identity": "disposable-browser-MFA-only-after-TOTP-window-fixture-fix",
+      "command": "HAFTA_UI_ONLY=1 HAFTA_UI_MFA_ONLY=1 pnpm test:recovery-e2e",
+      "exit_code": 0,
+      "result": "10 PASS, 0 FAIL",
+      "checks": [
+        "React login submit handler hydrated",
+        "plus-address entered and accepted by form",
+        "disposable Turnstile adapter ready",
+        "Better Auth two-factor challenge shown",
+        "invalid OTP feedback and input clearing",
+        "fresh-window valid OTP authenticates",
+        "Better Auth session issued"
+      ],
+      "secrets_retained": false
+    },
+    {
+      "identity": "disposable-postgresql-release-transition-regression",
+      "command": "HAFTA_RUN_DISPOSABLE_PG=1 pnpm exec vitest run tests/backup/recovery-quarantine-release.test.ts tests/backup/recovery-quarantine-release.postgres.integration.test.ts",
+      "exit_code": 0,
+      "result": "16 PASS, 0 FAIL"
+    },
+    {
+      "identity": "focused-functional-security-api-auth-email-suite",
+      "command": "pnpm exec vitest run tests/authorization tests/security tests/scheduling tests/email tests/api",
+      "exit_code": 0,
+      "result": "196 PASS, 0 FAIL"
+    },
+    {
+      "identity": "focused-storage-backup-authz-file-validation-suite",
+      "command": "pnpm exec vitest run tests/storage/r2.test.ts tests/backup/security.test.ts tests/backup/actions-authorization.test.ts tests/api/document-download-route.test.ts tests/security/injection-guards.test.ts tests/security/rate-limit.test.ts tests/security/mfa-policy.test.ts",
+      "exit_code": 0,
+      "result": "83 PASS, 0 FAIL",
+      "note": "This set overlaps the 196-test command; counts must not be added."
+    },
+    {
+      "identity": "preserved-prior-source-acceptance",
+      "result": "537 regression PASS; 10 skipped (not counted as passes); integrated recovery 8/8 stages PASS and exit 0; clean production webpack build PASS; typecheck and full ESLint PASS; production dependency audit 0 advisories; frozen lockfile check PASS",
+      "note": "Application/dependency source was not changed in this continuation; changes are confined to disposable QA harness, backlog, and evidence."
+    }
+  ],
+  "provider_gates": "PROVIDER_REQUIRED; no cloud resource, provider restore/cutover, operational migration, actual email, deployment or Git history mutation was performed."
+}

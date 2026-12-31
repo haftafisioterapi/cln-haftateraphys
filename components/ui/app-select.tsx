@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import {
   Select,
@@ -16,6 +16,7 @@ export type AppSelectOption = {
   value: string;
   label: string;
   disabled?: boolean;
+  icon?: ReactNode;
 };
 
 export type AppSelectGroup = {
@@ -102,7 +103,9 @@ export function AppSelect({
           aria-label={ariaLabel}
           className={cn(SIZE_CLASS[size], triggerClassName)}
         >
-          <SelectValue placeholder={placeholder}>{selected?.label ?? placeholder}</SelectValue>
+          <SelectValue placeholder={placeholder}>
+            {selected ? <span className="flex min-w-0 items-center gap-2">{selected.icon}<span className="truncate">{selected.label}</span></span> : placeholder}
+          </SelectValue>
         </SelectTrigger>
 
         <SelectContent
@@ -133,7 +136,7 @@ export function AppSelect({
 function OptionItem({ option }: { option: AppSelectOption }) {
   return (
     <SelectItem value={option.value} disabled={option.disabled}>
-      {option.label}
+      <>{option.icon}{option.label}</>
     </SelectItem>
   );
 }

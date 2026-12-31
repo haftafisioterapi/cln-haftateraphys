@@ -1,0 +1,1 @@
+ALTER TYPE "public"."backup_restore_status" ADD VALUE 'REVOKED';

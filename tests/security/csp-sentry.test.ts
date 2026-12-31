@@ -15,4 +15,13 @@ describe('CSP untuk error monitoring', () => {
     expect(policy).toContain("object-src 'none'");
     expect(policy).toContain("frame-ancestors 'self'");
   });
+
+  it('mengizinkan origin resmi Cloudflare Turnstile tanpa wildcard', () => {
+    const policy = buildContentSecurityPolicy('nonce-uji', false);
+    expect(policy).toContain('script-src');
+    expect(policy).toContain('https://challenges.cloudflare.com');
+    expect(policy).toContain('frame-src');
+    expect(policy).not.toContain('https://*.cloudflare.com');
+    expect(policy).not.toContain("'unsafe-inline' 'strict-dynamic'");
+  });
 });

@@ -6,11 +6,6 @@ export const metadata: Metadata = {
   description: 'Atur ulang kata sandi akun Hafta Fisioterapi Anda.',
 };
 
-export default async function ResetPasswordPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ token?: string; error?: string }>;
-}) {
-  const { token } = await searchParams;
-  return <ResetPasswordForm token={token ?? null} />;
+export default function ResetPasswordPage() {
+  return <ResetPasswordForm />;
 }

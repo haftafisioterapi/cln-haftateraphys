@@ -1,0 +1,7 @@
+Otorisasi pemulihan tercatat
+
+{{params.AUTHORIZATION_MESSAGE}}
+
+Pencatatan otorisasi tidak mengeksekusi atau mengonfirmasi cutover produksi.
+
+Pesan otomatis dari Hafta Fisioterapi.

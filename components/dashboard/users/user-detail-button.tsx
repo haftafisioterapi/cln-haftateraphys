@@ -2,16 +2,11 @@
 
 import { useState } from 'react';
 import { Eye, Mail, Phone, ShieldCheck } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { getRoleColor, getRoleLabel } from '@/lib/role-utils';
 import type { Role } from '@/lib/permissions/roles';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 export type UserDetailData = {
   name: string;
@@ -32,14 +27,10 @@ export function UserDetailButton({ user }: { user: UserDetailData }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="tap-target inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-accent"
-      >
-        <Eye className="h-3.5 w-3.5" />
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Eye className="h-4 w-4" aria-hidden="true" />
         Detail
-      </button>
+      </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md rounded-3xl border-border/70 p-0">

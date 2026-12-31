@@ -2,13 +2,19 @@ import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { getDb } from '@/db';
 import {
   appointmentNotificationReads,
+  appointmentRequests,
   appointments,
+  consents,
   homeProgramItems,
   homePrograms,
   internalCalendarEvents,
+  notifications,
   patientAssignments,
   patientIntakes,
   patients,
+  therapistSchedules,
+  therapyProgressRecords,
+  treatmentPlans,
   users,
 } from '@/db/schema';
 
@@ -63,6 +69,39 @@ async function main() {
     .from(homePrograms)
     .where(or(inArray(homePrograms.patientId, dummyPatientIds), inArray(homePrograms.createdBy, dummyUserIds)));
   const dummyProgramIds = dummyPrograms.map((p) => p.id);
+
+  const dummyProgress = await db
+    .select({ id: therapyProgressRecords.id })
+    .from(therapyProgressRecords)
+    .where(
+      or(
+        inArray(therapyProgressRecords.patientId, dummyPatientIds),
+        inArray(therapyProgressRecords.therapistId, dummyUserIds),
+        inArray(therapyProgressRecords.finalizedBy, dummyUserIds),
+      ),
+    );
+  const dummyProgressIds = dummyProgress.map((row) => row.id);
+
+  await db
+    .delete(appointmentRequests)
+    .where(
+      or(
+        inArray(appointmentRequests.patientId, dummyPatientIds),
+        inArray(appointmentRequests.therapistId, dummyUserIds),
+        inArray(appointmentRequests.reviewedBy, dummyUserIds),
+      ),
+    );
+
+  await db
+    .update(therapyProgressRecords)
+    .set({ amendedFromId: null })
+    .where(inArray(therapyProgressRecords.amendedFromId, dummyProgressIds));
+  await db.delete(therapyProgressRecords).where(inArray(therapyProgressRecords.id, dummyProgressIds));
+
+  await db.delete(treatmentPlans).where(inArray(treatmentPlans.patientId, dummyPatientIds));
+  await db.delete(consents).where(inArray(consents.patientId, dummyPatientIds));
+  await db.delete(notifications).where(inArray(notifications.userId, dummyUserIds));
+  await db.delete(therapistSchedules).where(inArray(therapistSchedules.therapistId, dummyUserIds));
 
   await db
     .delete(appointmentNotificationReads)

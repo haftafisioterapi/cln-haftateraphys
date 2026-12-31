@@ -2,7 +2,14 @@ import type { NextConfig } from 'next';
 import { withSentryConfig } from '@sentry/nextjs/config';
 
 const nextConfig: NextConfig = {
+  // The backup worker shells out to PostgreSQL CLI tools. Include the pinned
+  // Linux x64 tools in the serverless function bundle; local macOS installs
+  // remain selected by the package's os/cpu constraints.
+  outputFileTracingIncludes: {
+    '/api/backup/worker': ['./node_modules/@equin/pg-client-linux-x64/**/*'],
+  },
   devIndicators: false,
+  allowedDevOrigins: ['127.0.0.1'],
   images: {
     qualities: [100, 75],
   },

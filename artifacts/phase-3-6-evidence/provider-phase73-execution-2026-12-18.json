@@ -1,0 +1,176 @@
+{
+  "runId": "phase73-provider-2026-12-18T0929Z",
+  "recordedAt": "2026-12-18T09:29:00Z",
+  "scope": "owner-authorized isolated synthetic provider disaster-recovery acceptance; not production",
+  "decision": "PARTIAL_NO_GO",
+  "source": {
+    "repositoryRoot": "/Users/mac/Documents/CODE/cln-haftateraphys",
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeFingerprint": {
+      "algorithm": "SHA-256",
+      "value": "2e2a1149610d5d15e7388ffcd88a199f142f313836976bc55e5d0378cf079229",
+      "definition": "hash of HEAD, git diff --binary HEAD, and sorted non-ignored untracked path/content hashes; excludes this evidence file"
+    },
+    "pnpmLockSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea",
+    "applicationSourceChangedInRun": false
+  },
+  "ownerAuthorizations": {
+    "syntheticPhase73Execution": true,
+    "residualNeonAdminOptionAcceptedForThisIsolatedTestOnly": true,
+    "membershipRemoved": false,
+    "productionAuthorized": false
+  },
+  "resources": {
+    "sourceDatabase": "hafta-restore-test/wild-hall-89428137/emergency-source/hafta-emergency-source",
+    "sourceDatabaseHost": "ep-weathered-pine-bi8r0c3l.c-5.ap-southeast-1.aws.neon.tech:5432",
+    "sourceRole": "neondb_owner",
+    "sourceDatabaseBytesAtPreflight": 11386880,
+    "sourceDocumentBucket": "haftafisio-emergency-source",
+    "backupBucket": "haftafisio-emergency-backups",
+    "recoveryDatabase": "hafta-cutover-test/patient-cherry-01338223/disaster-recovery/br-morning-night-bi24fmu6/hafta-disaster-recovery",
+    "recoveryDatabaseHost": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech:5432",
+    "recoveryRole": "hafta_recovery_owner",
+    "recoveryBucket": "haftafisio-disaster-recovery",
+    "dashboardExpiry": "2027-01-17; owner-dashboard evidence",
+    "r2V2TokenExpiry": "2027-01-17; owner-dashboard evidence; all four listed v2 identities used only for their stated bucket scopes",
+    "encryptionKeyId": "sandbox-k1",
+    "targetInitiallyEmpty": true,
+    "targetNowEmpty": false,
+    "targetMustRemainQuarantined": true,
+    "residualAdminOption": "present; explicitly accepted only for this synthetic run"
+  },
+  "providerGates": {
+    "identityAndInitialTargetPreflight": {
+      "status": "PASS",
+      "databaseTlsDirectIdentity": "PASS",
+      "databaseStrictEmptyBeforeRestore": "PASS",
+      "targetR2SignedListBeforeRestore": "PASS; 0 objects",
+      "rolePrivilegeGuard": "PASS; no elevated flags or target-role memberships; prior privilege evidence retained",
+      "operationalFallbackUsed": false
+    },
+    "r2Security": {
+      "status": "PASS_WITH_LIMITATIONS",
+      "validSigV4": "PASS",
+      "invalidSignatureRejected": "PASS; HTTP 401/403",
+      "targetCredentialDeniedSourceAndBackupList": "PASS; HTTP 403 for each",
+      "syntheticPutGetHeadList": "PASS",
+      "sha256AndMime": "PASS by GET readback",
+      "headContentLength": "UNAVAILABLE from provider response; GET byte count verified",
+      "runProbeDeletedAndTargetReturnedToZero": true,
+      "signedRequestAbort": "client-side abort propagated; provider-side timeout behavior not established",
+      "privateAccess": "owner dashboard Public Access Disabled; anonymous LIST/object requests returned HTTP 400, inconclusive independently"
+    },
+    "freshFullSystemBackup": {
+      "status": "PASS",
+      "reference": "BKP-20261218-M6K8DY",
+      "jobId": "8bbc295e-6356-4d07-b6e6-21b83e5060e4",
+      "execution": "shared createBackupJob service and shared backup worker",
+      "statusPersisted": "COMPLETED/VERIFIED",
+      "workerDurationMs": 12000,
+      "firstAttempt": "FAILED before backup: temporary runner parser mishandled quoted encryption keyring; corrected in isolated runner, no application defect",
+      "recoveryPointAt": "2026-12-18T09:11:20.928Z",
+      "rpoAtIndependentReadbackMinutes": 3.68,
+      "manifestSignature": "PASS",
+      "archiveEncryptionAndChecksums": "PASS",
+      "offlineReaderIndependentReadback": "PASS",
+      "pgRestoreListTables": 31,
+      "documentsReadback": 5,
+      "documentsPlaintextBytes": 12077,
+      "migrationProvenance": "0040_revoke_approved_recovery",
+      "applicationAndBuildIdentity": "0.1.0",
+      "commitIdentity": "unavailable",
+      "sourceTreeState": "UNKNOWN",
+      "crossStoreAtomic": false
+    },
+    "applicationReadyRestore": {
+      "status": "PASS",
+      "restoreId": "a1bd5ef0-5663-45ca-b871-7209d5b30dff",
+      "backupReference": "BKP-20261218-M6K8DY",
+      "targetIdentity": "ep-solitary-art-biityf1h.c-5.ap-southeast-1.aws.neon.tech:5432/hafta-disaster-recovery + 232219117ba85401d6ea14ec7bc7d5fe/haftafisio-disaster-recovery",
+      "mode": "APPLICATION_READY",
+      "databaseTablesAfterRestore": 31,
+      "unvalidatedForeignKeys": 0,
+      "canonicalDocumentCount": 5,
+      "canonicalDocumentBytes": 12077,
+      "sha256MimeAndMetadataFidelity": "PASS",
+      "applicationStorageResolution": "VERIFIED"
+    },
+    "reconciliationAndQuarantine": {
+      "status": "PASS",
+      "dryRun": "PASS",
+      "execution": "RECONCILIATION_APPLIED",
+      "reconciliationState": "COMPLETED",
+      "freshProcessQuarantine": "ACTIVE/RECONCILED",
+      "generation": 3,
+      "unexpiredSessionsAfterReconcile": 0,
+      "activeJobsAfterReconcile": 0,
+      "unvalidatedForeignKeysAfterReconcile": 0,
+      "restoreToVerifiedMarkerDurationMs": 18568,
+      "fullRto": "NOT_MEASURED; no service release/readiness"
+    },
+    "writerAndSchedulerContainment": {
+      "status": "BLOCKED_RELEASE_BLOCKING",
+      "applicationQuarantine": "ACTIVE",
+      "directSqlWriterContainment": "NOT_PROVEN",
+      "providerSchedulerContainment": "NOT_PROVEN",
+      "staleRuntimeAndInflightWriterContainment": "NOT_PROVEN",
+      "externalControlPlaneAccess": "unavailable in this execution"
+    },
+    "emergencyBrowserAndAuthenticatedDocumentAccess": {
+      "status": "NOT_EXECUTED_PROVIDER_REQUIRED",
+      "reason": "No isolated provider application runtime and actual authenticated recovery session was exercised; recovery target is now populated and quarantined"
+    },
+    "cutoverReleaseRollback": {
+      "status": "BLOCKED_RELEASE_BLOCKING",
+      "reason": "writer containment and authenticated provider readiness/release gates not proven",
+      "quarantineDisabled": false,
+      "rollbackPerformed": false,
+      "sourceRollbackFingerprint": "NOT_MEASURED"
+    },
+    "staleEmergencyException": {
+      "status": "PROVIDER_REQUIRED",
+      "reason": "requires authentic stale point and a distinct empty database/bucket; no new resources authorized or created"
+    },
+    "turnstile": {
+      "status": "PROVIDER_REQUIRED",
+      "actualWidgetAndSiteverify": "NOT_RUN"
+    },
+    "brevo": {
+      "status": "PROVIDER_REQUIRED",
+      "actualEmailSent": false,
+      "recipientDelivery": "NOT_VERIFIED"
+    }
+  },
+  "credentialHygiene": {
+    "recoveryRolePassword": "rotated during run after inadvertent display in a tool result; old password rejected SQLSTATE 28P01; new password verified against exact target; value omitted",
+    "privateConfigsUpdated": [
+      "disaster-recovery-db.env",
+      "disaster-recovery-runner.env",
+      "disaster-recovery-offline.env"
+    ],
+    "ownerOnlyRollbackSnapshotsCreated": true,
+    "provisioningAdminCredentialInRunner": false,
+    "activeEnvironmentChanged": false,
+    "encryptionKeyRotated": false
+  },
+  "normalization": {
+    "restoreFlags": "false in isolated DB/runner configs; no runtime left running",
+    "emergencyGrantCreated": false,
+    "quarantine": "left ACTIVE intentionally",
+    "port3000Stopped": false,
+    "port3001Stopped": false,
+    "emailDispatched": false,
+    "operationalDatabaseTouched": false,
+    "providerResourcesCreated": false,
+    "buildOrLocalTestsRun": false,
+    "gitHistoryChanged": false
+  },
+  "ownerActionsRequired": [
+    "Fence synthetic-source direct SQL writers and verify/disable provider scheduler, stale runtimes, and in-flight work using authorized Neon/provider control-plane evidence.",
+    "Provide an authenticated synthetic Super Admin provider browser path for emergency/release interactions (Better Auth session and fresh TOTP).",
+    "Authorize a distinct empty database/bucket only if the stale-exception or emergency scenario requires a separate target; do not reset the populated quarantined target.",
+    "Authorize and identify a synthetic Brevo test recipient before actual email delivery testing."
+  ],
+  "priorLocalAcceptance": "Preserved; not rerun in this provider execution"
+}

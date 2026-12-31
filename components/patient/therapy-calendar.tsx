@@ -110,7 +110,7 @@ export function TherapyCalendar({ entries, onSelectDay, onSelectRecord }: Props)
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label="Bulan sebelumnya"
-            className="tap-target flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+            className="tap-target flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -118,7 +118,7 @@ export function TherapyCalendar({ entries, onSelectDay, onSelectRecord }: Props)
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label="Bulan berikutnya"
-            className="tap-target flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+            className="tap-target flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -159,7 +159,7 @@ export function TherapyCalendar({ entries, onSelectDay, onSelectRecord }: Props)
               }
               aria-pressed={isSelected}
               className={cn(
-                'tap-target relative flex h-10 cursor-pointer flex-col items-center justify-center rounded-lg text-xs tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 sm:h-9',
+                'tap-target relative flex h-10 cursor-pointer flex-col items-center justify-center rounded-lg text-xs tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring sm:h-9',
                 // Tanggal di luar bulan: teks redup saja — latar abu-abu membuat kalender berisik.
                 !cell.inMonth && 'text-stone-400',
                 hasTherapy
@@ -192,7 +192,7 @@ export function TherapyCalendar({ entries, onSelectDay, onSelectRecord }: Props)
                 key={entry.id}
                 type="button"
                 onClick={() => onSelectRecord(entry.id)}
-                className="tap-target flex w-full cursor-pointer items-center gap-3 rounded-xl hafta-tint px-3 py-2 text-left transition-colors hover:bg-[var(--hafta-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35"
+                className="tap-target flex w-full cursor-pointer items-center gap-3 rounded-xl hafta-tint px-3 py-2 text-left transition-colors hover:bg-[var(--hafta-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
               >
                 <span className="min-w-0 flex-1 text-xs leading-relaxed text-foreground">
                   Nyeri <span className="font-semibold tabular-nums">{entry.painScore ?? '-'}/10</span>

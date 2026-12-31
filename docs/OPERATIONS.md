@@ -75,7 +75,16 @@ NEXT_PUBLIC_SENTRY_DSN=     # DSN write-only untuk browser
 SENTRY_AUTH_TOKEN=          # hanya CI/build, untuk upload source map
 NEXT_PUBLIC_SENTRY_ENVIRONMENT=production
 NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1
+SENTRY_ORG_SLUG=            # verifikasi project + hitung event masuk (health check)
+SENTRY_PROJECT_SLUG=        # sama dengan di atas
+SENTRY_HEALTH_READ_TOKEN=   # token baca untuk health check Control Center
 ```
+
+Health check integrasi (`lib/monitoring/sentry-health.ts`) dijalankan server-side
+oleh Control Center Super Admin: memverifikasi DSN cocok dengan project, lalu
+menghitung event environment production pada 7 hari terakhir. Tanpa
+`SENTRY_ORG_SLUG`/`SENTRY_PROJECT_SLUG`, status tampil `UNKNOWN` (bukan
+`OPERATIONAL`), dan hasilnya di-cache singkat agar tidak membebani API Sentry.
 
 Pengamanan data yang sudah aktif:
 
@@ -103,7 +112,9 @@ Aktivasi setelah deploy:
 
 - Neon: aktifkan PITR/backup sesuai paket project production, lalu lakukan
   restore drill ke branch baru (lihat §3).
-- R2: aktifkan object versioning + lifecycle rule, dan uji unduh versi lama.
+- R2: aktifkan object versioning. Jangan tambahkan lifecycle delete untuk
+  dokumen medis sebelum kebijakan retensi disetujui. Prosedur ganti akun/bucket
+  ada di `docs/R2-STORAGE-MIGRATION.md`.
 - Catat tanggal, operator, RPO/RTO aktual pada catatan operasional.
 
 ## 5. Maintenance mode

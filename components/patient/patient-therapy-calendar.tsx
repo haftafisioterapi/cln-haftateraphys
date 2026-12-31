@@ -793,7 +793,7 @@ export function PatientTherapyCalendar({
                                 aria-checked={isActive}
                                 onClick={() => selectTherapist(slot.therapistId)}
                                 className={cn(
-                                  'flex w-[220px] shrink-0 snap-start cursor-pointer items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-colors focus-visible:border-[var(--hafta-950)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--hafta-300)]/35 sm:w-auto sm:min-w-0',
+                                  'flex w-[220px] shrink-0 snap-start cursor-pointer items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-colors focus-visible:border-input-focus focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring sm:w-auto sm:min-w-0',
                                   isActive
                                     ? 'border-[var(--hafta-900)] bg-[var(--hafta-surface-soft)] ring-2 ring-[var(--hafta-org-200)]/35'
                                     : 'border-border bg-card hover:bg-[var(--hafta-50)]',

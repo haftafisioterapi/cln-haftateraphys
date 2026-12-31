@@ -1,0 +1,23 @@
+{
+  "runId": "phase73-runner-profile-classification-2026-12-18T1010Z",
+  "recordedAt": "2026-12-18T10:10:00Z",
+  "source": {
+    "branch": "develop",
+    "head": "8b3bd80eb1c8f97028814aee976b718a6458209e",
+    "workingTreeFingerprint": "6bcc4f3db98ce7f289140b6e387ad1714e08659cf74e8cf07539f5786ab48016",
+    "lockfileSha256": "34becc416764a3c2526a9afc9e1c1c6f43dc1635e6269b4d123c83db045d75ea"
+  },
+  "profile": "~/.config/hafta/emergency-sandbox.env",
+  "result": "NON_EXECUTABLE",
+  "verification": {
+    "originalProfileModified": false,
+    "mode": "0600",
+    "R2SourceCredentialMatchesCurrentSourceV2": false,
+    "R2BackupCredentialMatchesCurrentBackupWorkerV2": false,
+    "statusSidecar": "~/.config/hafta/emergency-sandbox.env.status",
+    "sidecarMode": "0600",
+    "sidecarStatus": "NON_EXECUTABLE"
+  },
+  "reason": "Historical profile points to R2 credential identities that differ from current bucket-scoped v2 credentials; do not load as an application/worker runtime.",
+  "evidenceHandling": "No secret values or unkeyed credential hashes recorded; original file retained."
+}
