@@ -34,8 +34,7 @@ export type NotificationView = {
   createdAt: Date;
 };
 
-function timeAgo(date: Date): string {
-  const now = new Date();
+function timeAgo(date: Date, now: Date): string {
   const diffMs = now.getTime() - date.getTime();
   const mins = Math.floor(diffMs / 60000);
   const hours = Math.floor(diffMs / 3600000);
@@ -45,7 +44,7 @@ function timeAgo(date: Date): string {
   if (mins < 60) return `${mins}m lalu`;
   if (hours < 24) return `${hours}j lalu`;
   if (days < 7) return `${days}h lalu`;
-  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
 }
 
 function getNotificationIcon(title: string, message?: string | null): LucideIcon {
@@ -65,16 +64,19 @@ function getNotificationIcon(title: string, message?: string | null): LucideIcon
 export function NotificationBell({
   unreadCount = 0,
   initialNotifications = [],
+  initialReferenceAt,
   className,
 }: {
   unreadCount?: number;
   initialNotifications?: NotificationView[];
+  initialReferenceAt: string;
   className?: string;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [notifications, setNotifications] = useState<NotificationView[]>(initialNotifications);
+  const [relativeTimeReference, setRelativeTimeReference] = useState(() => new Date(initialReferenceAt));
   const [count, setCount] = useState(unreadCount);
   const [prevInitialNotifications, setPrevInitialNotifications] = useState(initialNotifications);
   const [prevUnreadCount, setPrevUnreadCount] = useState(unreadCount);
@@ -110,9 +112,12 @@ export function NotificationBell({
   }, []);
 
   useEffect(() => {
-    const id = window.setInterval(refreshNotifications, 15000);
+    const id = window.setInterval(() => {
+      setRelativeTimeReference(new Date());
+      void refreshNotifications();
+    }, 15000);
     return () => window.clearInterval(id);
-  }, [refreshNotifications]);
+  }, [refreshNotifications, initialReferenceAt]);
 
   const isNotificationPage = pathname === '/dashboard/notifications';
   const isDrawerOpen = open && !isNotificationPage;
@@ -278,7 +283,7 @@ export function NotificationBell({
                           <span className="truncate">{item.title}</span>
                         </p>
                         <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-                          {timeAgo(item.createdAt)}
+                          {timeAgo(item.createdAt, relativeTimeReference)}
                         </span>
                       </div>
 

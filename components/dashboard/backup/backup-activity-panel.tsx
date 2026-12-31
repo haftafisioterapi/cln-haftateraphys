@@ -125,9 +125,12 @@ export function BackupActivityPanel({
                       {log.targetId ? <span className="text-muted-foreground">#{log.targetId.slice(0, 8)}</span> : null}
                     </td>
                     <td className="px-3 py-2.5 max-w-md">
-                      <p className="truncate font-mono text-[10px] text-muted-foreground" title={safeMeta(log.meta)}>
-                        {safeMeta(log.meta)}
-                      </p>
+                      {log.meta ? (
+                        <details className="text-muted-foreground">
+                          <summary className="w-fit cursor-pointer text-[11px] font-semibold text-[var(--hafta-400)]">Lihat rincian</summary>
+                          <pre className="mt-2 max-w-md whitespace-pre-wrap break-words rounded-xl bg-[var(--hafta-surface-soft)] p-2 font-mono text-[10px] leading-relaxed">{safeMeta(log.meta)}</pre>
+                        </details>
+                      ) : <span className="text-[11px] text-muted-foreground">—</span>}
                     </td>
                   </tr>
                 ))}

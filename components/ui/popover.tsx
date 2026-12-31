@@ -18,10 +18,9 @@ import {
  * Popover global — shadcn/ui varian **Base UI** (`@base-ui/react/popover`).
  *
  * Dipakai untuk panel interaktif (kalender/tanggal) yang bukan menu aksi.
- * Positioning mengikuti kebijakan yang sama dengan DropdownMenu:
- * sisi dipilih sekali lalu dikunci (`collisionAvoidance.side = 'none'`),
- * ukuran dibatasi `--available-height`, dan panel disembunyikan otomatis saat
- * anchor tidak lagi terlihat (`data-anchor-hidden`).
+ * Positioning mengikuti boundary aktif yang sama dengan DropdownMenu, termasuk
+ * flip/shift saat ruang berubah. Ukuran dibatasi `--available-height` dan
+ * panel disembunyikan saat anchor tidak lagi terlihat.
  */
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -62,7 +61,6 @@ function PopoverContent({
     collisionPadding,
     requestedSide: side ?? null,
     sideOffset: typeof sideOffset === 'number' ? sideOffset : 0,
-    defaultTopPadding: 12,
   });
   const [popupElement, setPopupElement] = React.useState<HTMLDivElement | null>(null);
   const resolvedSide = positioning.side;
@@ -83,11 +81,12 @@ function PopoverContent({
     const rect = anchor.getBoundingClientRect();
     const offset = typeof sideOffset === 'number' ? sideOffset : 0;
     const naturalHeight = Math.max(popupElement.scrollHeight, popupElement.getBoundingClientRect().height);
+    const boundary = positioning.collisionBoundary;
     const space =
       resolvedSide === 'top'
-        ? rect.top - padding.top
+        ? rect.top - (boundary?.top ?? 0) - padding.top
         : resolvedSide === 'bottom'
-          ? window.innerHeight - padding.bottom - rect.bottom
+          ? (boundary?.bottom ?? window.innerHeight) - padding.bottom - rect.bottom
           : 0;
     setFitsAtOpen(naturalHeight + offset <= space);
   }
@@ -105,6 +104,7 @@ function PopoverContent({
         sideOffset={sideOffset}
         positionMethod={positioning.positionMethod}
         collisionPadding={padding}
+        collisionBoundary={positioning.collisionBoundary ?? undefined}
         collisionAvoidance={OVERLAY_COLLISION_AVOIDANCE}
         className={cn(
           'isolate z-[70] outline-none data-[anchor-hidden]:invisible',

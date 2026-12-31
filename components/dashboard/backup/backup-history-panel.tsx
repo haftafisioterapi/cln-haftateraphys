@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Download,
   Eye,
+  Filter,
   Loader2,
   MoreHorizontal,
   RefreshCw,
@@ -18,6 +19,7 @@ import { AppSelect } from '@/components/ui/app-select';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Dialog,
   DialogContent,
@@ -119,6 +121,19 @@ export function BackupHistoryPanel({
     { name: 'trigger', label: 'Pemicu', options: TRIGGER_OPTIONS },
     { name: 'sort', label: 'Urutkan', options: SORT_OPTIONS },
   ] as const;
+  const advancedSelects = selects.filter(({ name }) => name === 'integrity' || name === 'trigger' || name === 'sort');
+  const advancedCount = advancedSelects.reduce((count, { name }) => count + Number(Boolean(searchParams.get(name))), 0)
+    + Number(Boolean(searchParams.get('from'))) + Number(Boolean(searchParams.get('to')));
+  const activeFilters = [
+    searchParams.get('type') ? `Tipe: ${TYPE_LABEL[searchParams.get('type') ?? ''] ?? searchParams.get('type')}` : null,
+    searchParams.get('status') ? `Status: ${JOB_STATUS_LABEL[searchParams.get('status') ?? ''] ?? searchParams.get('status')}` : null,
+    searchParams.get('integrity') ? `Integritas: ${INTEGRITY_STATUS_LABEL[searchParams.get('integrity') ?? ''] ?? searchParams.get('integrity')}` : null,
+    searchParams.get('trigger') ? `Pemicu: ${TRIGGER_LABEL[searchParams.get('trigger') ?? ''] ?? searchParams.get('trigger')}` : null,
+    searchParams.get('from') ? `Dari: ${searchParams.get('from')}` : null,
+    searchParams.get('to') ? `Sampai: ${searchParams.get('to')}` : null,
+    searchParams.get('sort') ? `Urutan: ${SORT_OPTIONS.find((option) => option.value === searchParams.get('sort'))?.label ?? searchParams.get('sort')}` : null,
+    appliedSearch ? `Cari: ${appliedSearch}` : null,
+  ].filter((value): value is string => Boolean(value));
   const pageParams = new URLSearchParams(searchParams.toString());
   pageParams.set('tab', 'history');
   pageParams.delete('page');
@@ -257,8 +272,8 @@ export function BackupHistoryPanel({
         aria-label="Filter riwayat backup"
         className="grid min-w-0 gap-3 rounded-2xl border border-[var(--hafta-line)] bg-card p-3 sm:p-4"
       >
-        <div className="grid min-w-0 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
-          <div className="min-w-0 space-y-1.5 min-[360px]:col-span-2 xl:col-span-1">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1fr)_minmax(9rem,0.65fr)_minmax(9rem,0.65fr)_auto]">
+          <div className="min-w-0 space-y-1.5">
             <Label htmlFor="backup-search">Cari backup</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -273,7 +288,7 @@ export function BackupHistoryPanel({
               />
             </div>
           </div>
-          {selects.map(({ name, label, options }) => (
+          {selects.filter(({ name }) => name === 'type' || name === 'status').map(({ name, label, options }) => (
             <div key={name} className="min-w-0 space-y-1.5">
               <Label htmlFor={`backup-filter-${name}`}>{label}</Label>
               <AppSelect
@@ -286,27 +301,44 @@ export function BackupHistoryPanel({
               />
             </div>
           ))}
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor="backup-from">Tanggal mulai</Label>
-            <DatePicker
-              triggerId="backup-from"
-              value={dates.from}
-              maxDate={dates.to || undefined}
-              placeholder="Pilih tanggal"
-              onChange={(value) => updateFilter('from', value)}
-              disabled={filterPending}
-            />
-          </div>
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor="backup-to">Tanggal akhir</Label>
-            <DatePicker
-              triggerId="backup-to"
-              value={dates.to}
-              minDate={dates.from || undefined}
-              placeholder="Pilih tanggal"
-              onChange={(value) => updateFilter('to', value)}
-              disabled={filterPending}
-            />
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="outline" disabled={filterPending}>Cari</Button>
+            <Popover>
+              <PopoverTrigger render={<Button type="button" variant="outline" disabled={filterPending} aria-label="Filter lanjutan riwayat backup" />}>
+                <Filter aria-hidden="true" /> Lanjutan{advancedCount > 0 ? ` (${advancedCount})` : ''}
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-[min(34rem,calc(100vw-1.5rem))] space-y-3 p-3 sm:p-4">
+                <div>
+                  <p className="text-sm font-bold text-[var(--hafta-ink)]">Filter lanjutan</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Pilih integritas, pemicu, periode, atau urutan.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {advancedSelects.map(({ name, label, options }) => (
+                    <div key={name} className="min-w-0 space-y-1.5">
+                      <Label htmlFor={`backup-filter-${name}`}>{label}</Label>
+                      <AppSelect
+                        id={`backup-filter-${name}`}
+                        value={searchParams.get(name) ?? ''}
+                        options={options}
+                        placeholder={options[0].label}
+                        onChange={(value) => updateFilter(name, value)}
+                        disabled={filterPending}
+                      />
+                    </div>
+                  ))}
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="backup-from">Tanggal mulai</Label>
+                    <DatePicker triggerId="backup-from" value={dates.from} maxDate={dates.to || undefined}
+                      placeholder="Pilih tanggal" onChange={(value) => updateFilter('from', value)} disabled={filterPending} />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="backup-to">Tanggal akhir</Label>
+                    <DatePicker triggerId="backup-to" value={dates.to} minDate={dates.from || undefined}
+                      placeholder="Pilih tanggal" onChange={(value) => updateFilter('to', value)} disabled={filterPending} />
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
         {dates.invalid ? (
@@ -314,8 +346,12 @@ export function BackupHistoryPanel({
             Rentang tanggal tidak valid. Pilih kembali tanggal mulai dan akhir.
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="outline" disabled={filterPending}>Cari</Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {activeFilters.length > 0 ? (
+            <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground" aria-live="polite">
+              Filter aktif: {activeFilters.join(' · ')}
+            </p>
+          ) : <span className="text-[11px] text-muted-foreground">Tidak ada filter lanjutan.</span>}
           <Button type="button" variant="ghost" onClick={resetFilters} disabled={resetDisabled}>
             Reset filter
           </Button>

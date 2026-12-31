@@ -126,6 +126,17 @@ describe('recovery readiness', () => {
     ).toBe('WARNING');
   });
 
+  it('does not apply the database RPO to scopes without an explicit RPO policy', () => {
+    const result = computeRecoveryReadiness({
+      ...base,
+      rpoHours: undefined,
+      latestVerifiedAt: new Date(NOW.getTime() - 30 * 3_600_000),
+      latestTestRestoreAt: NOW,
+    });
+    expect(result.status).toBe('VERIFIED');
+    expect(result.reasons[0]).toContain('tidak ada target RPO khusus');
+  });
+
   it('rejects future recovery timestamps as ineligible for freshness and RPO', () => {
     const result = computeRecoveryReadiness({ ...base, latestVerifiedAt: new Date(NOW.getTime() + 1_000) });
     expect(result.status).toBe('CRITICAL');

@@ -3,8 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * Regression test kontrak overlay HAFTA (docs/DROPDOWN-STANDARD.md).
  *
- * Fokus: posisi relatif trigger↔panel harus konstan sepanjang scroll
- * (toleransi hanya subpixel), tanpa perpindahan sisi yang terlihat.
+ * Fokus: posisi relatif trigger↔panel harus konstan sepanjang scroll dan
+ * panel tetap di dalam boundary yang diizinkan ketika collision engine flip.
  */
 
 const EMAIL = process.env.E2E_EMAIL ?? 'patient@dummy.hafta.test';
@@ -78,6 +78,10 @@ type Sample = {
   gap: number;
   dx: number;
   height: number;
+  top: number;
+  bottom: number;
+  topbarBottom: number;
+  mobileNavTop: number | null;
 };
 
 async function samplePopover(page: Page): Promise<Sample | null> {
@@ -98,6 +102,13 @@ async function samplePopover(page: Page): Promise<Sample | null> {
       gap: Number((side === 'top' ? t.top - p.bottom : p.top - t.bottom).toFixed(2)),
       dx: Number((p.left - t.left).toFixed(2)),
       height: Math.round(p.height),
+      top: p.top,
+      bottom: p.bottom,
+      topbarBottom: document.querySelector('[data-tour="dashboard-topbar"]')?.getBoundingClientRect().bottom ?? 0,
+      mobileNavTop: (() => {
+        const nav = document.querySelector<HTMLElement>('[data-tour="dashboard-mobile-nav"]');
+        return nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect().top : null;
+      })(),
     };
   });
 }
@@ -193,14 +204,14 @@ test.describe('overlay anchoring contract', () => {
     const visible = samples.filter((s) => s.visible);
     expect(visible.length, 'panel harus sempat terlihat saat scroll pendek').toBeGreaterThan(0);
 
-    // Sisi tidak boleh berubah selama panel terlihat (anti-flip).
-    const visibleSides = new Set(visible.map((s) => s.side));
-    expect([...visibleSides]).toEqual(['top']);
-
-    // Jarak & alignment konstan (hanya subpixel rounding).
+    // Jarak & alignment tetap terikat setelah sisi menyesuaikan (hanya subpixel rounding).
     for (const sample of visible) {
       expect(Math.abs(sample.gap - 8)).toBeLessThanOrEqual(SUBPIXEL_TOLERANCE);
       expect(Math.abs(sample.dx)).toBeLessThanOrEqual(SUBPIXEL_TOLERANCE);
+      expect(sample.top).toBeGreaterThanOrEqual(sample.topbarBottom - SUBPIXEL_TOLERANCE);
+      if (sample.mobileNavTop !== null) {
+        expect(sample.bottom).toBeLessThanOrEqual(sample.mobileNavTop + SUBPIXEL_TOLERANCE);
+      }
     }
 
     // Panel boleh disembunyikan saat ruang habis, tetapi tidak boleh mengecil

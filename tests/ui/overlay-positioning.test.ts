@@ -12,12 +12,11 @@ import {
 /**
  * Regression guard untuk keputusan penempatan overlay mengambang.
  *
- * `resolvePreferredSide` menentukan sisi panel SEKALI saat dibuka. Sisi ini
- * yang membuat panel tidak berpindah sisi (flip) saat halaman di-scroll, jadi
- * perhitungannya harus stabil terhadap geometri anchor yang sebenarnya.
+ * Sisi awal mengikuti geometri anchor dan collision boundary; Base UI tetap
+ * bertanggung jawab atas flip/shift setelah perubahan layout atau scroll.
  */
 
-const PADDING: CollisionPadding = { top: 76, right: 12, bottom: 16, left: 12 };
+const PADDING: CollisionPadding = { top: 12, right: 12, bottom: 16, left: 12 };
 const SIDE_OFFSET = 8;
 
 function fakeAnchor(rect: { top: number; bottom: number; height: number }): HTMLElement {
@@ -47,7 +46,7 @@ afterEach(() => {
 describe('resolvePreferredSide', () => {
   it('memilih sisi atas ketika ruang di atas lebih besar (field dekat bawah viewport)', () => {
     setViewportHeight(760);
-    // Space above = 578 - 76 - 8 = 494; space below = 760 - 16 - 622 - 8 = 114.
+    // Space above = 578 - 12 - 8 = 558; space below = 760 - 16 - 622 - 8 = 114.
     const anchor = fakeAnchor({ top: 578, bottom: 622, height: 44 });
 
     expect(resolvePreferredSide(anchor, PADDING, SIDE_OFFSET)).toBe('top');
@@ -55,7 +54,7 @@ describe('resolvePreferredSide', () => {
 
   it('memilih sisi bawah ketika ruang di bawah lebih besar (field dekat atas viewport)', () => {
     setViewportHeight(760);
-    // Space above = 120 - 76 - 8 = 36; space below = 760 - 16 - 164 - 8 = 572.
+    // Space above = 120 - 12 - 8 = 100; space below = 760 - 16 - 164 - 8 = 572.
     const anchor = fakeAnchor({ top: 120, bottom: 164, height: 44 });
 
     expect(resolvePreferredSide(anchor, PADDING, SIDE_OFFSET)).toBe('bottom');
@@ -63,12 +62,10 @@ describe('resolvePreferredSide', () => {
 
   it('memilih bawah saat ruang atas dan bawah sama (seri)', () => {
     setViewportHeight(400);
-    // Tinggi trigger 44 → titik seri: bottom = (H + padding.top + padding.bottom + 2*offset + height)/2.
-    // H=400, padding 76/16, offset 8, height 44 → bottom 272-... dihitung agar
-    // spaceAbove === spaceBelow.
-    const anchor = fakeAnchor({ top: 208, bottom: 252, height: 44 });
-    const spaceAbove = 208 - PADDING.top - SIDE_OFFSET;
-    const spaceBelow = 400 - PADDING.bottom - 252 - SIDE_OFFSET;
+    // Pada t=176, ruang atas dan bawah sama dengan viewport 400px.
+    const anchor = fakeAnchor({ top: 176, bottom: 220, height: 44 });
+    const spaceAbove = 176 - PADDING.top - SIDE_OFFSET;
+    const spaceBelow = 400 - PADDING.bottom - 220 - SIDE_OFFSET;
     expect(spaceAbove).toBe(spaceBelow);
 
     expect(resolvePreferredSide(anchor, PADDING, SIDE_OFFSET)).toBe('bottom');
@@ -83,9 +80,16 @@ describe('resolvePreferredSide', () => {
     expect(resolvePreferredSide(anchor, PADDING, SIDE_OFFSET)).toBeNull();
   });
 
-  it('hasilnya konsisten untuk scroll kecil (tidak berubah sisi)', () => {
+  it('menghitung sisi awal dari boundary content, bukan keseluruhan viewport', () => {
     setViewportHeight(800);
-    // Panel 364px: pada posisi ini ruang atas (494) tetap dominan untuk rentang
+    const boundary = { x: 100, y: 80, width: 900, height: 620, left: 100, top: 80, right: 1000, bottom: 700 };
+    expect(resolvePreferredSide(fakeAnchor({ top: 90, bottom: 134, height: 44 }), PADDING, SIDE_OFFSET, boundary)).toBe('bottom');
+    expect(resolvePreferredSide(fakeAnchor({ top: 590, bottom: 634, height: 44 }), PADDING, SIDE_OFFSET, boundary)).toBe('top');
+  });
+
+  it('menghitung sisi awal dari geometri anchor yang diberikan', () => {
+    setViewportHeight(800);
+    // Panel 364px: pada posisi ini ruang atas tetap dominan untuk rentang
     // scroll pendek, sehingga sisi tidak boleh berpindah.
     const sides = [0, 24, 48, 72].map((delta) =>
       resolvePreferredSide(fakeAnchor({ top: 578 - delta, bottom: 622 - delta, height: 44 }), PADDING, SIDE_OFFSET),
@@ -128,7 +132,7 @@ describe('isOverlaySide', () => {
 
 describe('OVERLAY_COLLISION_AVOIDANCE', () => {
   it('mengunci sisi penempatan agar panel tidak flip saat scroll', () => {
-    expect(OVERLAY_COLLISION_AVOIDANCE.side).toBe('none');
+    expect(OVERLAY_COLLISION_AVOIDANCE.side).toBe('flip');
     expect(OVERLAY_COLLISION_AVOIDANCE.fallbackAxisSide).toBe('none');
   });
 

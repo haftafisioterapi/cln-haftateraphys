@@ -143,11 +143,11 @@ export function BackupOverviewPanel({
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <MetadataBadge tone={readiness.tone}>{readiness.label}</MetadataBadge>
-            <MetadataBadge
-              tone={backup.worker.configured ? (backup.worker.healthy ? 'positive' : 'critical') : 'neutral'}
-            >
-              Worker{' '}
-              {backup.worker.configured ? (backup.worker.healthy ? 'aktif' : 'tanpa heartbeat') : 'belum disiapkan'}
+            <MetadataBadge tone={backup.worker.healthy ? 'positive' : backup.worker.configured ? 'critical' : 'unknown'}>
+              Worker {backup.worker.healthy ? 'siaga' : backup.worker.configured ? 'tanpa heartbeat' : 'belum diketahui'}
+            </MetadataBadge>
+            <MetadataBadge tone={backup.configuration.workerConfigured ? 'positive' : 'neutral'}>
+              Dispatch langsung {backup.configuration.workerConfigured ? 'siap' : 'belum dikonfigurasi'}
             </MetadataBadge>
             <MetadataBadge tone={backup.scheduler.healthy ? 'positive' : 'unknown'}>
               Scheduler {backup.scheduler.healthy ? 'aktif' : 'belum terdeteksi'}
@@ -178,7 +178,7 @@ export function BackupOverviewPanel({
             <Metric
               label="Backup berhasil terakhir"
               tooltip="Waktu selesai job backup terakhir yang berstatus sukses."
-              value={backup.lastSuccessful ? formatRelative(backup.lastSuccessful.completedAt) : 'Belum ada'}
+              value={backup.lastSuccessful ? formatRelative(backup.lastSuccessful.completedAt, backup.checkedAt) : 'Belum ada'}
               hint={backup.lastSuccessful ? backup.lastSuccessful.reference : undefined}
               tone={backup.lastSuccessful ? 'positive' : 'critical'}
             />
@@ -229,7 +229,7 @@ export function BackupOverviewPanel({
               tooltip="Pengujian pemulihan backup pada lingkungan terisolasi tanpa mengubah database production."
               value={
                 backup.testRestore.lastStatus === 'COMPLETED'
-                  ? formatRelative(backup.testRestore.lastCompletedAt)
+                  ? formatRelative(backup.testRestore.lastCompletedAt, backup.checkedAt)
                   : backup.testRestore.lastStatus === 'FAILED'
                     ? 'Gagal'
                     : 'Belum pernah'

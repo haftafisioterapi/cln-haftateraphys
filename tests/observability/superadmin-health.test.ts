@@ -88,7 +88,7 @@ describe('Super Admin infrastructure health evidence', () => {
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
   });
 
-  it('reports the Full System daily cadence as policy mismatch without changing RPO', () => {
+  it('does not apply the database RPO to a Full System schedule without a separate policy', () => {
     const note = getFullSystemRpoPolicyNote({
       rpoHours: 6,
       enabledSchedules: [
@@ -96,8 +96,7 @@ describe('Super Admin infrastructure health evidence', () => {
         { type: 'FULL_SYSTEM', frequency: 'DAILY', hour: 2, timezone: 'Asia/Jakarta' },
       ],
     });
-    expect(note).toContain('Full System berjalan harian pukul 02:00 Asia/Jakarta');
-    expect(note).toContain('target RPO 6 jam');
+    expect(note).toBeNull();
     expect(getFullSystemRpoPolicyNote({ rpoHours: 24, enabledSchedules: [{ type: 'FULL_SYSTEM', frequency: 'DAILY', hour: 2, timezone: 'Asia/Jakarta' }] })).toBeNull();
   });
 });

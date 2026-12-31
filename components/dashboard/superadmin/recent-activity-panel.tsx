@@ -87,7 +87,7 @@ export function RecentActivityPanel({ activity }: { activity: RecentSystemActivi
                         </span>
                       ) : null}
                       {!grouped ? <span aria-hidden="true">•</span> : null}
-                      <span title={formatDateTime(item.lastAt)}>{formatRelative(item.lastAt)}</span>
+                      <span title={formatDateTime(item.lastAt)}>{formatRelative(item.lastAt, activity.checkedAt)}</span>
                       {item.securitySensitive ? (
                         <MetadataBadge tone={item.severity === 'critical' ? 'critical' : 'warning'} className="ml-0.5">
                           Sensitif

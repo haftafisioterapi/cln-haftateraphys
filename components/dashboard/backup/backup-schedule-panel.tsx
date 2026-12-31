@@ -266,6 +266,19 @@ export function BackupSchedulePanel({
                 new Date(schedule.checkedAt),
                 schedule.enabled,
               );
+              const runtimeLabel = !schedule.enabled
+                ? 'Nonaktif'
+                : schedule.jobStatus === 'QUEUED'
+                  ? 'Dalam antrean'
+                  : schedule.jobStatus
+                    ? 'Sedang diproses'
+                    : health === 'MISSED'
+                      ? 'Jadwal terlewat'
+                      : health === 'DUE'
+                        ? 'Menunggu scheduler'
+                        : health === 'SCHEDULED'
+                          ? 'Terjadwal'
+                          : 'Status belum diketahui';
               return (
                 <li key={schedule.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -293,9 +306,9 @@ export function BackupSchedulePanel({
                         {changing
                           ? 'Menunggu perubahan'
                           : schedule.enabled && schedule.nextRunAt
-                            ? `${health === 'SCHEDULED' ? 'Berikutnya' : 'Jatuh tempo'}: ${formatDateTime(schedule.nextRunAt)}`
-                            : 'Tidak dijadwalkan'}{' '}
-                        • Scheduler terakhir memproses:{' '}
+                            ? `${runtimeLabel}: ${formatDateTime(schedule.nextRunAt)}`
+                            : runtimeLabel}{' '}
+                        • Eksekusi terakhir:{' '}
                         {schedule.lastRunAt ? formatDateTime(schedule.lastRunAt) : 'belum pernah'}
                       </p>
                       {changing ? (

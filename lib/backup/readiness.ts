@@ -46,7 +46,8 @@ export type ReadinessInput = {
   latestTestRestoreAt: Date | null;
   latestTestRestoreStatus: 'COMPLETED' | 'FAILED' | null;
   testRestoreTargetReady: boolean;
-  rpoHours: number;
+  /** Database RPO applies only to scopes with an explicit policy. */
+  rpoHours?: number;
   testRestoreMaxAgeDays: number;
   storageAvailable: boolean;
   encryptionAvailable: boolean;
@@ -148,12 +149,12 @@ export function computeRecoveryReadiness(input: ReadinessInput): ReadinessResult
     reasons.push(`Test restore terakhir lebih dari ${input.testRestoreMaxAgeDays} hari.`);
   }
 
-  if (ageHours !== null && ageHours > input.rpoHours * 2) {
+  if (input.rpoHours !== undefined && ageHours !== null && ageHours > input.rpoHours * 2) {
     reasons.unshift(`Recovery point terverifikasi lebih tua dari ${input.rpoHours * 2} jam.`);
     return { status: 'CRITICAL', reasons, ageHours, testRestoreAgeDays };
   }
 
-  if (ageHours !== null && ageHours > input.rpoHours) {
+  if (input.rpoHours !== undefined && ageHours !== null && ageHours > input.rpoHours) {
     reasons.unshift(`RPO ${input.rpoHours} jam terlampaui oleh recovery point terverifikasi.`);
     return { status: 'WARNING', reasons, ageHours, testRestoreAgeDays };
   }
@@ -174,7 +175,9 @@ export function computeRecoveryReadiness(input: ReadinessInput): ReadinessResult
 
   return {
     status: 'VERIFIED',
-    reasons: ['Backup terverifikasi dalam RPO dan test restore terisolasi terbaru berhasil.'],
+    reasons: [input.rpoHours === undefined
+      ? 'Backup terverifikasi dan uji pemulihan terisolasi terbaru berhasil; tidak ada target RPO khusus untuk cakupan ini.'
+      : `Backup terverifikasi dalam RPO ${input.rpoHours} jam dan uji pemulihan terisolasi terbaru berhasil.`],
     ageHours,
     testRestoreAgeDays,
   };

@@ -2,8 +2,9 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, CheckCircle2, DatabaseZap, Loader2, ShieldCheck, XCircle } from 'lucide-react';
-import { AppSelect } from '@/components/ui/app-select';
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Clock3, DatabaseZap, History, Info, Loader2, ShieldCheck, XCircle } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { AppSelect, type AppSelectGroup, type AppSelectOption } from '@/components/ui/app-select';
 import {
   Dialog,
   DialogContent,
@@ -18,14 +19,14 @@ import { decideRestoreAction, requestRestoreAction, revokeRestoreApprovalAction 
 import type { TestRestoreAvailability } from '@/lib/backup/config';
 import { RECOVERY_SOURCE_LABEL, TEST_RESTORE_TARGET_LABEL } from '@/lib/backup/readiness';
 import type { BackupJobView, BackupOverview, BackupRestoreView, getBackupRestoreHistory } from '@/server/queries/backup';
-import { formatDateTime, formatDuration, formatNumber, formatBytes } from './backup-format';
-import { BackupTypeIcon, IntegrityBadge, ReadinessBadge, StatusBadge, TRIGGER_LABEL, TYPE_LABEL, type StatusTone } from './backup-status-badge';
+import { formatDateTime, formatDuration, formatNumber, formatBytes, formatRelative } from './backup-format';
+import { BackupTypeIcon, IntegrityBadge, INTEGRITY_STATUS_LABEL, ReadinessBadge, StatusBadge, TRIGGER_LABEL, TYPE_LABEL, type StatusTone } from './backup-status-badge';
 import type { BackupPermissions } from './types';
 import { Button } from '@/components/ui/button';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
-import { Input } from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { PaginationBar } from '@/components/ui/pagination-bar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmergencyRecoveryControl } from './emergency-recovery-control';
@@ -45,6 +46,51 @@ const RESTORE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
 function RestoreStatusBadge({ status }: { status: string }) {
   const config = RESTORE_STATUS[status] ?? { label: status, tone: 'neutral' as const };
   return <StatusBadge tone={config.tone}>{config.label}</StatusBadge>;
+}
+
+const BACKUP_GROUP_ORDER = ['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const;
+
+function createBackupGroups(jobs: BackupJobView[]): AppSelectGroup[] {
+  return BACKUP_GROUP_ORDER.map((type) => {
+    const options: AppSelectOption[] = [...jobs.filter((job) => job.type === type)]
+      .sort((a, b) => new Date(b.recoveryPointAt ?? b.requestedAt).getTime() - new Date(a.recoveryPointAt ?? a.requestedAt).getTime())
+      .map((job) => ({
+        value: job.id,
+        label: job.reference,
+        selectedLabel: job.reference,
+        description: `Titik pemulihan ${formatDateTime(job.recoveryPointAt)} · ${TRIGGER_LABEL[job.trigger] ?? job.trigger}`,
+        metadata: `${formatBytes(job.fileSizeBytes)} · Integritas ${INTEGRITY_STATUS_LABEL[job.verificationStatus] ?? job.verificationStatus}`,
+        icon: <BackupTypeIcon type={job.type} />,
+      }));
+    return { label: TYPE_LABEL[type] ?? type, icon: <BackupTypeIcon type={type} />, options };
+  }).filter((group) => group.options.length > 0);
+}
+
+function snapshotConsistencyLabel(job: BackupJobView) {
+  if (job.type === 'DOCUMENTS') return 'tidak berlaku untuk backup dokumen';
+  return job.consistencyStatus === 'VERIFIED'
+    ? 'konsistensi terverifikasi'
+    : `belum dibuktikan (${job.consistencyStatus})`;
+}
+
+function SelectedBackupSummary({ job }: { job: BackupJobView }) {
+  return (
+    <section aria-label={`Ringkasan backup ${job.reference}`} className="rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex min-w-0 items-center gap-2 text-xs font-bold text-[var(--hafta-ink)]"><BackupTypeIcon type={job.type} /><span className="break-all">{job.reference}</span></p>
+        <IntegrityBadge status={job.verificationStatus} />
+      </div>
+      <dl className="mt-2 grid gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground sm:grid-cols-2">
+        <div><dt className="inline font-semibold text-foreground">Cakupan: </dt><dd className="inline">{TYPE_LABEL[job.type] ?? job.type}</dd></div>
+        <div><dt className="inline font-semibold text-foreground">Pemicu: </dt><dd className="inline">{TRIGGER_LABEL[job.trigger] ?? job.trigger}</dd></div>
+        <div><dt className="inline font-semibold text-foreground">Titik pemulihan: </dt><dd className="inline">{formatDateTime(job.recoveryPointAt)}</dd></div>
+        <div><dt className="inline font-semibold text-foreground">Ukuran arsip: </dt><dd className="inline">{formatBytes(job.fileSizeBytes)}</dd></div>
+        <div><dt className="inline font-semibold text-foreground">Snapshot: </dt><dd className="inline">{snapshotConsistencyLabel(job)}</dd></div>
+        {job.databaseTableCount !== null ? <div><dt className="inline font-semibold text-foreground">Tabel database: </dt><dd className="inline">{formatNumber(job.databaseTableCount)}</dd></div> : null}
+        {job.documentObjectCount !== null ? <div><dt className="inline font-semibold text-foreground">Dokumen: </dt><dd className="inline">{formatNumber(job.documentObjectCount)} objek · {formatBytes(job.documentTotalBytes)}</dd></div> : null}
+      </dl>
+    </section>
+  );
 }
 
 export function BackupRecoveryPanel({
@@ -101,39 +147,18 @@ export function BackupRecoveryPanel({
   const recoveryPage = recoveryHistory.page;
   const [selectedRecoveryId, setSelectedRecoveryId] = useState<string | null>(null);
   const [recoveryDetailTab, setRecoveryDetailTab] = useState('summary');
-  const [backupSearch, setBackupSearch] = useState('');
-  const [backupPage, setBackupPage] = useState(1);
-
-  const testRestoreEnabled = !emergencyControl.frozen && Object.values(testRestoreAvailability).some((status) => status !== 'DISABLED');
+  const testRestoreConfigured = Object.values(testRestoreAvailability).some((status) => status === 'READY');
+  const testRestoreEnabled = !emergencyControl.frozen && testRestoreConfigured;
   const storageAvailable = overview.storage.status === 'CONNECTED' || overview.storage.status === 'DEGRADED';
   const eligibleTestBackups = useMemo(() => verifiedBackups.filter((job) =>
     storageAvailable && testRestoreAvailability[job.type] === 'READY' && job.testRestoreSourceCode === 'AVAILABLE'),
   [verifiedBackups, testRestoreAvailability, storageAvailable]);
-  const filteredTestBackups = useMemo(() => {
-    const query = backupSearch.trim().toLocaleLowerCase('id-ID');
-    return eligibleTestBackups.filter((job) => [job.reference, TYPE_LABEL[job.type], TRIGGER_LABEL[job.trigger]]
-      .some((value) => value?.toLocaleLowerCase('id-ID').includes(query)));
-  }, [eligibleTestBackups, backupSearch]);
-  const backupPageCount = Math.max(1, Math.ceil(filteredTestBackups.length / 10));
-  const testOptions = useMemo(() => {
-    const pageRows = filteredTestBackups.slice((backupPage - 1) * 10, backupPage * 10);
-    const selected = filteredTestBackups.find((job) => job.id === testBackupId);
-    const visibleRows = selected && !pageRows.some((job) => job.id === selected.id) ? [...pageRows, selected] : pageRows;
-    return visibleRows.map((job) => ({
-      value: job.id,
-      label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${TRIGGER_LABEL[job.trigger] ?? job.trigger} • ${formatDateTime(job.completedAt)}`,
-      icon: <BackupTypeIcon type={job.type} />,
-    }));
-  }, [filteredTestBackups, backupPage, testBackupId]);
-  const productionOptions = useMemo(
-    () =>
-      verifiedBackups.map((job) => ({
-        value: job.id,
-          label: `${job.reference} • ${TYPE_LABEL[job.type] ?? job.type} • ${TRIGGER_LABEL[job.trigger] ?? job.trigger} • ${formatDateTime(job.completedAt)}`,
-          icon: <BackupTypeIcon type={job.type} />,
-      })),
-    [verifiedBackups],
-  );
+  const testBackupGroups = useMemo(() => createBackupGroups(eligibleTestBackups), [eligibleTestBackups]);
+  const productionBackupGroups = useMemo(() => createBackupGroups(verifiedBackups), [verifiedBackups]);
+  const testOptions = testBackupGroups.flatMap((group) => group.options);
+  const productionOptions = productionBackupGroups.flatMap((group) => group.options);
+  const selectedTestBackup = eligibleTestBackups.find((job) => job.id === testBackupId);
+  const selectedProductionBackup = verifiedBackups.find((job) => job.id === productionBackupId);
 
   function submitTestRestore() {
     if (!testOptions.some((option) => option.value === testBackupId)) return;
@@ -228,6 +253,9 @@ export function BackupRecoveryPanel({
   const recoveryPageCount = recoveryHistory.pageCount;
   const pagedRestores = recoveryHistory.items;
   const selectedRecovery = restores.find((restore) => restore.id === selectedRecoveryId) ?? null;
+  const selectedRecoverySource = selectedRecovery
+    ? verifiedBackups.find((backup) => backup.id === selectedRecovery.backupJobId) ?? null
+    : null;
 
   function updateRecoveryFilters(updates: Record<string, string>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -246,6 +274,14 @@ export function BackupRecoveryPanel({
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <Tabs defaultValue="readiness" className="space-y-4">
+        <TabsList aria-label="Bagian pemulihan" className="grid h-auto w-full grid-cols-2 gap-1 rounded-2xl p-1 sm:grid-cols-4">
+          <TabsTrigger value="readiness" className="min-h-10 gap-1.5 whitespace-normal rounded-xl px-2 text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />Kesiapan</TabsTrigger>
+          <TabsTrigger value="test" className="min-h-10 gap-1.5 whitespace-normal rounded-xl px-2 text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />Uji pemulihan</TabsTrigger>
+          <TabsTrigger value="production" className="min-h-10 gap-1.5 whitespace-normal rounded-xl px-2 text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><DatabaseZap className="h-4 w-4 shrink-0" aria-hidden="true" />Pemulihan produksi</TabsTrigger>
+          <TabsTrigger value="history" className="min-h-10 gap-1.5 whitespace-normal rounded-xl px-2 text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><History className="h-4 w-4 shrink-0" aria-hidden="true" />Riwayat pemulihan</TabsTrigger>
+        </TabsList>
+        <TabsContent value="readiness" className="mt-0">
       <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -258,22 +294,58 @@ export function BackupRecoveryPanel({
           </div>
           <ReadinessBadge status={overview.readiness.status} />
         </div>
-        <ul className="mt-3 space-y-2">
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
           {(['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const).map((type) => (
-            <li key={type} className="flex flex-wrap items-center gap-2 text-xs">
-              <ReadinessBadge status={overview.readinessByType[type].status} />
-              <span>{TYPE_LABEL[type]}</span>
-              <span className="text-muted-foreground">{overview.readinessByType[type].reasons[0]}</span>
-            </li>
+            <article key={type} className="rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3">
+              {(() => {
+                const backup = overview.latestRecoverableByType[type];
+                const latestRestore = restores
+                  .filter((restore) => restore.backupType === type)
+                  .sort((a, b) => new Date(b.completedAt ?? b.requestedAt).getTime() - new Date(a.completedAt ?? a.requestedAt).getTime())[0];
+                return (
+                  <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hafta-ink)]"><BackupTypeIcon type={type} />{TYPE_LABEL[type]}</h3>
+                <ReadinessBadge status={overview.readinessByType[type].status} />
+              </div>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                {backup
+                  ? `Titik pemulihan ${formatDateTime(backup.recoveryPointAt)} · ${formatRelative(backup.recoveryPointAt, overview.generatedAtMs)}`
+                  : 'Belum ada titik pemulihan yang dapat digunakan.'}
+              </p>
+              <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+                <Clock3 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {type === 'DATABASE'
+                  ? backup && overview.readinessByType[type].ageHours !== null
+                    ? `RPO database ${overview.config.rpoHours} jam · ${overview.readinessByType[type].ageHours < 0 ? 'waktu titik pemulihan tidak valid' : overview.readinessByType[type].ageHours <= overview.config.rpoHours ? 'memenuhi target' : 'target terlampaui'}`
+                    : `RPO database ${overview.config.rpoHours} jam · belum ada titik yang dapat dinilai`
+                  : 'Tidak ada target RPO khusus untuk cakupan ini'}
+              </p>
+              {backup ? (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                  <span className="font-mono">{backup.reference}</span>
+                  <IntegrityBadge status={backup.verificationStatus} />
+                  <span className="inline-flex items-center gap-1">Snapshot: {snapshotConsistencyLabel(backup)}</span>
+                </div>
+              ) : null}
+              {backup ? <p className="mt-1 text-[10px] text-muted-foreground">Diverifikasi {formatDateTime(backup.verifiedAt)}</p> : null}
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                Uji pemulihan: {latestRestore ? `${RESTORE_STATUS[latestRestore.status]?.label ?? latestRestore.status} · ${formatDateTime(latestRestore.completedAt ?? latestRestore.requestedAt)}` : 'belum ada bukti untuk cakupan ini'}
+              </p>
+              {overview.readinessByType[type].reasons.length > 0 ? (
+                <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+                  {overview.readinessByType[type].reasons.map((reason) => <li key={reason} className="flex gap-1.5"><Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{reason}</li>)}
+                </ul>
+              ) : null}
+                  </>
+                );
+              })()}
+            </article>
           ))}
-        </ul>
-        <ul className="mt-3 grid gap-1.5 text-[11px] leading-relaxed text-muted-foreground sm:grid-cols-2">
-          {overview.readiness.reasons.map((reason) => (
-            <li key={reason} className="rounded-xl bg-[var(--hafta-surface-soft)] px-2.5 py-2">
-              • {reason}
-            </li>
-          ))}
-        </ul>
+        </div>
+        {overview.readiness.reasons.length > 0 ? <ul className="mt-3 grid gap-1.5 text-[11px] leading-relaxed text-muted-foreground sm:grid-cols-2">
+          {[...new Set(overview.readiness.reasons)].map((reason) => <li key={reason} className="flex gap-1.5 rounded-xl bg-[var(--hafta-surface-soft)] px-2.5 py-2"><Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{reason}</li>)}
+        </ul> : null}
         <p className="mt-2 text-[11px] text-muted-foreground">
           Test restore terakhir:{' '}
           {overview.testRestore.lastCompletedAt
@@ -282,26 +354,23 @@ export function BackupRecoveryPanel({
           . Status: {overview.testRestore.lastStatus ? RESTORE_STATUS[overview.testRestore.lastStatus]?.label : 'tidak tersedia'}.
         </p>
       </section>
+        </TabsContent>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+        <TabsContent value="test" className="mt-0">
         <section className="rounded-3xl border border-border bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
-            <DatabaseZap className="h-4 w-4" aria-hidden="true" /> Test restore terisolasi
+            <DatabaseZap className="h-4 w-4" aria-hidden="true" /> Uji pemulihan terisolasi
           </h2>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             Uji database memakai target Neon terisolasi. Uji dokumen memeriksa checksum setelah menulis ke bucket R2 privat.
             Uji sistem lengkap memerlukan kedua target.
           </p>
 
-          {!testRestoreEnabled ? (
-            <p className="mt-3 text-xs text-muted-foreground">{TEST_RESTORE_TARGET_LABEL.DISABLED}</p>
-          ) : (
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-              {(['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const).map((type) => (
-                <li key={type}>{TYPE_LABEL[type]} · {TEST_RESTORE_TARGET_LABEL[testRestoreAvailability[type]]}</li>
-              ))}
-            </ul>
-          )}
+          <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+            {(['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const).map((type) => (
+              <li key={type} className="flex items-start gap-1.5"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{TYPE_LABEL[type]} · {TEST_RESTORE_TARGET_LABEL[testRestoreAvailability[type]]}</li>
+            ))}
+          </ul>
           <p className="mt-2 text-xs text-muted-foreground">
             {overview.config.encryptionStatus === 'AVAILABLE'
               ? `Kunci aktif tersedia · ${overview.config.currentEncryptionKeyId}`
@@ -310,38 +379,36 @@ export function BackupRecoveryPanel({
           {!storageAvailable ? (
             <p className="mt-2 text-xs text-muted-foreground">{RECOVERY_SOURCE_LABEL.BACKUP_STORAGE_UNAVAILABLE}</p>
           ) : null}
-          {testRestoreEnabled && storageAvailable && overview.config.encryptionConfigured ? (
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-              {verifiedBackups.flatMap(({ id, reference, type, testRestoreSourceCode }) =>
-                testRestoreAvailability[type] === 'READY' && testRestoreSourceCode && testRestoreSourceCode !== 'AVAILABLE'
-                  ? [<li key={id}>{reference} · {RECOVERY_SOURCE_LABEL[testRestoreSourceCode]}</li>]
-                  : []).slice(0, 3)}
-            </ul>
-          ) : null}
-
-          {permissions.restoreTest ? (
+          {!permissions.restoreTest ? (
+            <p className="mt-3 text-[11px] text-muted-foreground">Anda tidak memiliki izin uji pemulihan.</p>
+          ) : !testRestoreEnabled || !storageAvailable || !overview.config.encryptionConfigured ? (
+            <div role="status" className="mt-3 rounded-2xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-3 text-xs leading-relaxed text-[var(--hafta-800)]">
+              {emergencyControl.frozen
+                ? 'Uji pemulihan ditahan karena Write Freeze aktif.'
+                : !testRestoreConfigured
+                  ? 'Uji pemulihan belum tersedia karena target terisolasi yang diperlukan belum siap.'
+                  : !storageAvailable
+                    ? 'Uji pemulihan menunggu koneksi penyimpanan backup.'
+                    : 'Uji pemulihan menunggu konfigurasi kunci enkripsi.'}
+            </div>
+          ) : (
             <div className="mt-3 space-y-2">
               <div className="space-y-1">
                 <Label htmlFor="test-restore-backup">Backup terverifikasi</Label>
-                <div className="flex gap-2">
-                  <Input id="test-restore-backup-search" value={backupSearch} maxLength={100}
-                    onChange={(event) => { setBackupSearch(event.target.value); setBackupPage(1); }}
-                    placeholder="Cari referensi, tipe, pemicu" aria-label="Cari backup terverifikasi" disabled={pending} />
-                  {backupSearch ? <Button type="button" variant="outline" onClick={() => { setBackupSearch(''); setBackupPage(1); }} disabled={pending}>Reset</Button> : null}
-                </div>
                 <AppSelect
                   id="test-restore-backup"
                   value={testBackupId}
                   onChange={setTestBackupId}
-                  options={testOptions}
-                  placeholder={!testRestoreEnabled ? 'Uji pemulihan nonaktif' :
-                    testOptions.length === 0 ? 'Periksa konfigurasi dan kelayakan backup' : 'Pilih backup'}
+                  groups={testBackupGroups}
+                  searchable
+                  searchPlaceholder="Cari referensi, tipe, atau pemicu"
+                  placeholder={testOptions.length === 0 ? 'Belum ada backup yang memenuhi syarat' : 'Pilih backup terverifikasi'}
                   disabled={!testRestoreEnabled || eligibleTestBackups.length === 0 || pending}
-                  emptyMessage="Tidak ada backup yang sesuai dengan pencarian dan target."
+                  emptyMessage="Belum ada backup terverifikasi untuk target uji yang tersedia."
                 />
-                {filteredTestBackups.length > 0 ? <PaginationBar page={Math.min(backupPage, backupPageCount)} pageCount={backupPageCount}
-                  onPageChange={setBackupPage} className="mt-0 border-0 px-0" /> : null}
+                {verifiedBackups.length >= 50 ? <p className="text-[10px] text-muted-foreground">Daftar mengambil 50 backup terverifikasi terbaru dari sumber yang tersedia.</p> : null}
               </div>
+              {selectedTestBackup ? <SelectedBackupSummary job={selectedTestBackup} /> : null}
               <div className="space-y-1">
                 <label htmlFor="test-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
                   Alasan uji (minimal 10 karakter)
@@ -365,11 +432,11 @@ export function BackupRecoveryPanel({
                 Mulai test restore
               </Button>
             </div>
-          ) : (
-            <p className="mt-3 text-[11px] text-muted-foreground">Anda tidak memiliki izin test restore.</p>
           )}
         </section>
+        </TabsContent>
 
+        <TabsContent value="production" className="mt-0 space-y-4">
         <section className="rounded-3xl border border-[var(--hafta-200)]/80 bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
             <AlertTriangle className="h-4 w-4 text-amber-700" aria-hidden="true" /> Pemulihan produksi
@@ -377,6 +444,27 @@ export function BackupRecoveryPanel({
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             Ajukan dan tinjau permintaan pemulihan di sini. Pengalihan layanan dilakukan sesuai runbook, dengan jadwal pemeliharaan, backup pengaman, dan verifikasi target.
           </p>
+
+          {(() => {
+            const targetReady = validProductionTarget && productionRecoveryAvailable && !emergencyControl.frozen;
+            const reviewReady = Boolean(selectedProductionBackup && productionReason.trim().length >= 10);
+            const requestReady = Boolean(targetReady && reviewReady && permissions.restoreRequest && !pending);
+            const steps = [
+              { label: 'Pilih titik pemulihan', ready: Boolean(selectedProductionBackup), icon: DatabaseZap },
+              { label: 'Tinjau cakupan dan dampak', ready: reviewReady, icon: ClipboardCheck },
+              { label: 'Pastikan target siap', ready: reviewReady && targetReady, icon: ShieldCheck },
+              { label: 'Ajukan permintaan', ready: requestReady, icon: History },
+            ];
+            const activeIndex = steps.findIndex((step) => !step.ready);
+            return <ol className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tahapan permintaan pemulihan produksi">
+              {steps.map(({ label, ready, icon: Icon }, index) => (
+                <li key={label} aria-current={index === activeIndex ? 'step' : undefined} className={cn('flex items-center gap-2 rounded-xl border p-2.5 text-[11px] font-medium', ready ? 'border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)] text-[var(--hafta-grn-800)]' : 'border-border bg-[var(--hafta-surface-soft)] text-muted-foreground')}>
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current bg-card" aria-hidden="true"><Icon className="h-3.5 w-3.5" /></span>
+                  <span><span className="block text-[9px] uppercase tracking-wide">Tahap {index + 1} · {ready ? 'terpenuhi' : 'menunggu'}</span>{label}</span>
+                </li>
+              ))}
+            </ol>;
+          })()}
 
           {permissions.restoreRequest ? (
             <div className="mt-3 space-y-2">
@@ -389,17 +477,21 @@ export function BackupRecoveryPanel({
                   id="production-restore-backup"
                   value={productionBackupId}
                   onChange={setProductionBackupId}
-                  options={productionOptions}
-                  placeholder={productionOptions.length === 0 ? 'Belum ada backup terverifikasi' : 'Pilih backup'}
+                  groups={productionBackupGroups}
+                  searchable
+                  searchPlaceholder="Cari referensi, tipe, atau pemicu"
+                  placeholder={verifiedBackups.length === 0 ? 'Belum ada backup terverifikasi' : productionOptions.length === 0 ? 'Tidak ada backup yang cocok' : 'Pilih backup'}
                   disabled={pending || emergencyControl.frozen || productionOptions.length === 0}
+                  emptyMessage="Tidak ada backup terverifikasi yang cocok dengan pencarian."
                 />
+                {verifiedBackups.length >= 50 ? <p className="text-[10px] text-muted-foreground">Daftar mengambil 50 backup terverifikasi terbaru dari sumber yang tersedia.</p> : null}
               </div>
-              <div className="space-y-1">
-                <Label>Target pemulihan</Label>
-                <p className="rounded-xl bg-[var(--hafta-surface-soft)] px-3 py-2.5 font-mono text-xs text-foreground" aria-live="polite">
-                  {emergencyControl.canonicalTarget ?? 'Target belum tersedia dari konfigurasi server'}
+              {selectedProductionBackup ? <SelectedBackupSummary job={selectedProductionBackup} /> : null}
+              <div role="status" className={cn('rounded-2xl border p-3', validProductionTarget && productionRecoveryAvailable && !emergencyControl.frozen ? 'border-[var(--hafta-grn-200)] bg-[var(--hafta-grn-50)]' : 'border-[var(--hafta-200)] bg-[var(--hafta-50)]')}>
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hafta-ink)]"><ShieldCheck className="h-4 w-4" aria-hidden="true" />Target pemulihan</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {emergencyControl.frozen ? 'Tidak siap: Write Freeze aktif.' : !validProductionTarget ? 'Target belum tersedia atau identitasnya tidak valid dari konfigurasi server.' : !productionRecoveryAvailable ? 'Target tersedia, tetapi pengajuan biasa sedang dijeda oleh kebijakan.' : 'Target terkonfigurasi dan tervalidasi oleh server.'}
                 </p>
-                <p className="text-xs text-muted-foreground">Identitas target dibaca dari konfigurasi server tervalidasi. Connection string dan credential tidak ditampilkan.</p>
               </div>
               <div className="space-y-1">
                 <label htmlFor="production-restore-reason" className="text-[11px] font-semibold text-muted-foreground">
@@ -428,7 +520,7 @@ export function BackupRecoveryPanel({
                 {productionRecoveryAvailable
                   ? 'Permintaan biasa menunggu persetujuan Super Admin lain.'
                   : 'Pengajuan dan persetujuan biasa dijeda karena kebijakan saat ini tidak didukung.'}{' '}
-                Pengajuan hanya mencatat permintaan dan tidak menjalankan recovery. Untuk drill emergency sandbox, gunakan panel Single Admin Emergency Recovery di bawah setelah semua syarat kelayakan terpenuhi.
+                Pengajuan hanya mencatat permintaan; eksekusi produksi tidak dimulai otomatis.
               </p>
             </div>
           ) : (
@@ -437,19 +529,21 @@ export function BackupRecoveryPanel({
             </p>
           )}
         </section>
-      </div>
+        <details className="rounded-2xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-[var(--hafta-ink)]">Pemulihan darurat Super Admin
+            <span className="ml-2 text-xs font-normal text-muted-foreground">{emergencyControl.frozen ? 'Freeze aktif' : emergencyControl.stateUnavailable ? 'Status tidak tersedia' : emergencyControl.enabled ? 'Aktif' : 'Nonaktif'}</span>
+          </summary>
+          <div className="mt-3 space-y-4">
+            <EmergencyRecoveryControl {...emergencyControl} productionRequests={productionRestores} testRestores={testRestores} />
+            <RecoveryQuarantineOperator state={recoveryQuarantine} />
+          </div>
+        </details>
+        </TabsContent>
 
-      <EmergencyRecoveryControl
-        {...emergencyControl}
-        productionRequests={productionRestores}
-        testRestores={testRestores}
-      />
-
-      <RecoveryQuarantineOperator state={recoveryQuarantine} />
-
+        <TabsContent value="history" className="mt-0">
       <section className="rounded-3xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Riwayat recovery</h2>
+          <h2 className="text-sm font-bold text-[var(--hafta-ink)]">Riwayat pemulihan</h2>
           <p className="text-[11px] text-muted-foreground">
             {pendingApprovals.length} menunggu approval • {testRestores.length} test restore
           </p>
@@ -498,12 +592,6 @@ export function BackupRecoveryPanel({
                 restore.status === 'APPROVED' && restore.approvedById === currentUserId &&
                 restore.startedAt === null && restore.completedAt === null &&
                 restore.resultSummary?.revocation === undefined;
-              const cancellationReason = restore.resultSummary?.cancellationReason;
-              const components = restore.resultSummary?.components as {
-                database?: { verified?: boolean; tableCount?: number; snapshotEquivalenceVerified?: boolean };
-                documents?: { objectCount?: number; totalBytes?: number; complete?: boolean };
-                references?: { checkedCount?: number; missingCount?: number };
-              } | undefined;
               return (
                 <li key={restore.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -512,64 +600,31 @@ export function BackupRecoveryPanel({
                         <p className="font-mono text-[11px] font-bold text-[var(--hafta-ink)]">{restore.reference}</p>
                         <RestoreStatusBadge status={restore.status} />
                         <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                          {restore.kind === 'TEST' ? 'Test restore' : 'Production'}
+                          {restore.kind === 'TEST' ? 'Uji pemulihan' : 'Produksi'}
                         </span>
                         <IntegrityBadge status={restore.backupVerification} />
                       </div>
                       <p className="mt-1 text-[11px] text-muted-foreground">
-                        Backup {restore.backupReference} • diajukan {formatDateTime(restore.requestedAt)} oleh{' '}
-                        {restore.requestedByName ?? 'Sistem'}
+                        Backup {restore.backupReference} · {formatDateTime(restore.completedAt ?? restore.requestedAt)}
                       </p>
+                      {restore.startedAt && restore.completedAt ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">Durasi {formatDuration(new Date(restore.completedAt).getTime() - new Date(restore.startedAt).getTime())}</p>
+                      ) : null}
                       {canApprove && !restore.targetIdentifier ? (
                         <p className="mt-1 text-xs text-muted-foreground">Persetujuan memerlukan identitas target yang tercatat.</p>
                       ) : null}
-                      {restore.requestReason ? (
-                        <p className="mt-1 text-[11px] text-muted-foreground">{restore.requestReason}</p>
-                      ) : null}
-                      {restore.errorMessage ? (
-                        <p className="mt-1 text-[11px] text-[var(--hafta-red-700)]">{restore.errorMessage}</p>
-                      ) : null}
-                      {typeof cancellationReason === 'string' ? (
-                        <p className="mt-1 text-[11px] text-muted-foreground">Alasan pembatalan: {cancellationReason}</p>
-                      ) : null}
-                      {restore.resultSummary?.revocation && typeof restore.resultSummary.revocation === 'object' ? (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {(() => {
-                            const revocation = restore.resultSummary.revocation as { actor?: string; reason?: string; revokedAt?: string };
-                            return `Persetujuan dicabut${revocation.revokedAt ? ` pada ${formatDateTime(revocation.revokedAt)}` : ''}${revocation.actor ? ` oleh ${revocation.actor}` : ''}: ${revocation.reason ?? 'alasan tidak tersedia'}`;
-                          })()}
-                        </p>
-                      ) : null}
-                      {components?.database?.verified ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Database · {formatNumber(components.database.tableCount)} tabel · {' '}
-                          {components.database.snapshotEquivalenceVerified ? 'Fingerprint snapshot cocok' : 'Bukti snapshot tidak tersedia'}
-                        </p>
-                      ) : null}
-                      {components?.documents ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Dokumen · {formatNumber(components.documents.objectCount)} objek terverifikasi · {formatBytes(components.documents.totalBytes)}
-                        </p>
-                      ) : null}
-                      {components?.references ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Referensi diperiksa {formatNumber(components.references.checkedCount)} · Hilang {formatNumber(components.references.missingCount)}
-                        </p>
-                      ) : null}
-                      {restore.startedAt && restore.completedAt ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Durasi {formatDuration(new Date(restore.completedAt).getTime() - new Date(restore.startedAt).getTime())}
-                        </p>
-                      ) : null}
-                      {restore.resultSummary?.partial === true ? (
-                        <p className="mt-1 text-xs text-muted-foreground">Sebagian komponen diterapkan. Uji keseluruhan gagal.</p>
-                      ) : null}
-                      <p className="mt-1 text-[10px] text-muted-foreground">
-                        Target: {restore.targetIdentifier ?? 'Sesuai runbook'} • Diperbarui{' '}
-                        {formatDateTime(restore.status === 'REVOKED'
-                          ? (restore.resultSummary?.revocation as { revokedAt?: string } | undefined)?.revokedAt ?? restore.requestedAt
-                          : restore.completedAt ?? (restore.status === 'APPROVED' ? restore.approvedAt : null) ?? restore.requestedAt)}
-                      </p>
+                      <details className="mt-2 text-[11px] text-muted-foreground">
+                        <summary className="w-fit cursor-pointer font-semibold text-[var(--hafta-400)]">Rincian dan bukti</summary>
+                        <div className="mt-2 space-y-1.5 rounded-xl bg-[var(--hafta-surface-soft)] p-3">
+                          <p><strong>Diminta:</strong> {formatDateTime(restore.requestedAt)} · {restore.requestedByName ?? 'Sistem'}</p>
+                          {restore.requestReason ? <p><strong>Alasan:</strong> {restore.requestReason}</p> : null}
+                          {restore.errorMessage ? <p className="text-[var(--hafta-red-700)]"><strong>Hasil:</strong> {restore.errorMessage}</p> : null}
+                          {typeof restore.resultSummary?.cancellationReason === 'string' ? <p><strong>Alasan pembatalan:</strong> {restore.resultSummary.cancellationReason}</p> : null}
+                          {restore.targetIdentifier ? <p className="break-all"><strong>Target:</strong> {restore.targetIdentifier}</p> : null}
+                          <p><strong>Diperbarui:</strong> {formatDateTime(restore.completedAt ?? (restore.status === 'APPROVED' ? restore.approvedAt : null) ?? restore.requestedAt)}</p>
+                          {restore.resultSummary?.partial === true ? <p>Sebagian komponen diterapkan; uji keseluruhan gagal.</p> : null}
+                        </div>
+                      </details>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-1.5">
                     <Button type="button" variant="outline" size="xs" onClick={() => {
@@ -632,48 +687,78 @@ export function BackupRecoveryPanel({
             onPageChange={changeRecoveryPage} />
         ) : null}
       </section>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={Boolean(selectedRecovery)} onOpenChange={(open) => { if (!open) setSelectedRecoveryId(null); }}>
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-3xl p-4 sm:p-5">
           <DialogHeader>
-            <DialogTitle>Detail recovery {selectedRecovery?.reference}</DialogTitle>
-            <DialogDescription>Data lifecycle dan audit berasal dari catatan recovery yang tersimpan.</DialogDescription>
+            <DialogTitle className="flex items-start gap-2.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--hafta-50)] text-[var(--hafta-700)]"><History className="h-4 w-4" aria-hidden="true" /></span>
+              <span className="min-w-0">Detail pemulihan<span className="mt-1 block break-all font-mono text-xs font-medium text-muted-foreground">{selectedRecovery?.reference}</span></span>
+            </DialogTitle>
+            <DialogDescription>Ringkasan, tahapan, dan audit memakai bukti yang tersimpan. Integritas backup sumber terpisah dari hasil eksekusi pemulihan.</DialogDescription>
           </DialogHeader>
           {selectedRecovery ? (
             <Tabs value={recoveryDetailTab} onValueChange={setRecoveryDetailTab} className="min-h-0 flex-1 overflow-hidden">
-              <TabsList aria-label="Bagian detail recovery" className="grid h-auto w-full grid-cols-3">
-                <TabsTrigger value="summary">Ringkasan</TabsTrigger>
-                <TabsTrigger value="lifecycle">Lifecycle</TabsTrigger>
-                <TabsTrigger value="audit">Audit</TabsTrigger>
+              <TabsList aria-label="Bagian detail pemulihan" className="grid h-auto w-full grid-cols-3 gap-1 rounded-2xl p-1">
+                <TabsTrigger value="summary" className="gap-1.5 rounded-xl text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><Info className="h-3.5 w-3.5" aria-hidden="true" />Ringkasan</TabsTrigger>
+                <TabsTrigger value="lifecycle" className="gap-1.5 rounded-xl text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />Tahapan</TabsTrigger>
+                <TabsTrigger value="audit" className="gap-1.5 rounded-xl text-xs data-[state=active]:bg-[var(--hafta-500)] data-[state=active]:text-white"><History className="h-3.5 w-3.5" aria-hidden="true" />Audit</TabsTrigger>
               </TabsList>
               <div className="mt-3 min-h-0 overflow-y-auto pr-1">
-                <TabsContent value="summary" className="mt-0 space-y-2 text-xs">
-                  <p><strong>Jenis:</strong> {selectedRecovery.kind === 'TEST' ? 'Test restore terisolasi' : 'Recovery produksi'}</p>
-                  <p><strong>Status:</strong> {RESTORE_STATUS[selectedRecovery.status]?.label ?? selectedRecovery.status}</p>
-                  <p><strong>Backup:</strong> {selectedRecovery.backupReference} · {TYPE_LABEL[selectedRecovery.backupType] ?? selectedRecovery.backupType}</p>
-                  <p><strong>Integritas artifact:</strong> {selectedRecovery.backupVerification}</p>
-                  <p><strong>Target:</strong> {selectedRecovery.targetIdentifier ?? 'Sesuai runbook'}</p>
-                  <p><strong>Alasan awal:</strong> {selectedRecovery.requestReason ?? 'Tidak tersedia'}</p>
-                  {selectedRecovery.errorMessage ? <p className="text-[var(--hafta-red-700)]"><strong>Diagnostic:</strong> {selectedRecovery.errorMessage}</p> : null}
+                <TabsContent value="summary" className="mt-0 space-y-3 text-xs">
+                  <section className="rounded-2xl border border-border bg-[var(--hafta-surface-soft)] p-3">
+                    <div className="flex flex-wrap items-center gap-2"><RestoreStatusBadge status={selectedRecovery.status} /><span className="rounded-full border border-border bg-card px-2 py-1 text-[10px] font-semibold">{selectedRecovery.kind === 'TEST' ? 'Uji pemulihan' : 'Produksi'}</span><span className="rounded-full border border-border bg-card px-2 py-1 text-[10px] font-semibold">{TYPE_LABEL[selectedRecovery.backupType] ?? selectedRecovery.backupType}</span></div>
+                    <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <div><dt className="text-[10px] font-semibold text-muted-foreground">Permintaan</dt><dd>{formatDateTime(selectedRecovery.requestedAt)}</dd></div>
+                      {selectedRecovery.startedAt ? <div><dt className="text-[10px] font-semibold text-muted-foreground">Mulai</dt><dd>{formatDateTime(selectedRecovery.startedAt)}</dd></div> : null}
+                      {selectedRecovery.completedAt ? <div><dt className="text-[10px] font-semibold text-muted-foreground">Selesai</dt><dd>{formatDateTime(selectedRecovery.completedAt)}</dd></div> : null}
+                      {selectedRecovery.startedAt && selectedRecovery.completedAt ? <div><dt className="text-[10px] font-semibold text-muted-foreground">Durasi</dt><dd>{formatDuration(new Date(selectedRecovery.completedAt).getTime() - new Date(selectedRecovery.startedAt).getTime())}</dd></div> : null}
+                    </dl>
+                  </section>
+                  <section className="rounded-2xl border border-border p-3">
+                    <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Backup sumber</h3>
+                    <p className="mt-1 break-all font-mono">{selectedRecovery.backupReference}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2"><span>{TYPE_LABEL[selectedRecovery.backupType] ?? selectedRecovery.backupType}</span><IntegrityBadge status={selectedRecovery.backupVerification} /></div>
+                    <p className="mt-2 text-[11px] text-muted-foreground">Status di atas hanya membuktikan integritas arsip sumber; status pemulihan tetap {RESTORE_STATUS[selectedRecovery.status]?.label ?? selectedRecovery.status}.</p>
+                    {selectedRecoverySource ? <div className="mt-2 border-t border-border pt-2 text-[11px] text-muted-foreground">
+                      <p>Snapshot: {snapshotConsistencyLabel(selectedRecoverySource)}</p>
+                      {selectedRecoverySource.databaseTableCount !== null ? <p>{formatNumber(selectedRecoverySource.databaseTableCount)} tabel database dalam bukti arsip.</p> : null}
+                      {selectedRecoverySource.documentObjectCount !== null ? <p>{formatNumber(selectedRecoverySource.documentObjectCount)} dokumen · {formatBytes(selectedRecoverySource.documentTotalBytes)}.</p> : null}
+                    </div> : <p className="mt-2 text-[11px] text-muted-foreground">Metadata snapshot tambahan tidak tersedia pada daftar backup yang dimuat.</p>}
+                  </section>
+                  <section className="rounded-2xl border border-border p-3">
+                    <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Target pemulihan</h3>
+                    <p className="mt-1 text-[11px] text-muted-foreground">Identitas target {selectedRecovery.targetIdentifier ? 'tercatat pada permintaan' : 'tidak tersedia; mengikuti runbook jika berlaku'}.</p>
+                    {selectedRecovery.targetIdentifier ? <details className="mt-2 text-[11px] text-muted-foreground"><summary className="w-fit cursor-pointer font-semibold">Rincian teknis</summary><p className="mt-1 break-all rounded-xl bg-[var(--hafta-surface-soft)] p-2">{selectedRecovery.targetIdentifier}</p></details> : null}
+                  </section>
+                  <section className="rounded-2xl border border-border p-3">
+                    <h3 className="text-xs font-bold text-[var(--hafta-ink)]">Alasan dan dampak</h3>
+                    <p className="mt-1 whitespace-pre-wrap text-[11px] text-muted-foreground">{selectedRecovery.requestReason ?? 'Alasan tidak tersimpan.'}</p>
+                    {selectedRecovery.errorMessage ? <p role="alert" className="mt-2 rounded-xl border border-[var(--hafta-red-200)] bg-[var(--hafta-red-50)] p-2 text-[11px] text-[var(--hafta-red-800)]"><strong>Eksekusi pemulihan gagal:</strong> {selectedRecovery.errorMessage}</p> : null}
+                    {selectedRecovery.resultSummary?.partial === true ? <p className="mt-2 rounded-xl border border-[var(--hafta-200)] bg-[var(--hafta-50)] p-2 text-[11px] text-[var(--hafta-800)]">Sebagian komponen diproses, tetapi keseluruhan pemulihan tidak berhasil.</p> : null}
+                  </section>
                 </TabsContent>
-                <TabsContent value="lifecycle" className="mt-0 space-y-2 text-xs">
-                  <p><strong>Diajukan:</strong> {formatDateTime(selectedRecovery.requestedAt)} · {selectedRecovery.requestedByName ?? 'Sistem'}</p>
-                  {selectedRecovery.approvedAt ? <p><strong>Disetujui:</strong> {formatDateTime(selectedRecovery.approvedAt)} · {selectedRecovery.approvedByName ?? 'Aktor tidak tersedia'}</p> : null}
-                  {selectedRecovery.startedAt ? <p><strong>Mulai:</strong> {formatDateTime(selectedRecovery.startedAt)}</p> : null}
-                  {selectedRecovery.status === 'REVOKED' ? <p><strong>Dicabut:</strong> {formatDateTime((selectedRecovery.resultSummary?.revocation as { revokedAt?: string } | undefined)?.revokedAt ?? null)}</p> : null}
-                  {selectedRecovery.completedAt ? <p><strong>Terminal:</strong> {formatDateTime(selectedRecovery.completedAt)} · {RESTORE_STATUS[selectedRecovery.status]?.label ?? selectedRecovery.status}</p> : null}
-                  {selectedRecovery.resultSummary?.cancellationReason ? <p><strong>Alasan pembatalan:</strong> {String(selectedRecovery.resultSummary.cancellationReason)}</p> : null}
-                  {selectedRecovery.resultSummary?.revocation && typeof selectedRecovery.resultSummary.revocation === 'object' ? <p><strong>Alasan pencabutan:</strong> {String((selectedRecovery.resultSummary.revocation as { reason?: string }).reason ?? 'Tidak tersedia')}</p> : null}
+                <TabsContent value="lifecycle" className="mt-0">
+                  <ol className="space-y-2">
+                    {[{ label: 'Permintaan dibuat', at: selectedRecovery.requestedAt, actor: selectedRecovery.requestedByName ?? 'Sistem' }, ...(selectedRecovery.approvedAt ? [{ label: 'Persetujuan tercatat', at: selectedRecovery.approvedAt, actor: selectedRecovery.approvedByName ?? 'Aktor tidak tersedia' }] : []), ...(selectedRecovery.startedAt ? [{ label: 'Eksekusi dimulai', at: selectedRecovery.startedAt, actor: null }] : []), ...(selectedRecovery.completedAt ? [{ label: RESTORE_STATUS[selectedRecovery.status]?.label ?? selectedRecovery.status, at: selectedRecovery.completedAt, actor: null }] : [])].map((event, index) => (
+                      <li key={`${event.label}-${event.at}`} className="flex gap-3 rounded-xl border border-border bg-[var(--hafta-surface-soft)] p-3 text-xs">
+                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-card text-[var(--hafta-700)]"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /></span>
+                        <span><strong>{event.label}</strong><span className="mt-0.5 block text-muted-foreground">{formatDateTime(event.at)}{event.actor ? ` · ${event.actor}` : ''}</span></span>
+                        <span className="sr-only">Tahap aktual ke-{index + 1}</span>
+                      </li>
+                    ))}
+                    {selectedRecovery.resultSummary?.cancellationReason ? <li className="rounded-xl border border-border p-3 text-xs"><strong>Alasan pembatalan:</strong> {String(selectedRecovery.resultSummary.cancellationReason)}</li> : null}
+                    {selectedRecovery.resultSummary?.revocation && typeof selectedRecovery.resultSummary.revocation === 'object' ? <li className="rounded-xl border border-border p-3 text-xs"><strong>Alasan pencabutan:</strong> {String((selectedRecovery.resultSummary.revocation as { reason?: string }).reason ?? 'Tidak tersedia')}</li> : null}
+                  </ol>
                 </TabsContent>
-                <TabsContent value="audit" className="mt-0 space-y-2 break-all text-xs">
-                  <p><strong>Actor pengaju:</strong> {selectedRecovery.requestedById ?? 'Sistem'}</p>
-                  {selectedRecovery.approvedById ? <p><strong>Actor persetujuan:</strong> {selectedRecovery.approvedById}</p> : null}
-                  {typeof selectedRecovery.resultSummary?.closedBy === 'string' ? <p><strong>Actor penutupan:</strong> {selectedRecovery.resultSummary.closedBy}</p> : null}
-                  <p><strong>Waktu permintaan:</strong> {formatDateTime(selectedRecovery.requestedAt)}</p>
-                  {selectedRecovery.approvedAt ? <p><strong>Waktu persetujuan:</strong> {formatDateTime(selectedRecovery.approvedAt)}</p> : null}
-                  {selectedRecovery.status === 'REVOKED' ? <p><strong>Waktu pencabutan:</strong> {formatDateTime((selectedRecovery.resultSummary?.revocation as { revokedAt?: string } | undefined)?.revokedAt ?? null)}</p> : null}
-                  {selectedRecovery.completedAt ? <p><strong>Waktu terminal:</strong> {formatDateTime(selectedRecovery.completedAt)}</p> : null}
-                  {typeof selectedRecovery.resultSummary?.evidenceReference === 'string' ? <p><strong>Referensi bukti penutupan:</strong> {selectedRecovery.resultSummary.evidenceReference}</p> : null}
+                <TabsContent value="audit" className="mt-0 space-y-2 text-xs">
+                  <section className="rounded-2xl border border-border p-3"><h3 className="font-bold">Permintaan</h3><p className="mt-1 text-muted-foreground">{selectedRecovery.requestedByName ?? 'Sistem'} · {formatDateTime(selectedRecovery.requestedAt)}</p><p className="mt-1 break-all text-[10px] text-muted-foreground">Aktor: {selectedRecovery.requestedById ?? 'tidak tersedia'}</p></section>
+                  {selectedRecovery.approvedAt ? <section className="rounded-2xl border border-border p-3"><h3 className="font-bold">Persetujuan</h3><p className="mt-1 text-muted-foreground">{selectedRecovery.approvedByName ?? 'Aktor tidak tersedia'} · {formatDateTime(selectedRecovery.approvedAt)}</p>{selectedRecovery.approvedById ? <p className="mt-1 break-all text-[10px] text-muted-foreground">Aktor: {selectedRecovery.approvedById}</p> : null}</section> : null}
+                  <section className="rounded-2xl border border-border p-3"><h3 className="font-bold">Hasil tersimpan</h3><p className="mt-1 text-muted-foreground"><RestoreStatusBadge status={selectedRecovery.status} /></p>{selectedRecovery.requestReason ? <p className="mt-2 text-muted-foreground">Alasan: {selectedRecovery.requestReason}</p> : null}</section>
+                  {typeof selectedRecovery.resultSummary?.closedBy === 'string' ? <section className="rounded-2xl border border-border p-3"><h3 className="font-bold">Penutupan</h3><p className="mt-1 break-all text-muted-foreground">{selectedRecovery.resultSummary.closedBy}{selectedRecovery.completedAt ? ` · ${formatDateTime(selectedRecovery.completedAt)}` : ''}</p></section> : null}
+                  {typeof selectedRecovery.resultSummary?.evidenceReference === 'string' ? <p className="rounded-xl bg-[var(--hafta-surface-soft)] p-3">Referensi bukti: {selectedRecovery.resultSummary.evidenceReference}</p> : null}
                 </TabsContent>
               </div>
             </Tabs>

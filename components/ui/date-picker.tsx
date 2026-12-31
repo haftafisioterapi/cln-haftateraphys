@@ -4,7 +4,6 @@ import * as React from 'react';
 import { ChevronLeft, ChevronRight, Calendar, Clock3 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AppSelect } from '@/components/ui/app-select';
-import { useResponsiveCollisionPadding } from '@/components/ui/overlay-positioning';
 import { cn } from '@/lib/utils';
 import { getHoliday, type HolidayType } from '@/lib/holidays-indonesia';
 
@@ -231,15 +230,6 @@ const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
       return [...values].sort((a, b) => a - b).map((minute) => ({ value: pad2(minute), label: pad2(minute) }));
     }, [minuteStep, effectiveTime]);
 
-    /**
-     * Padding collision global (topbar + bottom navigation mobile) supaya
-     * panel kalender tidak pernah menabrak chrome aplikasi saat halaman
-     * di-scroll. Positioning tetap ditangani engine floating Radix pada
-     * `PopoverContent` global, sehingga panel selalu menempel ke tombol
-     * pemicu (tidak "berpindah" saat scroll).
-     */
-    const collisionPadding = useResponsiveCollisionPadding();
-
     return (
       <Popover
         open={open}
@@ -283,7 +273,6 @@ const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
           className="w-fit min-w-[17.5rem] max-w-[calc(100vw-1.5rem)] p-0"
           align="start"
           sideOffset={8}
-          collisionPadding={collisionPadding}
         >
           {/*
             Lebar kalender mengikuti kontennya, terpisah dari lebar field pemicu.

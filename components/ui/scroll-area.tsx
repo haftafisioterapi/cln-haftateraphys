@@ -129,7 +129,7 @@ function ScrollBar({ className, orientation = 'vertical', ...props }: ScrollArea
       data-orientation={orientation}
       orientation={orientation}
       className={cn(
-        'flex touch-none select-none transition-colors data-horizontal:h-2.5 data-horizontal:flex-col data-vertical:h-full data-vertical:w-2.5',
+        'my-4 mx-0 flex touch-none select-none transition-colors data-horizontal:mx-4 data-horizontal:my-0 data-horizontal:h-2.5 data-horizontal:flex-col data-vertical:w-2.5',
         className,
       )}
       {...props}
