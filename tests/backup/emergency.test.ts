@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
     return { user: { id: fixture.operator }, token: fixture.sessionToken };
   }),
   send: vi.fn(async () => true),
+  audit: vi.fn(async () => true),
   verifyStorage: vi.fn(async () => {}),
   execute: vi.fn(),
   batch: vi.fn(),
@@ -44,7 +45,15 @@ vi.mock('@/lib/auth', () => ({
     getSession: async () => ({ session: { id: fixture.session, token: fixture.sessionToken } }),
   } }),
 }));
-vi.mock('@/lib/email/send-email', () => ({ isEmailConfigured: () => true, sendEmail: fixture.send }));
+vi.mock('@/lib/audit', () => ({ createAuditLog: fixture.audit }));
+vi.mock('@/lib/email/send-email', () => ({
+  isEmailConfigured: () => true,
+  sendEmailWithResult: async () => {
+    const accepted = await fixture.send();
+    return { accepted, provider: 'brevo', providerMessageId: null, httpStatus: accepted ? 201 : 503,
+      failureCode: accepted ? null : 'provider_unavailable' };
+  },
+}));
 vi.mock('@/lib/security/rate-limit', () => ({ consumeRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/backup/notifications', () => ({ notifyBackupOperators: vi.fn(async () => ({ sent: 0, deduped: 0 })) }));
 vi.mock('@/lib/maintenance', () => ({

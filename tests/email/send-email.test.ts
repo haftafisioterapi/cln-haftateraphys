@@ -8,6 +8,7 @@ import {
   getEmailProvider,
   isEmailConfigured,
   sendEmail,
+  sendEmailWithResult,
 } from '@/lib/email/send-email';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -89,6 +90,22 @@ describe('transactional email provider routing', () => {
     expect(body.params).not.toHaveProperty('RESET_URL');
     expect(body.params).not.toHaveProperty('VERIFICATION_URL');
   });
+
+  it.each(['Name <broken>', 'Name\n<sender@example.test>', 'Name <sender@example.test>>'])(
+    'rejects malformed Brevo sender %j before requesting delivery', async (sender) => {
+      vi.stubEnv('EMAIL_PROVIDER', 'brevo');
+      vi.stubEnv('EMAIL_PROVIDER_API_KEY', 'synthetic');
+      vi.stubEnv('EMAIL_FROM', sender);
+      const fetcher = vi.fn();
+      vi.stubGlobal('fetch', fetcher);
+
+      const result = await sendEmailWithResult({ ...baseMessage, template: {
+        name: 'recoveryIncident', params: { INCIDENT_MESSAGE: 'Synthetic.' },
+      } });
+      expect(result).toMatchObject({ accepted: false, failureCode: 'sender_invalid' });
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects invalid provider and blocks recipients outside sandbox allowlist', async () => {
     vi.stubEnv('EMAIL_PROVIDER', 'other');

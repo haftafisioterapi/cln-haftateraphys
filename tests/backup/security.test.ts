@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assertIsolatedRestoreTarget, describeDatabaseTarget, parsePostgresConnection } from '@/lib/backup/postgres';
+import {
+  assertIsolatedRestoreTarget,
+  buildPostgresConnectionEnvironment,
+  describeDatabaseTarget,
+  parsePostgresConnection,
+  safePgDumpErrorSummary,
+  selectCompatiblePostgresToolchain,
+} from '@/lib/backup/postgres';
 import { classifyBackupError, sanitizeBackupError } from '@/lib/backup/errors';
 import { hasPermission } from '@/lib/permissions/policy';
 import { PERMISSIONS } from '@/lib/permissions/constants';
@@ -33,6 +40,25 @@ describe('postgres connection handling', () => {
   it('escapes pgpass separators', () => {
     const parsed = parsePostgresConnection('postgresql://user:p%3Aass%5Cword@localhost:5432/db');
     expect(parsed.pgpassLine).toContain('p\\:ass\\\\word');
+  });
+
+  it('preserves TLS and channel binding while using only the protected password file', () => {
+    const parsed = parsePostgresConnection(
+      'postgresql://user:p%40ss%3Aword@localhost:5432/db?sslmode=verify-full&channel_binding=require',
+    );
+    const env = buildPostgresConnectionEnvironment(parsed, '/private/pgpass');
+    const safeUrl = new URL(parsed.sanitizedUrl);
+
+    expect(parsed.password).toBe('p@ss:word');
+    expect(parsed.pgpassLine).toContain('p@ss\\:word');
+    expect(safeUrl.searchParams.get('sslmode')).toBe('verify-full');
+    expect(safeUrl.searchParams.get('channel_binding')).toBe('require');
+    expect(env).toMatchObject({
+      PGPASSFILE: '/private/pgpass',
+      PGSSLMODE: 'verify-full',
+      PGCHANNELBINDING: 'require',
+    });
+    expect(env).not.toHaveProperty('PGPASSWORD');
   });
 
   it('refuses a test restore target that equals the application database', () => {
@@ -115,6 +141,60 @@ describe('postgres connection handling', () => {
         'postgresql://user:pass@ep-test-456.eu-central-1.aws.neon.tech/hafta_test?sslmode=require',
       ),
     ).toThrow(/dinonaktifkan/);
+  });
+});
+
+describe('PostgreSQL client toolchain selection', () => {
+  const candidates = {
+    psql: '/usr/lib/postgresql/18/bin/psql',
+    pg_dump: '/usr/lib/postgresql/18/bin/pg_dump',
+    pg_restore: '/usr/lib/postgresql/18/bin/pg_restore',
+  };
+  const versions = {
+    psql: 'psql (PostgreSQL) 18.7',
+    pg_dump: 'pg_dump (PostgreSQL) 18.7',
+    pg_restore: 'pg_restore (PostgreSQL) 18.7',
+  };
+
+  it('selects the complete matching system toolchain as one unit', () => {
+    expect(selectCompatiblePostgresToolchain(candidates, versions, '18')).toEqual(candidates);
+  });
+
+  it('rejects incomplete or mixed-major system toolchains to prevent binary mixing', () => {
+    expect(selectCompatiblePostgresToolchain({ ...candidates, pg_restore: null }, versions, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain(candidates, { ...versions, pg_dump: 'pg_dump (PostgreSQL) 17.6' }, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain(candidates, { ...versions, pg_restore: 'pg_restore (PostgreSQL) 18.6' }, '18')).toBeNull();
+    expect(selectCompatiblePostgresToolchain({ ...candidates, pg_restore: '/usr/bin/pg_restore' }, versions, '18')).toBeNull();
+  });
+});
+
+describe('safe pg_dump diagnostics', () => {
+  it('classifies permission failures without retaining relation identifiers', () => {
+    const summary = safePgDumpErrorSummary('pg_dump: error: query failed: ERROR: permission denied for table patient_records');
+    expect(summary).toContain('SELECT');
+    expect(summary).not.toContain('patient_records');
+  });
+
+  it('does not expose direct connection details from authentication failures', () => {
+    const summary = safePgDumpErrorSummary('FATAL: password authentication failed for user "neondb_owner" at postgres://user:secret@host/db');
+    expect(summary).toContain('Autentikasi database ditolak');
+    expect(summary).not.toContain('secret');
+    expect(summary).not.toContain('neondb_owner');
+  });
+
+  it.each([
+    ['psql: error: connection to server failed: Network is unreachable for postgres://user:secret@host/db', 'route jaringan'],
+    ['psql: error: server closed the connection unexpectedly for user "neondb_owner"', 'transport PostgreSQL'],
+    ['psql: error: fe_sendauth: no password supplied for postgres://user:secret@host/db', 'credential file'],
+    ['psql: error: invalid URI query parameter "private-value"', 'connection string'],
+    ['psql: error: certificate verify failed for host "private-host"', 'Handshake TLS'],
+  ])('returns sanitized category for additional connection failures %#', (stderr, expected) => {
+    const summary = safePgDumpErrorSummary(stderr);
+    expect(summary).toContain(expected);
+    expect(summary).not.toContain('secret');
+    expect(summary).not.toContain('neondb_owner');
+    expect(summary).not.toContain('private-value');
+    expect(summary).not.toContain('private-host');
   });
 });
 

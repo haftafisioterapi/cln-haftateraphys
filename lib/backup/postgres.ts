@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { accessSync, constants as fsConstants } from 'node:fs';
 import { mkdtemp, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isLocalRecoveryE2ERuntime } from '@/lib/security/local-recovery-e2e';
 import { getBackupOperationTimeout } from './execution-budget';
@@ -20,6 +21,7 @@ type ParsedConnection = {
   port: string;
   database: string;
   sslmode: string | null;
+  channelBinding: string | null;
   sanitizedUrl: string;
   pgpassLine: string;
 };
@@ -27,15 +29,92 @@ type ParsedConnection = {
 const PGPASS_ESCAPE = /([\\:])/g;
 const require = createRequire(join(process.cwd(), 'package.json'));
 const POSTGRES_TOOLS = new Set(['pg_dump', 'pg_restore', 'psql']);
+type PostgresTool = 'pg_dump' | 'pg_restore' | 'psql';
+type PostgresToolchain = Record<PostgresTool, string>;
+let cachedSystemToolchain: PostgresToolchain | null | undefined;
+
+function clientVersion(versionOutput: string): string | null {
+  return versionOutput.match(/\(PostgreSQL\)\s+([0-9]+(?:\.[0-9]+){1,2})/)?.[1] ?? null;
+}
+
+export function selectCompatiblePostgresToolchain(
+  candidates: Record<PostgresTool, string | null>,
+  versions: Record<PostgresTool, string | null>,
+  expectedMajor: string,
+): PostgresToolchain | null {
+  const psql = candidates.psql;
+  const pgDump = candidates.pg_dump;
+  const pgRestore = candidates.pg_restore;
+  const psqlVersion = clientVersion(versions.psql ?? '');
+  const pgDumpVersion = clientVersion(versions.pg_dump ?? '');
+  const pgRestoreVersion = clientVersion(versions.pg_restore ?? '');
+  if (!psql || !pgDump || !pgRestore || !psqlVersion || !pgDumpVersion || !pgRestoreVersion ||
+      psqlVersion.split('.')[0] !== expectedMajor ||
+      pgDumpVersion !== psqlVersion || pgRestoreVersion !== psqlVersion ||
+      dirname(psql) !== dirname(pgDump) || dirname(psql) !== dirname(pgRestore)) {
+    return null;
+  }
+  return { psql, pg_dump: pgDump, pg_restore: pgRestore };
+}
+
+function systemPostgresToolchain(): PostgresToolchain | null {
+  if (cachedSystemToolchain !== undefined) return cachedSystemToolchain;
+  cachedSystemToolchain = null;
+  if (process.platform !== 'linux' || process.arch !== 'x64') return null;
+
+  let expectedMajor: string | null = null;
+  try {
+    const packageJson: unknown = require('@equin/pg-client-linux-x64/package.json');
+    if (typeof packageJson === 'object' && packageJson !== null && 'version' in packageJson &&
+        typeof packageJson.version === 'string') expectedMajor = packageJson.version.split('.')[0] ?? null;
+  } catch {
+    return null;
+  }
+  if (!expectedMajor) return null;
+
+  const candidates = {} as Record<PostgresTool, string | null>;
+  const versions = {} as Record<PostgresTool, string | null>;
+  for (const tool of ['psql', 'pg_dump', 'pg_restore'] as const) {
+    candidates[tool] = null;
+    versions[tool] = null;
+    for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
+      const candidate = join(directory, tool);
+      try {
+        accessSync(candidate, fsConstants.X_OK);
+        const output = spawnSync(candidate, ['--version'], {
+          encoding: 'utf8',
+          timeout: 5_000,
+          env: { PATH: process.env.PATH, LANG: process.env.LANG ?? 'C', NODE_ENV: process.env.NODE_ENV },
+        });
+        const version = output.status === 0 ? `${output.stdout ?? ''} ${output.stderr ?? ''}`.trim() : '';
+        if (clientVersion(version)?.split('.')[0] === expectedMajor) {
+          candidates[tool] = candidate;
+          versions[tool] = version;
+          break;
+        }
+      } catch {
+        // Continue searching PATH; candidate paths and process output stay private.
+      }
+    }
+  }
+  cachedSystemToolchain = selectCompatiblePostgresToolchain(candidates, versions, expectedMajor);
+  return cachedSystemToolchain;
+}
 
 function resolveCommand(command: string): string {
   if (!POSTGRES_TOOLS.has(command) || process.platform !== 'linux' || process.arch !== 'x64') return command;
+  const systemToolchain = systemPostgresToolchain();
+  if (systemToolchain) return systemToolchain[command as PostgresTool];
   try {
     const packageJson = require.resolve('@equin/pg-client-linux-x64/package.json');
     return join(dirname(packageJson), 'native', 'bin', command);
   } catch {
     throw new Error('PostgreSQL client tools Linux x64 tidak ikut dipaketkan pada worker.');
   }
+}
+
+export function resolvePostgresExecutable(command: 'pg_dump' | 'pg_restore' | 'psql'): string {
+  return resolveCommand(command);
 }
 
 function escapePgpass(value: string): string {
@@ -59,6 +138,7 @@ export function parsePostgresConnection(databaseUrl: string): ParsedConnection {
   const port = parsed.port || '5432';
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   const sslmode = parsed.searchParams.get('sslmode');
+  const channelBinding = parsed.searchParams.get('channel_binding');
 
   if ([user, password, host, database].some((value) => /[\r\n\0]/.test(value))) {
     throw new Error('URL database memiliki karakter kontrol.');
@@ -79,8 +159,26 @@ export function parsePostgresConnection(databaseUrl: string): ParsedConnection {
     port,
     database,
     sslmode,
+    channelBinding,
     sanitizedUrl: sanitized.toString(),
     pgpassLine: `${escapePgpass(host)}:${escapePgpass(port)}:${escapePgpass(database)}:${escapePgpass(user)}:${escapePgpass(password)}`,
+  };
+}
+
+export function buildPostgresConnectionEnvironment(
+  parsed: ParsedConnection,
+  pgpassPath: string,
+): Record<string, string> {
+  return {
+    PGPASSFILE: pgpassPath,
+    PGHOST: parsed.host,
+    PGPORT: parsed.port,
+    PGDATABASE: parsed.database,
+    PGUSER: parsed.user,
+    PGSSLMODE: parsed.sslmode ?? 'require',
+    ...(parsed.channelBinding ? { PGCHANNELBINDING: parsed.channelBinding } : {}),
+    PGCONNECT_TIMEOUT: '30',
+    PGCLIENTENCODING: 'UTF8',
   };
 }
 
@@ -135,16 +233,80 @@ function safeRestoreErrorSummary(stderr: string) {
     .slice(0, 240);
 }
 
+/** Keep only actionable PostgreSQL failure classes; omit relation names and connection details. */
+export function safePgDumpErrorSummary(stderr: string): string {
+  const text = stderr.toLowerCase();
+  if (/no password supplied|password is required|fe_sendauth:/.test(text)) return 'Subprocess PostgreSQL tidak menerima password dari credential file.';
+  if (/password authentication failed|authentication failed/.test(text)) return 'Autentikasi database ditolak; periksa pemetaan koneksi direct endpoint.';
+  if (/invalid connection option|invalid uri query parameter|could not parse connection string|missing ["']?=.*connection info string/.test(text)) return 'Parameter connection string ditolak oleh libpq.';
+  if (/no pg_hba\.conf entry|ssl connection is required|ssl off|server does not support ssl/.test(text)) return 'Negosiasi TLS atau kebijakan koneksi PostgreSQL ditolak.';
+  if (/certificate verify failed|could not load root certificate|certificate has expired|ssl syscall error/.test(text)) return 'Handshake TLS atau validasi sertifikat PostgreSQL gagal.';
+  if (/channel.binding|channel binding/.test(text)) return 'Negosiasi channel binding PostgreSQL gagal; periksa kompatibilitas klien dan server.';
+  if (/could not translate host name|name or service not known|temporary failure in name resolution/.test(text)) return 'Hostname direct endpoint tidak dapat di-resolve dari runner.';
+  if (/network is unreachable|no route to host|host is unreachable|network unreachable/.test(text)) return 'Runner tidak memiliki route jaringan ke direct endpoint PostgreSQL.';
+  if (/connection reset by peer|server closed the connection unexpectedly|unexpected eof|ssl syscall error: eof/.test(text)) return 'Koneksi direct endpoint terputus saat transport PostgreSQL.';
+  if (/connection refused|could not connect to server|timeout expired|connection timed out/.test(text)) return 'Koneksi ke direct endpoint gagal atau timeout.';
+  if (/database .* does not exist/.test(text)) return 'Nama database pada direct endpoint tidak ditemukan.';
+  if (/role .* does not exist/.test(text)) return 'Role pada direct endpoint tidak ditemukan.';
+  if (/too many clients|remaining connection slots are reserved/.test(text)) return 'Database menolak koneksi karena batas koneksi tercapai.';
+  if (/permission denied for schema/.test(text)) return 'Role backup tidak memiliki USAGE pada satu atau lebih schema.';
+  if (/permission denied for sequence/.test(text)) return 'Role backup tidak memiliki SELECT pada satu atau lebih sequence.';
+  if (/permission denied for table|permission denied for relation/.test(text)) return 'Role backup tidak memiliki SELECT pada satu atau lebih table/relation.';
+  if (/row-level security|row security policy/.test(text)) return 'RLS mencegah pg_dump membaca seluruh data; role backup perlu kemampuan bypass RLS.';
+  if (/must be member of role|permission denied to/.test(text)) return 'Privilege PostgreSQL untuk metadata backup tidak mencukupi.';
+  if (/no space left on device|disk quota exceeded|could not write to output file/.test(text)) return 'Penyimpanan sementara worker kehabisan ruang atau tidak dapat ditulis.';
+  if (/error while loading shared libraries|cannot open shared object file|exec format error/.test(text)) return 'Runtime binary PostgreSQL pada runner tidak dapat dimuat.';
+  return 'Kegagalan PostgreSQL tidak dapat diklasifikasikan dengan aman; stderr mentah tidak dicatat.';
+}
+
 type CommandResult = {
   stdout: string;
   stderr: string;
   code: number;
+  signal: NodeJS.Signals | null;
 };
+
+export type PostgresProcessEvidence = {
+  executable: string;
+  executableAbsolute: boolean;
+  stage: 'completed' | 'spawn' | 'timeout' | 'output-limit';
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  spawnErrorCode: string | null;
+  sqlState: string | null;
+  safeMessage: string | null;
+  stderrByteCount: number;
+  stderrTailLineCount: number;
+  stderrTailTruncated: boolean;
+  stderrLineKinds: Array<'CLIENT' | 'SERVER_FATAL' | 'SERVER_ERROR' | 'SERVER_PANIC' | 'OTHER'>;
+  environmentKeys: string[];
+};
+
+export function getSafePostgresStderrEvidence(stderr: string, stderrByteCount = Buffer.byteLength(stderr, 'utf8')) {
+  const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lineKinds = new Set<'CLIENT' | 'SERVER_FATAL' | 'SERVER_ERROR' | 'SERVER_PANIC' | 'OTHER'>();
+  for (const line of lines) {
+    if (/^(?:psql|pg_dump|pg_restore):/i.test(line)) lineKinds.add('CLIENT');
+    else if (/\bFATAL:/i.test(line)) lineKinds.add('SERVER_FATAL');
+    else if (/\bPANIC:/i.test(line)) lineKinds.add('SERVER_PANIC');
+    else if (/\bERROR:/i.test(line)) lineKinds.add('SERVER_ERROR');
+    else lineKinds.add('OTHER');
+  }
+  return {
+    stderrByteCount,
+    stderrTailLineCount: lines.length,
+    stderrLineKinds: [...lineKinds].sort(),
+  };
+}
 
 export async function runCommand(
   command: string,
   args: string[],
-  options: { env?: Record<string, string | undefined>; timeoutMs?: number } = {},
+  options: {
+    env?: Record<string, string | undefined>;
+    timeoutMs?: number;
+    onProcess?: (evidence: Omit<PostgresProcessEvidence, 'environmentKeys'>) => void;
+  } = {},
 ): Promise<CommandResult> {
   const executable = resolveCommand(command);
   return new Promise((resolve, reject) => {
@@ -157,6 +319,8 @@ export async function runCommand(
     let stdoutBytes = 0;
     let stdoutTruncated = false;
     let stderr = '';
+    let stderrBytes = 0;
+    let stderrTruncated = false;
     let settled = false;
     let timedOut = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -180,23 +344,54 @@ export async function runCommand(
     });
     child.stderr.on('data', (chunk: Buffer) => {
       // Keep a bounded tail; never store the whole output in memory.
+      stderrBytes += chunk.length;
       stderr = (stderr + chunk.toString('utf8')).slice(-8_000);
+      if (stderrBytes > 8_000) stderrTruncated = true;
     });
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      options.onProcess?.({
+        executable: basename(executable),
+        executableAbsolute: isAbsolute(executable),
+        stage: 'spawn', exitCode: null, signal: null,
+        spawnErrorCode: 'code' in error && typeof error.code === 'string' ? error.code : 'SPAWN_ERROR',
+        sqlState: null, safeMessage: 'Executable PostgreSQL tidak dapat dijalankan.',
+        stderrByteCount: 0, stderrTailLineCount: 0, stderrTailTruncated: false, stderrLineKinds: [],
+      });
       reject(error);
     });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      const processSignal = signal as NodeJS.Signals | null;
+      const exitCode = code;
+      const stage = timedOut ? 'timeout' : stdoutTruncated ? 'output-limit' : 'completed';
+      const sqlState = stderr.match(/\bSQL state:\s*([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ??
+        stderr.match(/\bSQLSTATE[=: ]+([0-9A-Z]{5})\b/i)?.[1]?.toUpperCase() ?? null;
+      const stderrEvidence = getSafePostgresStderrEvidence(stderr, stderrBytes);
+      const safeMessage = timedOut ? 'PostgreSQL subprocess melewati batas waktu.'
+        : stdoutTruncated ? 'Output PostgreSQL melebihi batas aman.'
+        : exitCode === 0 ? null : safePgDumpErrorSummary(stderr);
+      options.onProcess?.({
+        executable: basename(executable),
+        executableAbsolute: isAbsolute(executable),
+        stage,
+        exitCode,
+        signal: processSignal,
+        spawnErrorCode: null,
+        sqlState,
+        safeMessage,
+        ...stderrEvidence,
+        stderrTailTruncated: stderrTruncated,
+      });
       if (timedOut) return reject(new Error(`${command} melebihi batas waktu.`));
       if (stdoutTruncated) return reject(new Error(`Output ${command} melebihi batas.`));
-      resolve({ stdout: Buffer.concat(stdout).toString('utf8'), stderr, code: code ?? 1 });
+      resolve({ stdout: Buffer.concat(stdout).toString('utf8'), stderr, code: code ?? 1, signal: processSignal });
     });
   });
 }
@@ -207,18 +402,7 @@ async function withPgpass<T>(databaseUrl: string, run: (env: Record<string, stri
   const pgpassPath = join(directory, 'pgpass');
   try {
     await writeFile(pgpassPath, `${parsed.pgpassLine}\n`, { mode: 0o600 });
-    return await run({
-      PGPASSFILE: pgpassPath,
-      PGPASSWORD: '',
-      PGHOST: parsed.host,
-      PGPORT: parsed.port,
-      PGDATABASE: parsed.database,
-      PGUSER: parsed.user,
-      PGSSLMODE: parsed.sslmode ?? 'require',
-      // Avoid interactive password prompt and locale-dependent output.
-      PGCONNECT_TIMEOUT: '30',
-      PGCLIENTENCODING: 'UTF8',
-    });
+    return await run(buildPostgresConnectionEnvironment(parsed, pgpassPath));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -231,6 +415,123 @@ export async function getPostgresClientVersion(tool: 'pg_dump' | 'pg_restore' | 
     return result.stdout.trim() || result.stderr.trim() || null;
   } catch {
     return null;
+  }
+}
+
+export type PgDumpReadiness = {
+  connection: boolean;
+  database: string | null;
+  role: string | null;
+  missingSchemas: number | null;
+  missingTables: number | null;
+  missingSequences: number | null;
+  rlsTables: number | null;
+  diagnostic: string | null;
+  process: PostgresProcessEvidence | null;
+};
+
+/** Read-only direct connection and permission preflight; schema-only is not a full data dump. */
+export async function verifyPgDumpReadiness(databaseUrl: string): Promise<PgDumpReadiness> {
+  const parsed = parsePostgresConnection(databaseUrl);
+  const safeUrl = new URL(connectionUrlWithoutPassword(databaseUrl));
+  const query = `BEGIN READ ONLY;
+SELECT current_database() || E'\\t' || current_user || E'\\t' ||
+  (SELECT count(*) FROM pg_namespace n WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+   AND n.nspname NOT LIKE 'pg_toast%' AND NOT has_schema_privilege(current_user,n.oid,'USAGE')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind IN ('r','p','m','f') AND NOT has_table_privilege(current_user,c.oid,'SELECT')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind='S' AND NOT has_sequence_privilege(current_user,c.oid,'SELECT')) || E'\\t' ||
+  (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+     AND c.relkind IN ('r','p') AND c.relrowsecurity
+     AND (c.relforcerowsecurity OR c.relowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user))
+     AND NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user));
+ROLLBACK;`;
+  let checked: CommandResult;
+  const processEvidenceHolder: { value: PostgresProcessEvidence | null } = { value: null };
+  let environmentKeys: string[] = [];
+  try {
+    checked = await withPgpass(databaseUrl, (env) => {
+      environmentKeys = Object.keys(env).sort();
+      return runCommand('psql', [
+      '--no-psqlrc', '--no-password', '--quiet', '--no-align', '--tuples-only', '--set=ON_ERROR_STOP=1',
+      '--set=VERBOSITY=verbose',
+      `--dbname=${safeUrl}`, '-c', query,
+      ], {
+        env: { ...env, PGOPTIONS: '-c statement_timeout=15000 -c default_transaction_read_only=on' },
+        timeoutMs: 20_000,
+        onProcess: (evidence) => {
+          processEvidenceHolder.value = {
+            ...evidence,
+            environmentKeys: [
+              ...environmentKeys,
+              ...['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL', 'TZ', 'NODE_ENV'].filter((key) => process.env[key] !== undefined),
+              'PGOPTIONS',
+            ].sort(),
+          };
+        },
+      });
+    });
+  } catch (error) {
+    const processEvidence = processEvidenceHolder.value;
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null,
+      diagnostic: processEvidence?.safeMessage ?? 'Koneksi direct PostgreSQL atau pemeriksaan read-only gagal sebelum hasil subprocess tersedia.',
+      process: processEvidence };
+  }
+  const processEvidence = processEvidenceHolder.value;
+  if (checked.code !== 0) {
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null,
+      diagnostic: `Koneksi direct PostgreSQL gagal. ${processEvidence?.safeMessage ?? safePgDumpErrorSummary(checked.stderr)}`,
+      process: processEvidence };
+  }
+  const [database, role, missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText] = checked.stdout.trim().split('\t');
+  const counts = [missingSchemasText, missingTablesText, missingSequencesText, rlsTablesText];
+  if (database !== parsed.database || !role || counts.some((value) => !/^\d+$/.test(value))) {
+    return { connection: false, database: null, role: null, missingSchemas: null, missingTables: null,
+      missingSequences: null, rlsTables: null, diagnostic: 'Identitas atau hasil privilege direct PostgreSQL tidak valid.',
+      process: processEvidence };
+  }
+  const missingSchemas = Number(missingSchemasText);
+  const missingTables = Number(missingTablesText);
+  const missingSequences = Number(missingSequencesText);
+  const rlsTables = Number(rlsTablesText);
+  if (missingSchemas || missingTables || missingSequences || rlsTables) {
+    const reasons = [
+      missingSchemas ? 'USAGE schema kurang' : null,
+      missingTables ? 'SELECT table/materialized view/foreign table kurang' : null,
+      missingSequences ? 'SELECT sequence kurang' : null,
+      rlsTables ? 'RLS mencegah pembacaan penuh' : null,
+    ].filter((value): value is string => Boolean(value));
+    return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables,
+      diagnostic: `Privilege preflight gagal: ${reasons.join('; ')}.`, process: processEvidence };
+  }
+  return { connection: true, database, role, missingSchemas, missingTables, missingSequences, rlsTables, diagnostic: null, process: processEvidence };
+}
+
+/** Run only after the direct endpoint identity matches the live application identity. */
+export async function verifyPgDumpSchemaOnly(databaseUrl: string): Promise<{ valid: boolean; diagnostic: string | null }> {
+  const safeUrl = new URL(connectionUrlWithoutPassword(databaseUrl));
+  const directory = await mkdtemp(join(tmpdir(), 'hafta-pgdump-preflight-'));
+  try {
+    const outputPath = join(directory, 'schema.dump');
+    let dump: CommandResult;
+    try {
+      dump = await withPgpass(databaseUrl, (env) => runCommand('pg_dump', [
+        '--schema-only', '--no-owner', '--no-privileges', '--no-tablespaces', '--no-password', '--lock-wait-timeout=10000',
+        `--file=${outputPath}`, `--dbname=${safeUrl}`,
+      ], { env, timeoutMs: 60_000 }));
+    } catch {
+      return { valid: false, diagnostic: 'Schema-only pg_dump gagal dijalankan oleh worker.' };
+    }
+    if (dump.code !== 0) return { valid: false, diagnostic: `Schema-only pg_dump gagal. ${safePgDumpErrorSummary(dump.stderr)}` };
+    return { valid: true, diagnostic: null };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
@@ -261,7 +562,7 @@ export async function dumpDatabase(params: {
   );
 
   if (result.code !== 0) {
-    throw new Error(`pg_dump gagal (exit ${result.code}). Periksa koneksi dan izin role backup.`);
+    throw new Error(`pg_dump gagal (exit ${result.code}). ${safePgDumpErrorSummary(result.stderr)}`);
   }
   return { stderrTail: result.stderr.slice(-1_000), version };
 }

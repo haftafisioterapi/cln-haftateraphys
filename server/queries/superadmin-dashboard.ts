@@ -381,29 +381,42 @@ async function checkEmailIntegration(force = false): Promise<CachedHealth> {
   }
 }
 
-/** Last application-audited provider acceptance; never reads the recipient or token. */
-async function loadLastEmailAcceptedAt() {
-  const [row] = await getDb()
-    .select({ createdAt: auditLogs.createdAt, action: auditLogs.action,
-      messageId: sql<string | null>`case when ${auditLogs.meta}->>'provider' = 'brevo'
-        then ${auditLogs.meta}->>'providerMessageId' end`,
-    })
-    .from(auditLogs)
-    .where(and(
-      inArray(auditLogs.action, ['user.password-reset-requested', 'user.verification-requested',
-        'recovery.notification-email-accepted', 'email.provider-accepted', 'email.provider-rejected']),
-      sql`${auditLogs.meta}->>'provider' = 'brevo'`,
-      sql`(${auditLogs.meta}->>'emailSent' = 'true' OR ${auditLogs.action} = 'email.provider-rejected')`,
-    ))
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(1);
-  const at = row?.createdAt.toISOString() ?? null;
-  if (row?.action === 'email.provider-rejected') {
-    return { at: null, delivery: { outcome: 'rejected' as const, eventAt: at,
-      checkedAt: Date.now(), httpStatus: null } };
-  }
-  const delivery = row?.messageId ? await checkBrevoDelivery(row.messageId) : null;
-  return { at, delivery };
+const emailFailureLabels = new Map([
+  ['configuration_missing', 'konfigurasi tidak lengkap'], ['sender_invalid', 'alamat pengirim tidak valid'],
+  ['provider_rejected', 'ditolak provider'], ['provider_rate_limited', 'limit provider tercapai'],
+  ['provider_unavailable', 'provider tidak tersedia'], ['transport_error', 'provider tidak dapat dihubungi'],
+]);
+
+async function loadEmailDeliveryEvidence() {
+  const db = getDb();
+  const isBrevo = sql`${auditLogs.meta}->>'provider' = 'brevo'`;
+  const authActions = ['user.password-reset-requested', 'user.verification-requested'];
+  const [[accepted], [failed]] = await Promise.all([
+    db.select({ createdAt: auditLogs.createdAt,
+      messageId: sql<string | null>`${auditLogs.meta}->>'providerMessageId'`,
+    }).from(auditLogs).where(and(isBrevo,
+      inArray(auditLogs.action, [...authActions, 'email.provider-accepted', 'recovery.notification-email-accepted']),
+      sql`${auditLogs.meta}->>'emailSent' = 'true'`,
+    )).orderBy(desc(auditLogs.createdAt)).limit(1),
+    db.select({ createdAt: auditLogs.createdAt,
+      code: sql<string | null>`${auditLogs.meta}->>'failureCode'`,
+      httpStatus: sql<string | null>`coalesce(${auditLogs.meta}->>'providerHttpStatus', ${auditLogs.meta}->>'httpStatus')`,
+    }).from(auditLogs).where(and(isBrevo,
+      inArray(auditLogs.action, [...authActions, 'email.provider-rejected', 'recovery.notification-email-failed']),
+      sql`${auditLogs.meta}->>'emailSent' = 'false'`,
+      sql`coalesce(${auditLogs.meta}->>'failureCode', '') <> 'sandbox_recipient_blocked'`,
+    )).orderBy(desc(auditLogs.createdAt)).limit(1),
+  ]);
+  const delivery = accepted?.messageId ? await checkBrevoDelivery(accepted.messageId) : null;
+  return {
+    acceptedAt: accepted?.createdAt.toISOString() ?? null,
+    delivery,
+    failure: failed ? {
+      at: failed.createdAt.toISOString(),
+      label: (failed.code && emailFailureLabels.get(failed.code)) || 'pengiriman gagal',
+      httpStatus: failed.httpStatus && /^[45]\d{2}$/.test(failed.httpStatus) ? failed.httpStatus : null,
+    } : null,
+  };
 }
 
 type IntegrationInput = {
@@ -412,6 +425,7 @@ type IntegrationInput = {
   documentStorage: CachedHealth;
   email: CachedHealth;
   lastEmailAcceptedAt: string | null;
+  emailFailure: { at: string; label: string; httpStatus: string | null } | null;
   delivery: BrevoEvidence | null;
   sentry: SentryHealthSnapshot | null;
   auditAvailable: boolean;
@@ -573,13 +587,18 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     configured: Boolean(input.email.configurationReady),
     endpointStatus: input.email.statisticsReachable ? 'OPERATIONAL' : input.email.status,
     acceptedAt: input.lastEmailAcceptedAt,
+    failedAt: input.emailFailure?.at,
     delivery: input.delivery,
     now,
   });
   const delivery = input.delivery;
-  const acceptance = !input.lastEmailAcceptedAt && delivery?.outcome === 'rejected' ? 'Permintaan terakhir gagal.' : input.lastEmailAcceptedAt
+  const acceptance = input.lastEmailAcceptedAt
     ? `Permintaan diterima provider pada ${formatDateTime(input.lastEmailAcceptedAt)}.`
     : input.auditAvailable ? 'Belum ada penerimaan tercatat.' : 'Audit pengiriman tidak tersedia.';
+  const failure = input.emailFailure;
+  const failureDetail = failure
+    ? ` Kegagalan terakhir pada ${formatDateTime(failure.at)} (${failure.label}${failure.httpStatus ? `, HTTP ${failure.httpStatus}` : ''}).`
+    : '';
   const outcome = { delivered: 'Diterima server tujuan', deferred: 'Ditunda', blocked: 'Diblokir',
     bounced: 'Dikembalikan', rejected: 'Ditolak', unknown: 'Belum terverifikasi' };
   const deliveryDetail = delivery?.eventAt
@@ -594,9 +613,10 @@ function buildIntegrations(input: IntegrationInput): IntegrationHealthEntry[] {
     category: 'email',
     criticality: 'optional',
     status: emailStatus.status,
-    quiet: Boolean(input.email.statisticsReachable && delivery?.eventAt && !emailStatus.deliveryFresh),
+    quiet: Boolean(emailStatus.status === 'UNKNOWN' && input.email.statisticsReachable
+      && delivery?.eventAt && !emailStatus.deliveryFresh),
     configurationReady: Boolean(input.email.configurationReady),
-    detail: `${input.email.detail} ${acceptance} ${deliveryDetail}`,
+    detail: `${input.email.detail} ${acceptance}${failureDetail} ${deliveryDetail}`,
     latencyMs: input.email.latencyMs,
     checkedAt: new Date(Math.min(input.email.at, delivery?.checkedAt ?? input.email.at)).toISOString(),
     stale: resolveFreshness(new Date(input.email.at), FRESHNESS_THRESHOLDS_MS.systemHealth, now) === 'stale',
@@ -1665,7 +1685,7 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
     safeSection(() => loadClinicalSummary(now)),
     safeSection(() => checkDocumentStorage()),
     safeSection(() => checkEmailIntegration()),
-    safeSection(() => loadLastEmailAcceptedAt()),
+    safeSection(() => loadEmailDeliveryEvidence()),
     safeSection(() => checkSentryIntegration()),
   ]);
 
@@ -1704,16 +1724,17 @@ export async function getSuperadminDashboard(): Promise<SuperadminDashboardData>
           at: Date.now(), status: 'UNKNOWN', detail: 'Pemeriksaan provider email gagal dijalankan.',
           latencyMs: null, configurationReady: false,
         };
-  const lastEmailAcceptedAt = emailEvidenceResult?.ok ? emailEvidenceResult.data.at : null;
+  const emailEvidence = emailEvidenceResult?.ok ? emailEvidenceResult.data : null;
 
   const integrations = buildIntegrations({
     database: backupOverview?.database ?? await getDatabaseHealth(),
     backup: backupOverview,
     documentStorage,
     email: emailHealth,
-    lastEmailAcceptedAt,
-    auditAvailable: Boolean(emailEvidenceResult?.ok),
-    delivery: emailEvidenceResult?.ok ? emailEvidenceResult.data.delivery : null,
+    lastEmailAcceptedAt: emailEvidence?.acceptedAt ?? null,
+    emailFailure: emailEvidence?.failure ?? null,
+    auditAvailable: emailEvidence !== null,
+    delivery: emailEvidence?.delivery ?? null,
     sentry: sentryResult?.ok ? sentryResult.data : null,
     maintenanceActive: maintenance.active,
     maintenanceUntil: maintenance.until,

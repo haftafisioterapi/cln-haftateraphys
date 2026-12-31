@@ -21,6 +21,17 @@ type SendEmailInput = {
   fallback: { html: string; text: string };
 };
 
+export type EmailFailureCode = 'configuration_missing' | 'sender_invalid' | 'sandbox_recipient_blocked'
+  | 'provider_rejected' | 'provider_rate_limited' | 'provider_unavailable' | 'transport_error';
+
+type EmailSendResult = {
+  accepted: boolean;
+  provider: EmailProvider | null;
+  httpStatus: number | null;
+  providerMessageId: string | null;
+  failureCode: EmailFailureCode | null;
+};
+
 const EMAIL_PROVIDER_CONFIG: Record<EmailProvider, EmailProviderConfiguration> = {
   resend: { sendUrl: 'https://api.resend.com/emails', healthUrl: 'https://api.resend.com/domains' },
   brevo: {
@@ -61,9 +72,17 @@ function isSandboxRecipientAllowed(recipient: string) {
 }
 
 function parseSender(value: string) {
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || code === 127) return null;
+  }
   const match = value.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
-  if (match) return { name: match[1].trim() || 'Hafta Fisioterapi', email: match[2].trim() };
-  return { name: 'Hafta Fisioterapi', email: value.trim() };
+  const email = (match?.[2] ?? value).trim();
+  const name = match?.[1].trim().replace(/^"(.*)"$/, '$1') || 'Hafta Fisioterapi';
+  const address = /^[a-z\d.!#$%&'*+/=?^_\x60{|}~-]+@[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i;
+  if (!address.test(email)
+    || email.length > 254 || name.length > 100 || /[<>]/.test(name)) return null;
+  return { name, email };
 }
 
 function getBrevoTemplateParams(template: BrevoTemplate) {
@@ -71,30 +90,25 @@ function getBrevoTemplateParams(template: BrevoTemplate) {
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<boolean> {
+  return (await sendEmailWithResult(input)).accepted;
+}
+
+export async function sendEmailWithResult(input: SendEmailInput): Promise<EmailSendResult> {
   const apiKey = process.env.EMAIL_PROVIDER_API_KEY?.trim();
-  const from = process.env.EMAIL_FROM?.trim();
+  const from = process.env.EMAIL_FROM;
   const provider = getEmailProvider();
+  const failure = (failureCode: EmailFailureCode, httpStatus: number | null = null): EmailSendResult => ({
+    accepted: false, provider, httpStatus, providerMessageId: null, failureCode,
+  });
 
-  if (!provider) {
-    console.error('[email] EMAIL_PROVIDER tidak valid.');
-    return false;
-  }
-
-  if (!apiKey || !from) {
-    console.warn('[email] EMAIL_PROVIDER_API_KEY / EMAIL_FROM belum dikonfigurasi.');
-    return false;
-  }
-
+  if (!provider || !apiKey || !from?.trim()) return failure('configuration_missing');
+  const sender = provider === 'brevo' ? parseSender(from) : null;
+  if (provider === 'brevo' && !sender) return failure('sender_invalid');
   if (!isSandboxRecipientAllowed(input.to)) {
-    console.warn('[email] penerima diblokir oleh allowlist sandbox.');
-    return false;
+    return failure('sandbox_recipient_blocked');
   }
 
   const template = provider === 'brevo' ? getBrevoTemplateParams(input.template) : null;
-  if (provider === 'brevo' && !template) {
-    console.error('[email] URL template autentikasi tidak valid.');
-    return false;
-  }
 
   try {
     const response = await fetch(EMAIL_PROVIDER_CONFIG[provider].sendUrl, {
@@ -105,46 +119,53 @@ export async function sendEmail(input: SendEmailInput): Promise<boolean> {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(provider === 'brevo' ? {
-        sender: parseSender(from),
+        sender,
         to: [{ email: input.to, contactPixelTrackingConsent: false }],
         subject: input.subject,
         templateId: template?.templateId,
         params: template?.params,
-      } : { from, to: [input.to], subject: input.subject, html: input.fallback.html, text: input.fallback.text }),
+      } : { from: from.trim(), to: [input.to], subject: input.subject, html: input.fallback.html, text: input.fallback.text }),
       signal: AbortSignal.timeout(10_000),
     });
 
     if (!response.ok) {
+      const code = response.status === 429 ? 'provider_rate_limited'
+        : response.status >= 500 ? 'provider_unavailable' : 'provider_rejected';
       if (provider === 'brevo') {
         try {
           const { createAuditLog } = await import('@/lib/audit');
           await createAuditLog({ action: 'email.provider-rejected', meta: {
-            provider, httpStatus: response.status, emailSent: false,
+            provider, httpStatus: response.status, failureCode: code, emailSent: false,
           } });
         } catch {
           // The provider response remains authoritative if the audit sink fails.
         }
       }
       console.error('[email] gagal mengirim email:', response.status);
-      return false;
+      return failure(code, response.status);
     }
+    let providerMessageId: string | null = null;
     if (provider === 'brevo') {
       try {
         const id: unknown = (await response.json()).messageId;
-        if (validMessageId(id)) {
-          const { createAuditLog } = await import('@/lib/audit');
-          await createAuditLog({ action: 'email.provider-accepted', meta: {
-            provider: 'brevo', providerMessageId: id, emailSent: true,
-          } });
-        }
+        if (validMessageId(id)) providerMessageId = id;
       } catch {
-        // A missing receipt or audit failure must never cause a resend.
+        // A successful response can omit a usable receipt.
+      }
+      try {
+        const { createAuditLog } = await import('@/lib/audit');
+        const recorded = await createAuditLog({ action: 'email.provider-accepted', meta: {
+          provider, providerMessageId, emailSent: true,
+        } });
+        if (recorded === false) console.error('[email] audit penerimaan Brevo tidak tersimpan.');
+      } catch {
+        console.error('[email] audit penerimaan Brevo tidak tersimpan.');
       }
     }
-    return true;
+    return { accepted: true, provider, httpStatus: response.status, providerMessageId, failureCode: null };
   } catch {
     console.error('[email] gagal menghubungi provider email.');
-    return false;
+    return failure('transport_error');
   }
 }
 

@@ -80,6 +80,10 @@ describe('Super Admin infrastructure health evidence', () => {
     expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'delivered', eventAt: recent } }).status).toBe('OPERATIONAL');
     expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'delivered', eventAt: '2020-01-01T00:00:00Z' } }).status).toBe('UNKNOWN');
     expect(resolveEmailIntegrationStatus({ ...connected, delivery: { outcome: 'blocked', eventAt: recent } }).status).toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({ ...connected, failedAt: recent }).status).toBe('DEGRADED');
+    expect(resolveEmailIntegrationStatus({
+      ...connected, failedAt: '2020-01-01T00:00:00Z', delivery: { outcome: 'delivered', eventAt: recent },
+    }).status).toBe('OPERATIONAL');
     expect(resolveEmailIntegrationStatus({ configured: true, endpointStatus: 'OUTAGE', acceptedAt: recent, now }).status).toBe('OUTAGE');
     expect(resolveEmailIntegrationStatus({ configured: false, endpointStatus: 'UNKNOWN', acceptedAt: null, now }).status).toBe('NOT_CONFIGURED');
   });

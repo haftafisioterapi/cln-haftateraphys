@@ -41,6 +41,17 @@ const ACTIVE_DB_STATUSES = [
   'CANCEL_REQUESTED',
 ] as const satisfies readonly (typeof backupStatusEnum.enumValues)[number][];
 
+const ACTIVE_RETRY_STATUSES = [
+  'QUEUED',
+  'PROCESSING',
+  'DUMPING',
+  'COMPRESSING',
+  'ENCRYPTING',
+  'UPLOADING',
+  'VERIFYING',
+  'CANCEL_REQUESTED',
+] as const satisfies readonly (typeof backupStatusEnum.enumValues)[number][];
+
 const CANCELLABLE_BACKUP_STATUSES = (['QUEUED', ...ACTIVE_DB_STATUSES] as const)
   .filter((status) => isCancellable(status, 'BACKUP'));
 
@@ -152,6 +163,72 @@ export async function createBackupJob(input: {
     if (winner) return { job: winner, created: false };
     throw error;
   }
+}
+
+/** Create at most one active retry for a failed backup, serialized with all job creation. */
+export async function createLinkedBackupRetry(input: {
+  source: BackupJob;
+  requestedBy: string;
+  idempotencyKey: string;
+}): Promise<{ job: BackupJob; created: boolean; alreadyQueued: boolean }> {
+  const db = getDb();
+  const id = randomUUID();
+  const reference = generateBackupReference(new Date(), new Uint8Array(Buffer.from(id.replace(/-/g, ''), 'hex')));
+  const insert = db.execute<{ id: string }>(sql`
+    insert into backup_jobs (id, reference, idempotency_key, type, operation, trigger, status, stage,
+      requested_by, notes, metadata, max_retries)
+    select ${id}::uuid, ${reference}::text, ${input.idempotencyKey}::text, ${input.source.type}::backup_type,
+      'BACKUP'::backup_operation, 'MANUAL'::backup_trigger, 'QUEUED'::backup_status,
+      'Menunggu worker'::text, ${input.requestedBy}::uuid, ${input.source.notes ?? null}::text,
+      ${JSON.stringify({ retryOfJobId: input.source.id, retryOfReference: input.source.reference })}::jsonb,
+      ${input.source.maxRetries}::int
+    where ${recoveryFreezeInactive} and ${recoveryQuarantineInactive}
+      and not exists (
+        select 1 from backup_jobs linked
+        where linked.operation = 'BACKUP'::backup_operation
+          and linked.deleted_at is null
+          and linked.metadata->>'retryOfJobId' = ${input.source.id}
+          and linked.status in ('QUEUED','PROCESSING','DUMPING','COMPRESSING','ENCRYPTING','UPLOADING','VERIFYING','CANCEL_REQUESTED')
+      )
+    on conflict (idempotency_key) do nothing
+    returning id::text as id
+  `);
+
+  const [, inserted] = await db.batch([db.execute(recoveryCoordinationLock), insert]);
+  const insertedId = inserted.rows[0]?.id;
+  if (insertedId) {
+    const job = await getBackupJob(insertedId);
+    if (!job) throw new Error('Job retry yang baru dibuat tidak dapat dibaca kembali.');
+    await appendJobEvent({
+      jobId: job.id,
+      status: job.status,
+      stage: job.stage,
+      message: `Retry tertaut ${input.source.reference} dibuat.`,
+    });
+    return { job, created: true, alreadyQueued: false };
+  }
+
+  const [idempotentJob] = await db.select().from(backupJobs)
+    .where(eq(backupJobs.idempotencyKey, input.idempotencyKey)).limit(1);
+  if (idempotentJob) {
+    const metadata = idempotentJob.metadata as Record<string, unknown> | null;
+    if (metadata?.retryOfJobId !== input.source.id) {
+      throw new Error('Idempotency key retry sudah dipakai untuk permintaan lain.');
+    }
+    return { job: idempotentJob, created: false, alreadyQueued: ACTIVE_RETRY_STATUSES.includes(idempotentJob.status as (typeof ACTIVE_RETRY_STATUSES)[number]) };
+  }
+
+  const [activeRetry] = await db.select().from(backupJobs)
+    .where(and(
+      eq(backupJobs.operation, 'BACKUP'),
+      sql`${backupJobs.metadata}->>'retryOfJobId' = ${input.source.id}`,
+      inArray(backupJobs.status, [...ACTIVE_RETRY_STATUSES]),
+      isNull(backupJobs.deletedAt),
+    ))
+    .orderBy(asc(backupJobs.createdAt))
+    .limit(1);
+  if (activeRetry) return { job: activeRetry, created: false, alreadyQueued: true };
+  throw new BackupJobCreationBlockedError();
 }
 
 export async function getBackupJob(jobId: string): Promise<BackupJob | null> {

@@ -293,6 +293,10 @@ Catatan acceptance:
 
 Route: `/dashboard/backup-recovery` (SUPER_ADMIN, permission `backup:view`).
 
+Di Vercel Production, `GET /api/backup/direct-database-diagnostic` tersedia untuk
+`SUPER_ADMIN` dengan `backup:audit:view`. Respons hanya memuat kategori status dan
+nama variabel yang dipilih. Endpoint tidak menjalankan pemeriksaan koneksi.
+
 Tab: Ringkasan, Riwayat Backup, Jadwal Backup, Pemulihan, Log Aktivitas.
 
 Prinsip:

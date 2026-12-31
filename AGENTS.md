@@ -197,15 +197,14 @@ Feature belum selesai jika salah satu berikut belum terpenuhi:
 
 ## 10. Git branching policy
 
-Repository hanya memiliki tiga branch: `develop`, `master`, `production`.
+Repository lokal dan remote hanya boleh memiliki `develop`, `master`, dan `production`.
 
-- Alur promosi tunggal: `develop -> master -> production`.
-- Default branch repository GitHub adalah `develop`; PR baru wajib mengarah ke `develop`.
-- Pekerjaan harian dan direct commit hanya pada `develop`.
-- Dilarang direct commit ke `master` dan `production`; promosi wajib melalui Pull Request + quality gates.
-- Dilarang membuat branch tambahan (`staging`, `feature/*`, `fix/*`, `hotfix/*`, `docs/*`, `refactor/*`, `release/*`, `chore/*`, dan sejenisnya) tanpa persetujuan eksplisit pemilik proyek.
-- Branch sementara yang disetujui wajib dihapus setelah merge.
-- Dilarang force-push, `git reset --hard`, atau menghapus branch tanpa otorisasi eksplisit.
+- `develop` adalah default branch GitHub dan satu-satunya branch untuk pengembangan, perbaikan, perubahan infrastruktur, pengujian, dan direct commit. PR pengembangan menargetkan `develop`.
+- `master` menyimpan source stabil yang telah disetujui untuk rilis. `production` menyimpan rilis produksi.
+- Alur promosi tunggal adalah `develop` → `master` → `production`. Setiap promosi memerlukan persetujuan eksplisit pemilik, Pull Request, dan quality gates. Direct commit ke `master` dan `production` dilarang.
+- Dilarang membuat branch tambahan, termasuk `hotfix/*`, `feature/*`, `fix/*`, `bugfix/*`, `release/*`, branch sementara, branch cadangan, dan branch agent. Dilarang membuat worktree tambahan. Jika suatu tugas memerlukan branch atau worktree tambahan, hentikan operasi Git terkait dan jelaskan hambatannya kepada pemilik.
+- Dilarang force-push, reset destruktif, membuang perubahan lokal, dan menjalankan rebase tanpa persetujuan. `develop`, `master`, dan `production` tidak boleh dihapus.
+- Sebelum membersihkan branch tambahan yang sudah ada, pastikan semua pekerjaan tersimpan, validasi lulus, dan tidak ada PR, deployment, atau workflow aktif yang bergantung padanya. Penghapusan memerlukan persetujuan eksplisit pemilik.
 - Jangan mengklaim pengujian lulus tanpa eksekusi nyata.
 
 Detail operasional ada di `docs/DEVELOPMENT-WORKFLOW.md` §5.

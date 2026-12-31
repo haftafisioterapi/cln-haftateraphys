@@ -95,6 +95,7 @@ export function resolveEmailIntegrationStatus(input: {
   configured: boolean;
   endpointStatus: IntegrationStatus;
   acceptedAt: string | null;
+  failedAt?: string | null;
   delivery?: Pick<import('@/lib/email/send-email').BrevoEvidence, 'eventAt' | 'outcome'> | null;
   now: Date;
 }) {
@@ -104,6 +105,10 @@ export function resolveEmailIntegrationStatus(input: {
   const deliveryFresh = isRecent(input.delivery?.eventAt ?? null, input.now, 24 * 60 * 60_000);
   if (input.endpointStatus === 'OUTAGE' || input.endpointStatus === 'DEGRADED') {
     return { status: input.endpointStatus, deliveryFresh };
+  }
+  if (input.failedAt && isRecent(input.failedAt, input.now, 24 * 60 * 60_000)
+    && (!input.acceptedAt || Date.parse(input.failedAt) >= Date.parse(input.acceptedAt))) {
+    return { status: 'DEGRADED' as const, deliveryFresh };
   }
   if (deliveryFresh && input.delivery && input.delivery.outcome !== 'unknown') {
     if (input.delivery.outcome !== 'delivered') return { status: 'DEGRADED' as const, deliveryFresh };

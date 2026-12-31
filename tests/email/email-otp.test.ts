@@ -4,6 +4,8 @@ import { memoryAdapter } from 'better-auth/adapters/memory';
 import { emailOTP } from 'better-auth/plugins';
 import { BREVO_TRANSACTIONAL_TEMPLATE_IDS, sendEmail } from '@/lib/email/send-email';
 
+vi.mock('@/lib/audit', () => ({ createAuditLog: vi.fn(async () => true) }));
+
 type Delivery = { email: string; otp: string; type: 'sign-in' | 'email-verification' | 'forget-password' | 'change-email' };
 
 function createAuthHarness(options: { expiresIn?: number; rateLimitMax?: number } = {}) {
