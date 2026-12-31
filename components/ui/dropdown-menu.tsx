@@ -20,9 +20,8 @@ export { TOPBAR_SAFE_AREA_PX };
  * DropdownMenu global — shadcn/ui varian **Base UI** (`@base-ui/react/menu`).
  *
  * Positioning memakai API resmi Base UI (`Portal` → `Positioner` → `Popup`):
- * - Sisi penempatan dipilih sekali dari geometri anchor (`resolvePreferredSide`)
- *   lalu dikunci lewat `collisionAvoidance.side = 'none'` sehingga panel tidak
- *   berpindah sisi saat halaman di-scroll.
+ * - Sisi penempatan mengikuti boundary aktif melalui collision flip/shift
+ *   tanpa melepaskan panel dari trigger.
  * - `collisionAvoidance.align = 'shift'` hanya mengoreksi sumbu alignment dan
  *   mengaktifkan `size()` Base UI, jadi `--available-height` bisa dipakai untuk
  *   membatasi tinggi panel + internal scroll.
@@ -74,7 +73,6 @@ function DropdownMenuContent({
     collisionPadding,
     requestedSide: side ?? null,
     sideOffset: typeof sideOffset === 'number' ? sideOffset : 0,
-    defaultTopPadding: TOPBAR_SAFE_AREA_PX,
   });
 
   return (
@@ -86,6 +84,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         positionMethod={positioning.positionMethod}
         collisionPadding={positioning.collisionPadding}
+        collisionBoundary={positioning.collisionBoundary ?? undefined}
         collisionAvoidance={OVERLAY_COLLISION_AVOIDANCE}
         className={cn(
           // z-[54]: di bawah topnav (z-[55]) dan sidebar (z-[58]), di atas

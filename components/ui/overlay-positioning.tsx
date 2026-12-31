@@ -8,6 +8,7 @@ import * as React from 'react';
  *
  * Modul ini adalah SATU-SATUNYA sumber kebenaran mekanisme positioning:
  * - konteks anchor (elemen trigger + layer overlay),
+ * - batas collision aktual dari shell, viewport, dan surface dialog,
  * - pemilihan sisi penempatan,
  * - strategi posisi (absolute/fixed) sesuai konteks anchor,
  * - collision avoidance,
@@ -17,7 +18,7 @@ import * as React from 'react';
  * sehingga tidak ada implementasi positioning yang terduplikasi.
  */
 
-/** Tinggi topbar aplikasi (68px) + jarak aman 8px. */
+/** Backward-compatible export only. Runtime boundaries use the live shell geometry. */
 export const TOPBAR_SAFE_AREA_PX = 76;
 
 /** Jarak aman bawah pada mobile (< 768px) agar tidak menabrak bottom navigation. */
@@ -55,8 +56,8 @@ export const OVERLAY_SURFACE_ATTRIBUTE = 'data-overlay-surface';
 /**
  * Kebijakan collision resmi Base UI untuk seluruh overlay aplikasi.
  *
- * - `side: 'none'` — sisi penempatan TIDAK boleh berubah saat scroll. Sisi
- *   dipilih sekali ketika panel dibuka lewat `resolvePreferredSide()`.
+ * - `side: 'flip'` — panel dapat berpindah sisi jika ruang yang tersedia
+ *   berubah; trigger dan panel tetap dikelola sebagai satu anchor oleh Base UI.
  * - `align: 'shift'` — hanya koreksi pada sumbu alignment (horizontal untuk
  *   panel atas/bawah) agar panel tidak keluar tepi; sekaligus mengaktifkan
  *   middleware `size()` Base UI sehingga `--available-height/width` tersedia
@@ -64,10 +65,21 @@ export const OVERLAY_SURFACE_ATTRIBUTE = 'data-overlay-surface';
  * - `fallbackAxisSide: 'none'` — jangan pernah fallback ke sisi lain.
  */
 export const OVERLAY_COLLISION_AVOIDANCE = {
-  side: 'none',
+  side: 'flip',
   align: 'shift',
   fallbackAxisSide: 'none',
 } as const;
+
+export type OverlayCollisionBoundary = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
 
 export function isTriggerInsideOverlay(trigger: Element | null): boolean {
   if (!trigger) return false;
@@ -108,21 +120,22 @@ export function normalizeCollisionPadding(
 }
 
 /**
- * Memilih sisi penempatan awal dari geometri anchor yang sebenarnya.
- *
- * Dipakai sekali saat panel dibuka, karena `collisionAvoidance.side` diset
- * `'none'` (anti-flip). Sisi dengan ruang lebih besar menang; seri → bawah.
+ * Memilih sisi awal dari ruang yang tersedia di dalam batas collision aktual.
+ * Base UI tetap menangani flip/shift saat geometri berubah setelah render.
  */
 export function resolvePreferredSide(
   anchor: HTMLElement | null,
   padding: CollisionPadding,
   sideOffset: number,
+  boundary?: OverlayCollisionBoundary | null,
 ): OverlaySide | null {
   if (!anchor || typeof window === 'undefined') return null;
 
   const rect = anchor.getBoundingClientRect();
-  const spaceBelow = window.innerHeight - padding.bottom - rect.bottom - sideOffset;
-  const spaceAbove = rect.top - padding.top - sideOffset;
+  const top = boundary?.top ?? 0;
+  const bottom = boundary?.bottom ?? window.innerHeight;
+  const spaceBelow = bottom - padding.bottom - rect.bottom - sideOffset;
+  const spaceAbove = rect.top - top - padding.top - sideOffset;
 
   return spaceAbove > spaceBelow ? 'top' : 'bottom';
 }
@@ -233,12 +246,14 @@ export function useOverlayTriggerRef(ref: React.Ref<HTMLButtonElement> | undefin
 export type OverlayLayer = 'dropdown' | 'popover';
 
 export type OverlayPositioning = {
-  /** Sisi penempatan (dipilih sekali saat panel dibuka). */
+  /** Sisi awal; Base UI dapat flip/shift sesuai boundary yang aktif. */
   side: OverlaySidePreference;
   /** Strategi posisi Base UI: 'absolute' atau 'fixed'. */
   positionMethod: 'absolute' | 'fixed';
   /** Padding collision final (setelah reservasi sisi terkunci). */
   collisionPadding: CollisionPadding;
+  /** Live viewport/content boundary supplied to the positioning engine. */
+  collisionBoundary: OverlayCollisionBoundary | null;
   /** Layer z-index final. */
   zIndex: number;
 };
@@ -261,20 +276,17 @@ export function useOverlayPositioning(options: {
   requestedSide?: OverlaySidePreference | null;
   /** Jarak trigger→panel. */
   sideOffset: number;
-  /** Top padding default untuk collision (topbar vs popover). */
-  defaultTopPadding: number;
 }): OverlayPositioning {
-  const { layer, collisionPadding, requestedSide, sideOffset, defaultTopPadding } = options;
-  const responsivePadding = useResponsiveCollisionPadding(defaultTopPadding);
+  const { layer, collisionPadding, requestedSide, sideOffset } = options;
   const { anchor, insideOverlay } = useOverlayAnchorState();
-  const padding = normalizeCollisionPadding(collisionPadding, responsivePadding);
-
-  // Sisi dipilih sekali (ketika anchor sudah terbaca) lalu dipakai tetap.
-  const [preferredSide, setPreferredSide] = React.useState<OverlaySide | null>(null);
-  if (!requestedSide && !preferredSide && anchor) {
-    setPreferredSide(resolvePreferredSide(anchor, padding, sideOffset));
-  }
-  const side: OverlaySidePreference = requestedSide ?? preferredSide ?? 'bottom';
+  const collisionBoundary = useLiveCollisionBoundary(anchor, insideOverlay);
+  const padding = normalizeCollisionPadding(collisionPadding, {
+    top: VIEWPORT_EDGE_PADDING_PX,
+    right: VIEWPORT_EDGE_PADDING_PX,
+    bottom: VIEWPORT_EDGE_PADDING_PX,
+    left: VIEWPORT_EDGE_PADDING_PX,
+  });
+  const side: OverlaySidePreference = requestedSide ?? resolvePreferredSide(anchor, padding, sideOffset, collisionBoundary) ?? 'bottom';
 
   const positionMethod = resolvePositionMethod(isAnchorInStickyContext(anchor));
 
@@ -282,8 +294,80 @@ export function useOverlayPositioning(options: {
     side,
     positionMethod,
     collisionPadding: padding,
+    collisionBoundary,
     zIndex: insideOverlay ? OVERLAY_Z_INDEX.insideOverlay : OVERLAY_Z_INDEX[layer],
   };
+}
+
+function liveBoundary(anchor: HTMLElement | null, insideOverlay: boolean): OverlayCollisionBoundary | null {
+  if (typeof window === 'undefined') return null;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const viewport: OverlayCollisionBoundary = {
+    x: 0, y: 0, width, height, top: 0, right: width, bottom: height, left: 0,
+  };
+  if (!anchor) return viewport;
+
+  const overlaySurface = anchor.closest<HTMLElement>(`[${OVERLAY_SURFACE_ATTRIBUTE}]`);
+  if (insideOverlay && overlaySurface) {
+    const rect = overlaySurface.getBoundingClientRect();
+    const left = Math.max(0, rect.left);
+    const top = Math.max(0, rect.top);
+    const right = Math.min(width, rect.right);
+    const bottom = Math.min(height, rect.bottom);
+    return { x: left, y: top, left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+
+  const main = anchor.closest<HTMLElement>('[data-tour="dashboard-main"]');
+  if (!main) return viewport;
+
+  const topbar = document.querySelector<HTMLElement>('[data-tour="dashboard-topbar"]');
+  const mobileNav = document.querySelector<HTMLElement>('[data-tour="dashboard-mobile-nav"]');
+  const mainRect = main.getBoundingClientRect();
+  const mainStyle = window.getComputedStyle(main);
+  const topbarBottom = topbar ? topbar.getBoundingClientRect().bottom : 0;
+  const navRect = mobileNav && window.getComputedStyle(mobileNav).display !== 'none'
+    ? mobileNav.getBoundingClientRect()
+    : null;
+  const left = Math.max(0, mainRect.left + Number.parseFloat(mainStyle.paddingLeft || '0'));
+  const right = Math.min(width, mainRect.right - Number.parseFloat(mainStyle.paddingRight || '0'));
+  const top = Math.max(0, topbarBottom, mainRect.top + Number.parseFloat(mainStyle.paddingTop || '0'));
+  const bottom = Math.min(height, navRect && navRect.height > 0 ? navRect.top : height);
+  return { x: left, y: top, left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
+function sameBoundary(a: OverlayCollisionBoundary | null, b: OverlayCollisionBoundary | null) {
+  return a === b || Boolean(a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
+}
+
+/** Recompute the boundary on real scroll/resize/layout events; the engine still owns placement. */
+function useLiveCollisionBoundary(anchor: HTMLElement | null, insideOverlay: boolean) {
+  const [boundary, setBoundary] = React.useState<OverlayCollisionBoundary | null>(null);
+
+  React.useEffect(() => {
+    const measure = () => {
+      const next = liveBoundary(anchor, insideOverlay);
+      setBoundary((current) => sameBoundary(current, next) ? current : next);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    document.addEventListener('scroll', measure, true);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const main = anchor?.closest<HTMLElement>('[data-tour="dashboard-main"]');
+    const topbar = document.querySelector<HTMLElement>('[data-tour="dashboard-topbar"]');
+    const mobileNav = document.querySelector<HTMLElement>('[data-tour="dashboard-mobile-nav"]');
+    const overlaySurface = anchor?.closest<HTMLElement>(`[${OVERLAY_SURFACE_ATTRIBUTE}]`);
+    [main, topbar, mobileNav, overlaySurface].forEach((element) => {
+      if (element) observer?.observe(element);
+    });
+    return () => {
+      window.removeEventListener('resize', measure);
+      document.removeEventListener('scroll', measure, true);
+      observer?.disconnect();
+    };
+  }, [anchor, insideOverlay]);
+
+  return boundary ?? liveBoundary(anchor, insideOverlay);
 }
 
 /**
@@ -318,7 +402,7 @@ export function useOverlayClamped(content: HTMLElement | null, tolerance = 2): b
   return clamped;
 }
 
-export function getResponsiveCollisionPadding(isMobile: boolean, top: number = TOPBAR_SAFE_AREA_PX): CollisionPadding {
+export function getResponsiveCollisionPadding(isMobile: boolean, top: number = VIEWPORT_EDGE_PADDING_PX): CollisionPadding {
   return {
     top,
     right: VIEWPORT_EDGE_PADDING_PX,

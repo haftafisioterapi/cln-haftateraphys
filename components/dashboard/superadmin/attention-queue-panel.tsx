@@ -108,7 +108,9 @@ export function AttentionQueuePanel({ attention }: { attention: AttentionQueue }
                     <span className="font-semibold text-foreground/80">{alert.service}</span>
                     <span aria-hidden="true"> · </span>
                     {alert.detectedAt ? (
-                      <span title={formatDateTime(alert.detectedAt)}>{formatRelative(alert.detectedAt)}</span>
+                      <span title={formatDateTime(alert.detectedAt)}>
+                        {formatRelative(alert.detectedAt, attention.checkedAt)}
+                      </span>
                     ) : (
                       <span>kondisi konfigurasi</span>
                     )}

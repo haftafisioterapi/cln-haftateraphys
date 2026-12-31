@@ -2,21 +2,21 @@
 
 import {
   AlertTriangle,
+  Activity,
   CalendarClock,
   Cloud,
   Database,
   DatabaseBackup,
   HardDrive,
   Info,
-  ShieldCheck,
   Timer,
 } from 'lucide-react';
 import { RECOVERY_SOURCE_LABEL } from '@/lib/backup/readiness';
 import { InfoTooltip } from '@/components/ui/info-tooltip';
 import type { BackupOverview } from '@/server/queries/backup';
 import type { BackupPermissions } from './types';
-import { HealthBadge, IntegrityBadge, JobStatusBadge, ReadinessBadge, TYPE_LABEL } from './backup-status-badge';
-import { formatBytes, formatDateTime, formatDuration, formatNumber } from './backup-format';
+import { HealthBadge, IntegrityBadge, JobStatusBadge, ReadinessBadge, StatusBadge, TYPE_LABEL } from './backup-status-badge';
+import { formatBytes, formatDateTime, formatDuration, formatNumber, formatRelative } from './backup-format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -103,9 +103,63 @@ export function BackupOverviewPanel({
       ? 'Heartbeat scheduler belum tersedia atau sudah kedaluwarsa. Periksa pemicu cron.'
       : null,
   ].filter((item): item is string => Boolean(item));
+  const databasePoint = overview.latestRecoverableByType.DATABASE;
+  const databaseAgeHours = overview.readinessByType.DATABASE.ageHours;
+  const databaseRpoStatus = databaseAgeHours === null
+    ? { label: 'Belum terukur', tone: 'neutral' as const }
+    : databaseAgeHours <= overview.rpoHours
+      ? { label: 'Dalam target', tone: 'success' as const }
+      : { label: 'Melewati target', tone: 'danger' as const };
+  const recoveryScopes = ['DATABASE', 'DOCUMENTS', 'FULL_SYSTEM'] as const;
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      <section className="rounded-2xl border border-[var(--hafta-line)] bg-card p-4" aria-label="Titik pemulihan database">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--hafta-ink)]">
+              <Database className="size-4" aria-hidden="true" /> Titik pemulihan database
+            </h2>
+            <p className="mt-1 break-words text-sm font-semibold text-[var(--hafta-ink)]">
+              {databasePoint?.reference ?? 'Belum ada titik pemulihan yang dapat digunakan'}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {databasePoint?.recoveryPointAt
+                ? `Dibentuk ${formatDateTime(databasePoint.recoveryPointAt)}`
+                : 'Backup terverifikasi yang dapat digunakan belum tersedia.'}
+            </p>
+          </div>
+          {databasePoint ? <IntegrityBadge status={databasePoint.verificationStatus} /> : <StatusBadge tone="neutral" icon="help">Belum tersedia</StatusBadge>}
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--hafta-line)] pt-3 sm:grid-cols-4">
+          <div className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Usia titik</dt>
+            <dd className="mt-0.5 text-sm font-bold tabular-nums text-[var(--hafta-ink)]">
+              {databasePoint?.recoveryPointAt ? formatRelative(databasePoint.recoveryPointAt, overview.generatedAtMs) : 'Belum tersedia'}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">RPO database</dt>
+            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm font-bold tabular-nums text-[var(--hafta-ink)]">
+              {overview.rpoHours} jam <StatusBadge tone={databaseRpoStatus.tone} icon={databaseRpoStatus.tone === 'success' ? 'check' : databaseRpoStatus.tone === 'danger' ? 'alert' : 'help'}>{databaseRpoStatus.label}</StatusBadge>
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Waktu titik</dt>
+            <dd className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--hafta-ink)]">
+              {databasePoint?.recoveryPointAt ? formatDateTime(databasePoint.recoveryPointAt) : 'Belum tersedia'}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Jadwal berikutnya</dt>
+            <dd className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--hafta-ink)]">
+              {overview.nextScheduled?.nextRunAt ? formatDateTime(overview.nextScheduled.nextRunAt) : 'Tidak ada jadwal aktif'}
+            </dd>
+            {overview.nextScheduled ? <p className="text-[10px] text-muted-foreground">{overview.nextScheduled.name}</p> : null}
+          </div>
+        </dl>
+      </section>
+
       {configWarnings.length > 0 ? (
         <section
           className="rounded-2xl border border-[var(--hafta-line)] bg-card p-4"
@@ -258,35 +312,59 @@ export function BackupOverviewPanel({
         </SummaryCard>
 
         <SummaryCard
-          label="Kesiapan pemulihan sistem lengkap"
-          tooltip="Tingkat kesiapan pemulihan berdasarkan backup, verifikasi checksum, dan test restore terisolasi."
-          icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
-          note={
-            overview.latestRecoverableDatabase
-              ? `Titik pemulihan database ${formatDateTime(overview.latestRecoverableDatabase.recoveryPointAt)} · ${overview.latestRecoverableDatabase.reference}`
-              : 'Titik pemulihan database belum dapat dibuktikan.'
-          }
+          label="Keberhasilan 30 hari"
+          tooltip="Persentase job backup selesai dari seluruh job terminal dalam 30 hari terakhir. Tidak menunjukkan keberhasilan restore."
+          icon={<Activity className="h-4 w-4" aria-hidden="true" />}
+          note={`${formatNumber(overview.metrics.failedLast7Days)} job gagal dalam 7 hari terakhir.`}
         >
-          <ReadinessBadge status={overview.readiness.status} />
-          {overview.latestVerified ? (
-            <p className="mt-2 text-[11px] text-stone-600">Integritas database terakhir terverifikasi · {overview.latestVerified.reference}</p>
-          ) : null}
-          {overview.testRestore.lastSuccessfulReference ? (
-            <p className="mt-1 text-[11px] text-stone-600">
-              Uji terakhir berhasil · {overview.testRestore.lastSuccessfulReference} · {formatDateTime(overview.testRestore.lastSuccessfulAt)}
-            </p>
-          ) : null}
-          {overview.recoverySourceByType.DATABASE && overview.recoverySourceByType.DATABASE.code !== 'AVAILABLE' ? (
-            <p className="mt-1 text-[11px] text-stone-600">
-              {overview.recoverySourceByType.DATABASE.reference} · {RECOVERY_SOURCE_LABEL[overview.recoverySourceByType.DATABASE.code]}
-            </p>
-          ) : null}
-          <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-stone-600">
-            {overview.readiness.reasons.map((reason) => (
-              <li key={reason}>• {reason}</li>
-            ))}
-          </ul>
+          <p className="text-lg font-bold text-[var(--hafta-ink)]">
+            {overview.metrics.successRate === null ? 'Belum tersedia' : `${overview.metrics.successRate.toFixed(1)}%`}
+          </p>
         </SummaryCard>
+      </section>
+
+      <section aria-label="Kesiapan pemulihan berdasarkan cakupan" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {recoveryScopes.map((type) => {
+          const point = overview.latestRecoverableByType[type];
+          const readiness = overview.readinessByType[type];
+          const source = overview.recoverySourceByType[type];
+          return (
+            <article key={type} className="min-w-0 rounded-2xl border border-[var(--hafta-line)] bg-card p-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  {type === 'DATABASE' ? <Database className="size-4 shrink-0 text-stone-600" aria-hidden="true" /> : type === 'DOCUMENTS' ? <Cloud className="size-4 shrink-0 text-stone-600" aria-hidden="true" /> : <DatabaseBackup className="size-4 shrink-0 text-stone-600" aria-hidden="true" />}
+                  <h3 className="truncate text-sm font-bold text-[var(--hafta-ink)]">{TYPE_LABEL[type]}</h3>
+                </div>
+                <ReadinessBadge status={readiness.status} />
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-muted-foreground">Titik terakhir</dt>
+                  <dd className="mt-0.5 break-words font-semibold text-[var(--hafta-ink)]">{point?.reference ?? 'Belum tersedia'}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-muted-foreground">Usia titik</dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-[var(--hafta-ink)]">
+                    {point?.recoveryPointAt ? formatRelative(point.recoveryPointAt, overview.generatedAtMs) : 'Belum tersedia'}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-muted-foreground">Integritas arsip</dt>
+                  <dd className="mt-0.5">{point ? <IntegrityBadge status={point.verificationStatus} /> : <StatusBadge tone="neutral" icon="help">Belum tersedia</StatusBadge>}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] text-muted-foreground">Titik pemulihan</dt>
+                  <dd className="mt-0.5 font-medium tabular-nums text-[var(--hafta-ink)]">{formatDateTime(point?.recoveryPointAt)}</dd>
+                </div>
+              </dl>
+              <p className="mt-2 border-t border-[var(--hafta-line)] pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                {source && source.code !== 'AVAILABLE'
+                  ? RECOVERY_SOURCE_LABEL[source.code]
+                  : readiness.reasons[0] ?? 'Belum ada temuan tambahan.'}
+              </p>
+            </article>
+          );
+        })}
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

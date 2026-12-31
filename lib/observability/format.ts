@@ -88,12 +88,13 @@ export function formatPercent(value: number | null | undefined, fallback = '—'
   return `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)}%`;
 }
 
-/** Jarak waktu relatif singkat, mis. `4 menit lalu`. */
-export function formatRelative(value: Date | string | null | undefined, now: Date = new Date()): string {
+/** Jarak waktu relatif singkat, dengan acuan waktu eksplisit agar render deterministik. */
+export function formatRelative(value: Date | string | null | undefined, now: Date | string): string {
   const date = toDate(value);
-  if (!date) return 'Belum tersedia';
+  const reference = toDate(now);
+  if (!date || !reference) return 'Belum tersedia';
 
-  const diffMs = now.getTime() - date.getTime();
+  const diffMs = reference.getTime() - date.getTime();
   const future = diffMs < 0;
   const absolute = Math.abs(diffMs);
 
