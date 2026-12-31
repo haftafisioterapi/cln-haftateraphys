@@ -7,7 +7,6 @@ import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   OVERLAY_COLLISION_AVOIDANCE,
-  TOPBAR_SAFE_AREA_PX,
   OverlayAnchorProvider,
   useOverlayPositioning,
   useOverlayTriggerRef,
@@ -21,9 +20,8 @@ import {
  * resmi. Default `alignItemWithTrigger={false}` supaya panel terbuka di luar
  * tombol pemicu (bukan menutupi trigger seperti select native).
  *
- * Positioning memakai kebijakan global yang sama: sisi dipilih sekali dari
- * geometri anchor lalu dikunci (`collisionAvoidance.side = 'none'`), tinggi
- * panel dibatasi `--available-height` + internal scroll.
+ * Positioning memakai boundary aktif dari shell dan collision flip/shift
+ * bersama; tinggi panel dibatasi `--available-height` + internal scroll.
  */
 
 function Select<Value, Multiple extends boolean | undefined = false>(
@@ -87,6 +85,7 @@ type SelectContentProps = SelectPrimitive.Popup.Props &
   > & {
     collisionPadding?: number | Partial<Record<OverlaySide, number>>;
     container?: SelectPrimitive.Portal.Props['container'];
+    contentHeader?: React.ReactNode;
   };
 
 function SelectContent({
@@ -99,6 +98,7 @@ function SelectContent({
   alignItemWithTrigger = false,
   collisionPadding,
   container,
+  contentHeader,
   ...props
 }: SelectContentProps) {
   const positioning = useOverlayPositioning({
@@ -106,7 +106,6 @@ function SelectContent({
     collisionPadding,
     requestedSide: side ?? null,
     sideOffset: typeof sideOffset === 'number' ? sideOffset : 0,
-    defaultTopPadding: TOPBAR_SAFE_AREA_PX,
   });
   const resolvedSide = positioning.side;
   const padding = positioning.collisionPadding;
@@ -121,6 +120,7 @@ function SelectContent({
         alignItemWithTrigger={alignItemWithTrigger}
         positionMethod={positioning.positionMethod}
         collisionPadding={padding}
+        collisionBoundary={positioning.collisionBoundary ?? undefined}
         collisionAvoidance={OVERLAY_COLLISION_AVOIDANCE}
         className="isolate z-[70] outline-none data-[anchor-hidden]:invisible"
         style={{ zIndex: positioning.zIndex }}
@@ -135,6 +135,7 @@ function SelectContent({
           )}
           {...props}
         >
+          {contentHeader}
           <SelectScrollUpButton />
           <SelectPrimitive.List className="flex flex-col gap-1">{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
@@ -154,7 +155,9 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   );
 }
 
-function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Props) {
+type SelectItemProps = SelectPrimitive.Item.Props & { itemTextClassName?: string };
+
+function SelectItem({ className, children, itemTextClassName, ...props }: SelectItemProps) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -167,7 +170,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate">{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText className={cn('min-w-0 flex-1 truncate', itemTextClassName)}>{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator
         render={<span className="pointer-events-none absolute right-2.5 flex h-3.5 w-3.5 items-center justify-center" />}
       >

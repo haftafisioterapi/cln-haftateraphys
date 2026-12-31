@@ -163,6 +163,7 @@ export function PatientDashboardShell({
   unreadCount = 0,
   recentNotifications = [],
   navCounts,
+  relativeTimeReferenceAt,
 }: {
   children: React.ReactNode;
   role: Role;
@@ -172,6 +173,7 @@ export function PatientDashboardShell({
   unreadCount?: number;
   recentNotifications?: NotificationView[];
   navCounts?: DashboardNavCounts;
+  relativeTimeReferenceAt: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -265,6 +267,7 @@ export function PatientDashboardShell({
       {/* ═══ SIDEBAR (WeStud Dark Theme #181700) ═══ */}
       <aside
         data-tour="dashboard-sidebar"
+        data-tooltip-boundary="sidebar"
         className={cn(
           'fixed inset-y-0 left-0 z-[58] hidden md:flex flex-col bg-sidebar text-[var(--sidebar-foreground)]',
           'transition-all duration-300 ease-in-out',
@@ -272,18 +275,6 @@ export function PatientDashboardShell({
           collapsed && 'overflow-visible',
         )}
       >
-        {/* Floating Toggle Collapse Button */}
-        <button
-          type="button"
-          aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          onClick={() => setCollapsedOverride(!collapsed)}
-          className="hidden md:flex absolute -right-3 top-[20px] z-30 h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:border-[var(--hafta-org-200)] hover:bg-[var(--hafta-org-50)] hover:text-foreground"
-        >
-          {collapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
-        </button>
-
         {/* ── Header: Logo ── */}
         <div
           className={cn(
@@ -516,7 +507,7 @@ export function PatientDashboardShell({
                               </Link>
                             }
                           />
-                          <TooltipContent side="right" sideOffset={10}>
+                          <TooltipContent side="right">
                             {item.label}
                           </TooltipContent>
                         </Tooltip>
@@ -552,51 +543,95 @@ export function PatientDashboardShell({
           })}
         </nav>
 
-        {/* ── Footer: User Profile ── */}
-        <div className={cn('border-t border-stone-800/80', collapsed ? 'p-2.5' : 'p-3 md:p-3.5')}>
-          <button
-            type="button"
-            onClick={() => goTo('/dashboard/profile')}
-            title={userName || 'Profil'}
-            className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-stone-800 text-xs font-bold text-[var(--hafta-org-100)] transition-all hover:ring-2 hover:ring-[var(--hafta-org-100)] cursor-pointer md:hidden"
-          >
-            {liveAvatar ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={liveAvatar} alt="Avatar" className="h-full w-full rounded-full object-cover" />
-            ) : (
-              (userName?.[0]?.toUpperCase() ?? 'P')
-            )}
-          </button>
-          <div
-            className={cn(
-              'items-center justify-between gap-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/90 p-2.5',
-              collapsed ? 'hidden' : 'hidden md:flex',
-            )}
-          >
-            <Link href="/dashboard/profile" className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-90">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--hafta-org-100)] text-xs font-bold text-foreground">
-                {liveAvatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={liveAvatar} alt="Avatar" className="h-full w-full object-cover" />
-                ) : (
-                  (userName?.[0]?.toUpperCase() ?? 'P')
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-white leading-tight">{userName || 'Pasien'}</p>
-                <p className="truncate font-mono text-[10px] text-white/60 mt-0.5">{getRoleLabel(role)}</p>
-              </div>
-            </Link>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Keluar akun"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-stone-800 hover:text-red-400 transition-colors cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+        {/* ── Footer: Sidebar control and user profile ── */}
+        <div className={cn('mt-auto shrink-0 border-t border-stone-800/80', collapsed ? 'p-2.5' : 'p-3 md:p-3.5')}>
+          <div className="mb-2">
+            <Tooltip disabled={!collapsed}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={collapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsedOverride(!collapsed)}
+                    className={cn(
+                      'flex h-9 cursor-pointer items-center rounded-xl text-xs font-semibold text-white/75 transition-colors hover:bg-[var(--hafta-800)] hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
+                      collapsed ? 'mx-auto w-10 justify-center' : 'w-full justify-start gap-2.5 px-3',
+                    )}
+                  >
+                    {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+                    {!collapsed ? <span>Perkecil sidebar</span> : null}
+                  </button>
+                }
+              />
+              <TooltipContent side="right">Perluas sidebar</TooltipContent>
+            </Tooltip>
           </div>
+
+          {collapsed ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Link
+                      href="/dashboard/profile"
+                      aria-label={`Profil ${userName || getRoleLabel(role)}`}
+                      className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-stone-700 bg-[var(--hafta-org-100)] text-xs font-bold text-foreground transition-all hover:ring-2 hover:ring-[var(--hafta-org-100)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
+                    >
+                      {liveAvatar ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={liveAvatar} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        userName?.[0]?.toUpperCase() ?? 'P'
+                      )}
+                    </Link>
+                  }
+                />
+                <TooltipContent side="right">{userName || 'Profil'}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      aria-label="Keluar akun"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-white/60 transition-colors hover:bg-stone-800 hover:text-red-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
+                    >
+                      <LogOut className="h-4 w-4" />
+                    </button>
+                  }
+                />
+                <TooltipContent side="right">Keluar akun</TooltipContent>
+              </Tooltip>
+            </div>
+          ) : (
+            <div className="hidden items-center justify-between gap-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/90 p-2.5 md:flex">
+              <Link href="/dashboard/profile" className="flex min-w-0 flex-1 items-center gap-2.5 hover:opacity-90">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--hafta-org-100)] text-xs font-bold text-foreground">
+                  {liveAvatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={liveAvatar} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    userName?.[0]?.toUpperCase() ?? 'P'
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-bold leading-tight text-white">{userName || 'Pasien'}</span>
+                  <span className="mt-0.5 block truncate font-mono text-[10px] text-white/60">{getRoleLabel(role)}</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Keluar akun"
+                title="Keluar akun"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-stone-800 hover:text-red-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -645,6 +680,7 @@ export function PatientDashboardShell({
               <NotificationBell
                 unreadCount={unreadCount}
                 initialNotifications={recentNotifications}
+                initialReferenceAt={relativeTimeReferenceAt}
                 className={cn(
                   scrolled
                     ? 'bg-transparent hover:bg-accent/70'

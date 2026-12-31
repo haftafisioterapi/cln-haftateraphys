@@ -121,12 +121,9 @@ export function getFullSystemRpoPolicyNote(input: {
   rpoHours: number;
   enabledSchedules: readonly { type: string; frequency: string; hour: number; timezone: string }[];
 }) {
-  const fullSystemDaily = input.enabledSchedules.find((schedule) =>
-    schedule.type === 'FULL_SYSTEM' && schedule.frequency === 'DAILY');
-  if (!fullSystemDaily || input.rpoHours >= 24) return null;
-  const time = `${String(fullSystemDaily.hour).padStart(2, '0')}:00 ${fullSystemDaily.timezone || 'Asia/Jakarta'}`;
-  if (input.enabledSchedules.some((s) => s.type === 'DATABASE' && s.frequency === 'EVERY_4_HOURS')) {
-    return `Database dijadwalkan setiap 4 jam. RPO ${input.rpoHours} jam dinilai dari titik pemulihan terverifikasi. Full System berjalan harian pukul ${time}, sehingga intervalnya tetap 24 jam.`;
-  }
-  return `Kebijakan perlu ditinjau: Full System berjalan harian pukul ${time} (interval 24 jam), lebih jarang dari target RPO ${input.rpoHours} jam. Target dan jadwal tidak diubah.`;
+  // BACKUP_RPO_HOURS is evaluated against the eligible database recovery point.
+  // There is no independent Full System RPO policy in this configuration, so
+  // its daily cadence must not create an RPO warning for the entire system.
+  void input;
+  return null;
 }

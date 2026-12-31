@@ -4,7 +4,14 @@ import * as React from 'react';
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 
 import { cn } from '@/lib/utils';
-import { OVERLAY_Z_INDEX } from '@/components/ui/overlay-positioning';
+import {
+  OVERLAY_COLLISION_AVOIDANCE,
+  OVERLAY_Z_INDEX,
+  OverlayAnchorProvider,
+  useOverlayAnchorState,
+  useOverlayPositioning,
+  useOverlayTriggerRef,
+} from '@/components/ui/overlay-positioning';
 
 /**
  * Tooltip global Hafta — shadcn/ui varian **Base UI** (`@base-ui/react/tooltip`).
@@ -26,34 +33,67 @@ function TooltipProvider({ delay = 350, closeDelay = 80, ...props }: TooltipPrim
 }
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+  return (
+    <OverlayAnchorProvider>
+      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+    </OverlayAnchorProvider>
+  );
 }
 
-function TooltipTrigger({ type = 'button', ...props }: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" type={type} {...props} />;
+function TooltipTrigger({ type = 'button', ref, ...props }: TooltipPrimitive.Trigger.Props) {
+  const handleRef = useOverlayTriggerRef(ref);
+  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" type={type} ref={handleRef} {...props} />;
+}
+
+const TOOLTIP_ARROW_OUTSET_PX = 5;
+const TOOLTIP_TARGET_GAP_PX = 10;
+const TOOLTIP_SIDE_OFFSET_PX = TOOLTIP_ARROW_OUTSET_PX + TOOLTIP_TARGET_GAP_PX;
+
+function getTooltipSideOffset(anchor: HTMLElement | null, side: TooltipPrimitive.Positioner.Props['side']) {
+  const standardOffset = TOOLTIP_SIDE_OFFSET_PX;
+  if (!anchor || side !== 'right') return standardOffset;
+
+  const sidebarBoundary = anchor.closest<HTMLElement>('[data-tooltip-boundary="sidebar"]');
+  if (!sidebarBoundary) return standardOffset;
+
+  const triggerBounds = anchor.getBoundingClientRect();
+  const sidebarBounds = sidebarBoundary.getBoundingClientRect();
+  const triggerInset = Math.max(0, sidebarBounds.right - triggerBounds.right);
+  return standardOffset + triggerInset;
 }
 
 function TooltipContent({
   className,
-  side = 'top',
+  side,
   align = 'center',
   alignOffset,
-  sideOffset = 7,
   collisionPadding = 8,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'collisionPadding'>) {
+  Pick<TooltipPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'collisionPadding'>) {
+  const { anchor } = useOverlayAnchorState();
+  const sideOffset = getTooltipSideOffset(anchor, side);
+  const positioning = useOverlayPositioning({
+    layer: 'popover',
+    requestedSide: side ?? null,
+    sideOffset,
+    collisionPadding,
+  });
+
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
-        side={side}
+        side={positioning.side}
         align={align}
         alignOffset={alignOffset}
         sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
+        collisionPadding={positioning.collisionPadding}
+        collisionBoundary={positioning.collisionBoundary ?? undefined}
+        collisionAvoidance={OVERLAY_COLLISION_AVOIDANCE}
+        positionMethod={positioning.positionMethod}
         arrowPadding={8}
-        className="isolate outline-none"
+        className="isolate outline-none data-[anchor-hidden]:invisible"
         style={{ zIndex: OVERLAY_Z_INDEX.tooltip }}
       >
         <TooltipPrimitive.Popup

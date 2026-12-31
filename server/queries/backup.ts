@@ -311,6 +311,7 @@ export type BackupOverview = {
   latestFailureAt: string | null;
   latestVerified: BackupJobView | null;
   latestRecoverableDatabase: BackupJobView | null;
+  latestRecoverableByType: Record<BackupJobType, BackupJobView | null>;
   nextScheduled: {
     id: string;
     name: string;
@@ -606,7 +607,7 @@ export async function getBackupOverview(options?: {
       latestTestRestoreAt: test?.completedAt ?? null,
       latestTestRestoreStatus: test?.status === 'COMPLETED' || test?.status === 'FAILED' ? test.status : null,
       testRestoreTargetReady: typeCanRestoreOnConfiguredTarget,
-      rpoHours: BACKUP_RPO_HOURS,
+      rpoHours: type === 'DATABASE' ? BACKUP_RPO_HOURS : undefined,
       testRestoreMaxAgeDays: BACKUP_TEST_RESTORE_MAX_AGE_DAYS,
       storageAvailable,
       encryptionAvailable: config.encryptionConfigured,
@@ -660,6 +661,12 @@ export async function getBackupOverview(options?: {
     latestRecoverableDatabase: latestRecoverableDb
       ? toJobView({ ...latestRecoverableDb.job, recoveryPointAt: latestRecoverableDb.evidence.recoveryPointAt })
       : null,
+    latestRecoverableByType: Object.fromEntries(TYPES.map((type) => {
+      const recoverable = latestRecoverableForType(type);
+      return [type, recoverable
+        ? toJobView({ ...recoverable.job, recoveryPointAt: recoverable.evidence.recoveryPointAt })
+        : null];
+    })) as Record<BackupJobType, BackupJobView | null>,
     nextScheduled: nextSchedule?.nextRunAt
       ? {
           id: nextSchedule.id,

@@ -26,7 +26,8 @@ posisi; ia hanya catatan perilaku lama (opacity-only, `modal={false}`,
 
 ### Perilaku yang disetujui (harus dipertahankan)
 
-- Panel melekat pada trigger, tidak pernah berpindah sisi saat scroll.
+- Panel melekat pada trigger; sisi dapat menyesuaikan ketika ruang visible
+  berubah agar tidak melintasi batas topbar atau overlay induk.
 - Jarak trigger→panel konstan; alignment horizontal konstan.
 - Panel tidak pernah menyusut jadi sliver atau melompat saat scroll.
 - Bila ruang tidak cukup, panel disembunyikan (bukan digeser independen).
@@ -74,15 +75,15 @@ positioning terpisah per komponen.
 Selama scroll (normal, cepat, balik arah, trackpad, wheel, nested container):
 
 - Jarak trigger→panel konstan (toleransi hanya subpixel rounding).
-- Alignment horizontal/vertikal konstan.
-- Tidak ada jitter, jumping, delayed positioning, atau perpindahan sisi.
+- Alignment horizontal/vertikal tetap terikat ke anchor.
+- Tidak ada jitter, jumping, atau delayed positioning; perpindahan sisi hanya
+  terjadi saat collision engine menemukan ruang yang lebih aman.
 - Jika trigger diam (sticky), panel diam.
 - Jika trigger bergerak, panel bergerak sebagai satu kesatuan.
 
-Kebijakan saat ruang tidak cukup (dipilih salah satu, **bukan** menggeser panel
-secara independen):
+Kebijakan saat ruang tidak cukup:
 
-- panel dibatasi ukurannya + internal scroll, atau
+- panel flip ke sisi yang memiliki ruang dan dibatasi dengan internal scroll, atau
 - panel disembunyikan (`data-anchor-hidden` / deteksi clamp), atau
 - panel ditutup.
 
@@ -90,9 +91,9 @@ Implementasi saat ini:
 
 | Overlay | Kebijakan |
 | --- | --- |
-| DropdownMenu | sisi dikunci (`collisionAvoidance.side='none'`), `size()` clamp + internal scroll, `hideWhenDetached`/`data-anchor-hidden` |
+| DropdownMenu | flip/shift di boundary live, `size()` clamp + internal scroll, `data-anchor-hidden` |
 | Select | idem DropdownMenu, `alignItemWithTrigger={false}` |
-| Popover/DatePicker | sisi dikunci, panel disembunyikan tepat saat engine mulai memotong tinggi panel (`useOverlayClamped`) |
+| Popover/DatePicker | flip/shift di boundary live dan panel dibatasi ruang yang tersedia |
 
 ## 6. Mekanisme positioning kanonik (satu implementasi)
 
@@ -105,16 +106,17 @@ Semua overlay global memakai **satu** mekanisme di
 | `useOverlayTriggerRef()` | ref callback trigger → melaporkan elemen anchor |
 | `useOverlayPositioning()` | **satu-satunya** sumber konfigurasi Positioner: sisi, strategi posisi, collision padding, z-index |
 | `useOverlayClamped()` | deteksi panel yang terpotong engine (untuk menyembunyikan, bukan mengecilkan) |
-| `resolvePreferredSide()` | memilih sisi sekali dari geometri anchor |
+| `resolvePreferredSide()` | memilih sisi awal dari geometri anchor dan boundary aktif |
 
 Konfigurasi yang dipakai Positioner Base UI:
 
 ```ts
 {
-  side,                    // dipilih sekali; tidak pernah flip saat scroll
+  side,                    // sisi awal dari ruang pada boundary aktif
   positionMethod,          // 'absolute' atau 'fixed' (lihat di bawah)
-  collisionPadding,        // responsif + reservasi sisi terkunci
-  collisionAvoidance: { side: 'none', align: 'shift', fallbackAxisSide: 'none' },
+  collisionBoundary,       // geometri shell, viewport, atau surface dialog
+  collisionPadding,        // jarak aman di dalam boundary
+  collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
 }
 ```
 
@@ -130,9 +132,10 @@ Deteksi dilakukan sekali saat panel dibuka dari geometri anchor asli
 
 ### Kebijakan collision
 
-`OVERLAY_COLLISION_AVOIDANCE` = `{ side: 'none', align: 'shift', fallbackAxisSide: 'none' }`
+`OVERLAY_COLLISION_AVOIDANCE` = `{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }`
 
-- `side: 'none'` → panel tidak pernah berpindah sisi saat scroll.
+- `side: 'flip'` → sisi dapat berubah saat ruang pada boundary aktual berubah,
+  tanpa melepaskan panel dari anchor.
 - `align: 'shift'` → koreksi hanya pada sumbu alignment; sekaligus mengaktifkan
   middleware `size()` Base UI (`--available-height`).
 - `fallbackAxisSide: 'none'` → tidak ada fallback ke sisi lain.
@@ -153,9 +156,8 @@ Deteksi dilakukan sekali saat panel dibuka dari geometri anchor asli
 
 ## 9. Responsif
 
-- Mobile-first; `useResponsiveCollisionPadding()` memberi bottom-nav 80px di
-  mobile dan 16px di desktop.
-- Panel tidak boleh menutupi bottom navigation atau topbar.
+- Boundary dashboard mengikuti geometri live topbar, konten utama, mobile
+  navigation, dan surface dialog. Overlay milik topbar memakai viewport.
 - Lebar panel select/popover mengikuti anchor (`--anchor-width`).
 
 ## 10. Aksesibilitas

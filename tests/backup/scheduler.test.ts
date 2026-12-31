@@ -40,7 +40,7 @@ describe('backup schedule calculation (Asia/Jakarta)', () => {
     expect(saveScheduleSchema.safeParse({ ...edit, updatedAt: '2026-12-30T00:00:00Z' }).success).toBe(true);
     expect(getFullSystemRpoPolicyNote({ rpoHours: 6, enabledSchedules: [
       four, { ...schedule(), type: 'FULL_SYSTEM' },
-    ] })).toContain('Database dijadwalkan setiap 4 jam');
+    ] })).toBeNull();
   });
 
   it('computes the next daily 02:00 WIB as 19:00 UTC on the previous day', () => {

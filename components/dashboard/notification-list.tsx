@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -32,8 +32,7 @@ const dateTimeFormat = new Intl.DateTimeFormat('id-ID', {
   minute: '2-digit',
 });
 
-function timeAgo(date: Date): string {
-  const now = new Date();
+function timeAgo(date: Date, now: Date): string {
   const diffMs = now.getTime() - date.getTime();
   const mins = Math.floor(diffMs / 60000);
   const hours = Math.floor(diffMs / 3600000);
@@ -43,7 +42,7 @@ function timeAgo(date: Date): string {
   if (mins < 60) return `${mins} menit lalu`;
   if (hours < 24) return `${hours} jam lalu`;
   if (days < 7) return `${days} hari lalu`;
-  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
 }
 
 function getNotificationIcon(title: string, message?: string | null): LucideIcon {
@@ -61,12 +60,18 @@ function getNotificationIcon(title: string, message?: string | null): LucideIcon
   return Bell;
 }
 
-export function NotificationList({ items }: { items: NotificationView[] }) {
+export function NotificationList({ items, initialReferenceAt }: { items: NotificationView[]; initialReferenceAt: string }) {
   const [pending, startTransition] = useTransition();
   const [done, setDone] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [list, setList] = useState(items);
+  const [relativeTimeReference, setRelativeTimeReference] = useState(() => new Date(initialReferenceAt));
   const router = useRouter();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setRelativeTimeReference(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [initialReferenceAt]);
 
   const hasUnread = list.some((item) => !item.isRead);
 
@@ -187,7 +192,7 @@ export function NotificationList({ items }: { items: NotificationView[] }) {
 
                   <div className="mt-2 flex items-center justify-between gap-3">
                     <time className="text-[11px] font-medium text-muted-foreground" dateTime={notif.createdAt.toISOString()}>
-                      {timeAgo(notif.createdAt)}
+                      {timeAgo(notif.createdAt, relativeTimeReference)}
                     </time>
 
                     <div className="flex items-center gap-3">

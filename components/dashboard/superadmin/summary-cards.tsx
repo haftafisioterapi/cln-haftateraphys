@@ -35,7 +35,7 @@ const ACCENT_BUBBLE: Record<Accent, string> = {
   primary: 'bg-card/70 text-foreground',
   warning: 'bg-[var(--hafta-100)] text-[var(--hafta-700)]',
   critical: 'bg-[var(--hafta-red-100)] text-[var(--hafta-red-700)]',
-  neutral: 'bg-[var(--hafta-50)] text-foreground',
+  neutral: 'bg-[var(--hafta-100)] text-[var(--hafta-800)]',
 };
 
 const ACCENT_LABEL: Record<Accent, string> = {
@@ -56,7 +56,7 @@ const ACCENT_CTA: Record<Accent, string> = {
   primary: 'border-[var(--hafta-900)]/15 bg-card/80 hover:bg-card',
   warning: 'border-[var(--hafta-200)] bg-card/80 hover:bg-card',
   critical: 'border-[var(--hafta-red-300)] bg-card/80 hover:bg-card',
-  neutral: 'bg-[var(--hafta-50)] hover:bg-[var(--hafta-org-100)]',
+  neutral: 'bg-[var(--hafta-100)] hover:bg-[var(--hafta-org-100)]',
 };
 
 function SummaryCardFrame({
@@ -98,7 +98,7 @@ function SummaryCardFrame({
               />
             ) : null}
           </span>
-          <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', ACCENT_BUBBLE[accent])}>
+          <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', ACCENT_BUBBLE[accent])}>
             <Icon className="h-4 w-4" />
           </span>
         </div>
@@ -108,7 +108,7 @@ function SummaryCardFrame({
         href={ctaHref}
         aria-label={ctaLabel ?? cta}
         className={cn(
-          'mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border text-[11px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
+          'mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border text-sm font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-input-ring',
           ACCENT_CTA[accent],
         )}
       >
@@ -275,7 +275,7 @@ export function BackupStatusCard({ backup }: { backup: BackupRecoverySummary }) 
       ) : (
         <>
           <p className="mt-2 text-xl font-extrabold leading-tight text-foreground">
-            {backup.lastSuccessful ? formatRelative(backup.lastSuccessful.completedAt) : 'Belum ada backup'}
+            {backup.lastSuccessful ? formatRelative(backup.lastSuccessful.completedAt, backup.checkedAt) : 'Belum ada backup'}
           </p>
           <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
             {backup.lastSuccessful

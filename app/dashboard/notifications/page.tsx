@@ -16,6 +16,7 @@ export default async function NotificationsPage({
   const perPageNumber = Number(perPageParam);
   const perPage = [10, 20, 50].includes(perPageNumber) ? perPageNumber : 10;
   const result = await getNotificationsPage(Number(page) || 1, perPage);
+  const relativeTimeReferenceAt = new Date().toISOString();
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -38,7 +39,7 @@ export default async function NotificationsPage({
         </div>
       ) : (
         <section className="overflow-hidden rounded-3xl border border-stone-200/70 bg-white -[0_8px_30px_rgba(24,23,0,0.05)]">
-          <NotificationList items={result.items} />
+          <NotificationList items={result.items} initialReferenceAt={relativeTimeReferenceAt} />
         </section>
       )}
 

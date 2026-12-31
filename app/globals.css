@@ -437,6 +437,17 @@ input:-webkit-autofill {
   background: transparent;
 }
 
+/* Track diberi jarak hanya pada kedua ujung sumbu geraknya. Dengan begitu
+   thumb tidak pernah masuk ke area lengkung radius kartu/popover saat berada
+   di posisi paling atas/bawah atau kiri/kanan. Ketebalan track tetap 10px. */
+::-webkit-scrollbar-track:vertical {
+  margin-block: calc(var(--radius-3xl) * 0.6);
+}
+
+::-webkit-scrollbar-track:horizontal {
+  margin-inline: calc(var(--radius-3xl) * 0.6);
+}
+
 /*
  * `border` transparan + `background-clip: content-box` membuat thumb terlihat
  * sebagai pil kecil 6px yang MENJOROK KE DALAM (2px dari tepi container),

@@ -58,9 +58,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
     role === 'USER' ? Promise.resolve(undefined) : getDashboardNavCounts().catch(() => undefined),
   ]);
   const avatarUrl = avatarResult;
+  const relativeTimeReferenceAt = new Date().toISOString();
 
   return (
-    <DashboardShellRouter role={role} userId={session.user.id} userName={session.user.name ?? ''} userEmail={session.user.email ?? ''} avatarUrl={avatarUrl} unreadCount={unreadCount} recentNotifications={recentNotifications} navCounts={navCounts}>
+    <DashboardShellRouter role={role} userId={session.user.id} userName={session.user.name ?? ''} userEmail={session.user.email ?? ''} avatarUrl={avatarUrl} unreadCount={unreadCount} recentNotifications={recentNotifications} navCounts={navCounts} relativeTimeReferenceAt={relativeTimeReferenceAt}>
       {notFoundInShell ? <DashboardNotFound /> : children}
     </DashboardShellRouter>
   );

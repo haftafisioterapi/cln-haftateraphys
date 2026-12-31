@@ -17,6 +17,7 @@ export function DashboardShellRouter({
   unreadCount,
   recentNotifications,
   navCounts,
+  relativeTimeReferenceAt,
 }: {
   children: React.ReactNode;
   role: Role;
@@ -27,13 +28,14 @@ export function DashboardShellRouter({
   unreadCount?: number;
   recentNotifications?: NotificationView[];
   navCounts?: DashboardNavCounts;
+  relativeTimeReferenceAt: string;
 }) {
   const pathname = usePathname();
   if (pathname.endsWith('/print')) return <>{children}</>;
 
   return (
     <ProductTourProvider accountId={userId ?? userEmail ?? 'unknown-account'} role={role}>
-      <PatientDashboardShell role={role} userName={userName} userEmail={userEmail} avatarUrl={avatarUrl} unreadCount={unreadCount} recentNotifications={recentNotifications} navCounts={navCounts}>
+      <PatientDashboardShell role={role} userName={userName} userEmail={userEmail} avatarUrl={avatarUrl} unreadCount={unreadCount} recentNotifications={recentNotifications} navCounts={navCounts} relativeTimeReferenceAt={relativeTimeReferenceAt}>
         {children}
       </PatientDashboardShell>
     </ProductTourProvider>
